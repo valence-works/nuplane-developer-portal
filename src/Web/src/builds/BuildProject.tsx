@@ -1,38 +1,30 @@
-import { useEffect, useState } from 'react'
-import { request, type Operation, type Project } from '../api'
+import { useState } from 'react'
+import { request, type Project } from '../api'
+import { LiveWork, ProgressBadge, QueueMessage, useLiveWork } from './LiveWork'
 
 export function BuildProject({ project, token }: { project: Project; token: string }) {
-  const [operation, setOperation] = useState<Operation>()
   const [file, setFile] = useState<File>()
   const [error, setError] = useState('')
-  const [logs, setLogs] = useState('')
+  const [logsOpen, setLogsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [id, setId] = useState(() => {
     const query = new URLSearchParams(location.search)
-    return query.get('project') === project.id ? query.get('operation') : null
+    return query.get('project') === project.id ? query.get('operation')?.toLowerCase() ?? null : null
   })
   const base = `/api/orgs/${project.organizationId}/projects/${project.id}`
 
-  useEffect(() => {
-    if (!id) return
-    const controller = new AbortController()
-    let timer: number | undefined
-    async function poll() {
-      try {
-        const current = await request<Operation>(`${base}/operations/${id}`, { signal: controller.signal })
-        if (controller.signal.aborted) return
-        setOperation(current)
-        if (current.status === 'Queued' || current.status === 'Submitted') timer = window.setTimeout(poll, 750)
-      } catch (reason) {
-        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Could not load the build.')
-      }
-    }
-    void poll()
-    return () => {
-      controller.abort()
-      window.clearTimeout(timer)
-    }
-  }, [base, id])
+  const { snapshot, selectedId: receivedId, connection, reconnect } = useLiveWork(base, id, logsOpen)
+  const operation = snapshot?.selected?.id === id ? snapshot?.selected : undefined
+  const operationUnavailable = connection === 'live' && receivedId === id && !operation
+  const log = logsOpen && operation ? snapshot?.log : null
+
+  function select(nextId: string) {
+    const query = new URLSearchParams({ project: project.id, operation: nextId })
+    history.replaceState(null, '', `${location.pathname}?${query}`)
+    if (id === nextId) return
+    setLogsOpen(false)
+    setId(nextId)
+  }
 
   async function post(path: string, upload?: File) {
     return request<{ id: string }>(base + path, {
@@ -47,13 +39,7 @@ export function BuildProject({ project, token }: { project: Project; token: stri
     setError('')
     try {
       const next = await action()
-      const query = new URLSearchParams({ project: project.id, operation: next.id })
-      history.replaceState(null, '', `${location.pathname}?${query}`)
-      if (id !== next.id) {
-        setOperation(undefined)
-        setLogs('')
-        setId(next.id)
-      }
+      select(next.id)
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Request failed.') }
     finally { setBusy(false) }
   }
@@ -81,11 +67,15 @@ export function BuildProject({ project, token }: { project: Project; token: stri
       </form>
     </section>
     {error && <p className="notice" role="alert">{error}</p>}
+    <LiveWork items={snapshot?.items} connection={connection} selectedId={id} onSelect={select} onReconnect={reconnect} />
     {id && <section className="panel grid gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2>{operation?.kind === 'Publish' ? 'Published candidate' : operation?.kind === 'Build' ? 'Build record' : 'Build plan'}</h2>
-        <span aria-live="polite" data-testid="operation-status" className="badge">{operation?.status ?? 'Loading'}</span>
+        <span aria-live="polite" data-testid="operation-status">
+          {operation ? <ProgressBadge status={operation.status} stage={operation.stage} /> : operationUnavailable ? 'Operation unavailable' : 'Loading…'}
+        </span>
       </div>
+      {operation && <div className="text-sm text-slate-600 empty:hidden"><QueueMessage status={operation.status} /></div>}
       {operation?.error && <p className="notice" role="alert">{operation.error}</p>}
       {plan && <>
         <p>Platform <code>{plan.platform}</code></p>
@@ -110,14 +100,15 @@ export function BuildProject({ project, token }: { project: Project; token: stri
           Open sample endpoint
         </a>
       </div>}
-      <details onToggle={event => {
-        if (!event.currentTarget.open) return
-        void fetch(`${base}/operations/${id}/logs`).then(response => response.ok ? response.text() : 'Could not load the log.')
-          .then(setLogs, () => setLogs('Could not load the log.'))
-      }}>
+      {operation && <details key={id} onToggle={event => setLogsOpen(event.currentTarget.open)}>
         <summary>View operation logs</summary>
-        <pre>{logs || 'Log is empty.'}</pre>
-      </details>
+        <div className="mt-2 grid gap-2">
+          <pre aria-label="Live operation log" className="max-h-72 overflow-auto">{log ? log.text || 'Waiting for log output…' : 'Loading log…'}</pre>
+          <a className="justify-self-start text-sm font-semibold text-indigo-700" href={`${base}/operations/${id}/logs`} target="_blank" rel="noreferrer">
+            {log?.truncated ? 'Showing the latest output. Open full log' : 'Open full log'}
+          </a>
+        </div>
+      </details>}
     </section>}
   </div>
 }

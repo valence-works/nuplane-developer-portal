@@ -9,7 +9,7 @@ public sealed record OperationInput(
     Guid? ParentId, string NuGetId, string Version, string Sha512,
     string BaseImage, string ShellSettings, string Platform);
 
-public sealed record RunnerReply(string ExecutionId, string State, OperationResult? Result = null, string? Error = null);
+public sealed record RunnerReply(string ExecutionId, string State, OperationResult? Result = null, string? Error = null, ExecutionStage? Stage = null);
 public sealed record OperationResult(JsonElement? Plan = null, string? Image = null, string? Digest = null);
 
 public static class PortalJson

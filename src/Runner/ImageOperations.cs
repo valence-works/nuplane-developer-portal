@@ -14,17 +14,20 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
     private static readonly string[] RecipeFiles = ["recipe.json", "recipe.lock.json", "shells.json", "NuGet.Config"];
     private readonly ImageProfileBuilder builder = new();
 
-    public Task<OperationResult> ExecuteAsync(OperationInput input, string directory, CancellationToken ct) =>
+    public Task<OperationResult> ExecuteAsync(OperationInput input, string directory,
+        Func<ExecutionStage, CancellationToken, Task> reportStage, CancellationToken ct) =>
         input.Kind switch
         {
-            OperationKind.Plan => PlanAsync(input, directory, ct),
-            OperationKind.Build => BuildAsync(input, directory, ct),
-            OperationKind.Publish => PublishAsync(input, directory, ct),
+            OperationKind.Plan => PlanAsync(input, directory, reportStage, ct),
+            OperationKind.Build => BuildAsync(input, directory, reportStage, ct),
+            OperationKind.Publish => PublishAsync(input, directory, reportStage, ct),
             _ => throw new ArgumentOutOfRangeException(nameof(input))
         };
 
-    private async Task<OperationResult> PlanAsync(OperationInput input, string directory, CancellationToken ct)
+    private async Task<OperationResult> PlanAsync(OperationInput input, string directory,
+        Func<ExecutionStage, CancellationToken, Task> reportStage, CancellationToken ct)
     {
+        await reportStage(ExecutionStage.ResolvingPackages, ct);
         var upload = paths.Upload(input.OrganizationId, input.ProjectId, input.PackageId);
         var feed = Directory.CreateDirectory(Path.Combine(directory, "feed"));
         var archiveName = input.NuGetId + "." + input.Version + ".nupkg";
@@ -58,8 +61,10 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         return new OperationResult(Plan: JsonSerializer.SerializeToElement(plan, PortalJson.Options));
     }
 
-    private async Task<OperationResult> BuildAsync(OperationInput input, string directory, CancellationToken ct)
+    private async Task<OperationResult> BuildAsync(OperationInput input, string directory,
+        Func<ExecutionStage, CancellationToken, Task> reportStage, CancellationToken ct)
     {
+        await reportStage(ExecutionStage.BuildingImage, ct);
         var planDir = Parent(input);
         foreach (var name in RecipeFiles)
             File.Copy(Path.Combine(planDir, name), Path.Combine(directory, name));
@@ -72,14 +77,18 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         var result = await builder.BuildAsync(Path.Combine(directory, "recipe.json"),
             Path.Combine(directory, "recipe.lock.json"), tag, progress, ct);
         progress.Report("Verifying the stock host with networking disabled.");
+        await reportStage(ExecutionStage.VerifyingImage, ct);
         await builder.VerifyAsync(result.ImageId, TimeSpan.FromMinutes(1), ct);
+        await reportStage(ExecutionStage.SavingImage, ct);
         await DockerAsync(directory, ["save", "--output", Path.Combine(directory, "verified-image.tar"), tag], ct);
         progress.Report("Verified image saved.");
         return new OperationResult(Image: result.ImageId);
     }
 
-    private async Task<OperationResult> PublishAsync(OperationInput input, string directory, CancellationToken ct)
+    private async Task<OperationResult> PublishAsync(OperationInput input, string directory,
+        Func<ExecutionStage, CancellationToken, Task> reportStage, CancellationToken ct)
     {
+        await reportStage(ExecutionStage.PublishingImage, ct);
         var registryHost = registry ?? throw new InvalidOperationException("Configure a registry before publishing.");
         var buildId = input.ParentId!.Value;
         var archive = Path.Combine(Parent(input), "verified-image.tar");

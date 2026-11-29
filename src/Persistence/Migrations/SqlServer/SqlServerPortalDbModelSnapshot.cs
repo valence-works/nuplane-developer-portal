@@ -82,6 +82,9 @@ namespace Persistence.Migrations.SqlServer
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTime?>("CompletedUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("datetime2");
 
@@ -107,6 +110,9 @@ namespace Persistence.Migrations.SqlServer
                     b.Property<string>("ResultJson")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("Stage")
+                        .HasColumnType("int");
+
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
@@ -121,6 +127,8 @@ namespace Persistence.Migrations.SqlServer
                     b.HasIndex("OrganizationId", "ProjectId", "Kind", "ParentId")
                         .IsUnique()
                         .HasFilter("[ParentId] IS NOT NULL");
+
+                    b.HasIndex("OrganizationId", "ProjectId", "Status", "CreatedUtc");
 
                     b.ToTable("Operations");
                 });
