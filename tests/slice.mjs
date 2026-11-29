@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { closeSync, openSync } from 'node:fs'
-import { access, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
+import { access, copyFile, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import net from 'node:net'
 import { resolve } from 'node:path'
@@ -150,7 +150,8 @@ try {
     Logging__LogLevel__Microsoft_EntityFrameworkCore_Database_Command: 'Warning',
   }
   await checkHttp(issuer + '/.well-known/openid-configuration')
-  start('Runner', runnerPort, { ...common, Runner__Registry: repositoryHost })
+  const releaseVerification = resolve(directory, 'release-verification.txt')
+  start('Runner', runnerPort, { ...common, Runner__Registry: repositoryHost, Testing__ReleaseVerificationFile: releaseVerification })
   await checkHttp(runnerUrl + '/health')
   start('Portal', portalPort, {
     ...common, Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development',
@@ -306,8 +307,28 @@ try {
     assert.equal((await contoso.context.request.post(target + '/builds/' + planId,
       { headers: { 'X-CSRF': contoso.csrfToken } })).status(), 404)
   }
+  assert.equal((await fetch(developer.api + '/operations/live')).status, 401)
+  assert.equal((await contoso.context.request.get(developer.api + '/operations/live')).status(), 404)
+  const foreignSnapshot = await contoso.page.evaluate(url => new Promise((resolve, reject) => {
+    const source = new EventSource(url)
+    const timeout = window.setTimeout(() => {
+      source.close()
+      reject(new Error('The project feed did not return a snapshot.'))
+    }, 5000)
+    source.addEventListener('work', event => {
+      window.clearTimeout(timeout)
+      source.close()
+      resolve(JSON.parse(event.data))
+    })
+  }), `${contoso.api}/operations/live?operation=${planId}&log=true`)
+  assert.deepEqual(foreignSnapshot, { items: [], selected: null, log: null })
   assert.equal((await developer.context.request.post(developer.api + '/builds/' + planId)).status(), 400)
 
+  const desktopViewport = developer.page.viewportSize()
+  await developer.page.setViewportSize({ width: 390, height: 844 })
+  await developer.page.getByRole('button', { name: 'Build image' }).waitFor()
+  assert.ok(await developer.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await developer.page.setViewportSize(desktopViewport)
   await developer.page.getByRole('button', { name: 'Build image' }).click()
   const buildId = await waitNewOperation(developer, planId)
   const executionId = await until(async () => {
@@ -323,16 +344,40 @@ try {
   assert.equal((await runnerResponse.json()).executionId, executionId)
   assert.equal(executionId, id(buildId))
   assert.equal((await waitStatus(developer, buildId, 'Queued')).externalExecutionId, null)
+  const liveWork = developer.page.getByRole('region', { name: 'Live work' })
+  await liveWork.getByText('1 queued · 0 executing', { exact: true }).waitFor()
+  await liveWork.getByText('Waiting for worker', { exact: true }).waitFor()
   await until(async () => { await access(resolve(jobDir, 'started.json')); return true }, 'The runner did not start the build')
   const started = await readFile(resolve(jobDir, 'started.json'), 'utf8')
 
   await stop(worker, 'SIGKILL')
   start('Worker', workerPort, workerEnv, 'Worker-restarted')
+  const executing = await waitStatus(developer, buildId, 'Running')
+  assert.equal(executing.externalExecutionId, executionId)
+  const badge = developer.page.getByTestId('operation-status')
+  await badge.getByText('Verifying image', { exact: true }).waitFor()
+  await developer.page.getByText('View operation logs', { exact: true }).click()
+  const log = developer.page.getByLabel('Live operation log')
+  await log.getByText('Verifying the stock host with networking disabled.', { exact: false }).waitFor()
+  const planInputForQueue = JSON.parse(await readFile(resolve(jobs, id(planId), 'accepted.json'), 'utf8'))
+  const queuedResponse = await developer.context.request.post(`${developer.api}/plans/${planInputForQueue.packageId}`,
+    { headers: { 'X-CSRF': developer.csrfToken } })
+  assert.equal(queuedResponse.status(), 202)
+  const { id: queuedId } = await queuedResponse.json()
+  await liveWork.getByText('1 queued · 1 executing', { exact: true }).waitFor()
+  await liveWork.getByText('Waiting for runner', { exact: true }).waitFor()
   await developer.page.reload()
+  await badge.getByText('Verifying image', { exact: true }).waitFor()
+  await liveWork.getByText('1 queued · 1 executing', { exact: true }).waitFor()
+
+  await writeFile(releaseVerification, 'ready')
   const build = await waitStatus(developer, buildId)
   assert.equal(build.externalExecutionId, executionId)
+  await waitStatus(developer, queuedId)
+  await badge.getByText('Succeeded', { exact: true }).waitFor()
+  await liveWork.getByText('0 queued · 0 executing', { exact: true }).waitFor()
   assert.equal(await readFile(resolve(jobDir, 'started.json'), 'utf8'), started)
-  assert.equal((await readdir(jobs)).length, 2)
+  assert.equal((await readdir(jobs)).length, 3)
   assert.equal((await contoso.context.request.get(developer.api + '/operations/' + buildId + '/logs')).status(), 404)
 
   await developer.page.getByRole('button', { name: 'Publish candidate' }).click()
@@ -353,7 +398,34 @@ try {
     return response.ok && await response.text()
   }, 'The published digest did not serve its sample HTTP route')
   assert.equal(output, 'Hello from the Nuplane developer portal.')
-  console.log(`${provider}: real sign-in, tenant isolation, worker kill/recovery, one runner execution, and digest-pinned HTTP response passed.`)
+  console.log(`${provider}: live queue, execution stages and logs, tenant isolation, worker recovery, and digest-pinned HTTP response passed.`)
+
+  const runnerAssembly = resolve(root, 'src/Runner/bin/Debug/net10.0/Nuplane.Portal.Runner.dll')
+  const nodeWorkspace = resolve(directory, 'batch-workspace')
+  const projectWorkspace = resolve(nodeWorkspace, id(developer.project.organizationId), id(developer.project.id))
+  const planInput = JSON.parse(await readFile(resolve(jobs, id(planId), 'accepted.json'), 'utf8'))
+  planInput.operationId = randomUUID()
+  const packageDirectory = resolve(projectWorkspace, 'packages')
+  await mkdir(packageDirectory, { recursive: true })
+  await copyFile(resolve(directory, 'Acme.Hello.0.1.0.nupkg'), resolve(packageDirectory, id(planInput.packageId) + '.nupkg'))
+  const planFile = resolve(directory, 'batch-plan.json')
+  await writeFile(planFile, JSON.stringify(planInput))
+  const planCommand = ['dotnet', runnerAssembly, '--execute-job', nodeWorkspace, planFile]
+  assert.equal(run(planCommand), 'Succeeded')
+  const planWorkspace = resolve(projectWorkspace, 'jobs', id(planInput.operationId))
+  assert.equal(JSON.parse(await readFile(resolve(planWorkspace, 'result.json'), 'utf8')).executionId, id(planInput.operationId))
+  await access(resolve(planWorkspace, 'inputs.zip'))
+  const planStarted = await readFile(resolve(planWorkspace, 'started.json'), 'utf8')
+  assert.equal(run(planCommand), 'Succeeded')
+  assert.equal(await readFile(resolve(planWorkspace, 'started.json'), 'utf8'), planStarted)
+  const buildInput = { ...planInput, operationId: randomUUID(), parentId: planInput.operationId, kind: 1 }
+  const buildFile = resolve(directory, 'batch-build.json')
+  await writeFile(buildFile, JSON.stringify(buildInput))
+  localImages.push('nuplane-local/candidate:' + id(buildInput.operationId))
+  assert.equal(run(['dotnet', runnerAssembly, '--execute-job', nodeWorkspace, buildFile]), 'Succeeded')
+  const buildWorkspace = resolve(projectWorkspace, 'jobs', id(buildInput.operationId))
+  await access(resolve(buildWorkspace, 'verified-image.tar'))
+  console.log(`${provider}: a standalone runner prepared the plan, reused the completed result, and produced a verified image archive.`)
 } finally {
   await browser?.close()
   for (const child of services) await stop(child, 'SIGKILL')

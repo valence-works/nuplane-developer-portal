@@ -3,6 +3,12 @@ using System.Text;
 using Nuplane.Portal.Persistence;
 using Nuplane.Portal.Runner;
 
+if (args is ["--execute-job", var workspace, var inputFile])
+{
+    Environment.ExitCode = await IsolatedJob.RunAsync(workspace, inputFile);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 if (!builder.Environment.IsDevelopment())
     throw new InvalidOperationException("The shared-Docker runner is for local development.");
@@ -14,6 +20,8 @@ var registry = builder.Configuration["Runner:Registry"]
 builder.Services.AddSingleton(storage);
 builder.Services.AddSingleton(new ImageOperations(storage, registry));
 builder.Services.AddSingleton<JobJournal>();
+if (builder.Configuration["Testing:ReleaseVerificationFile"] is { Length: > 0 } verificationFile)
+    builder.Services.AddSingleton(new VerificationGate(verificationFile));
 builder.Services.AddHostedService<JobExecutor>();
 
 var app = builder.Build();
@@ -29,12 +37,7 @@ jobs.AddEndpointFilter((context, next) =>
 });
 jobs.MapPut("/", async (Guid org, Guid project, Guid operation, OperationInput input, JobJournal journal, CancellationToken ct) =>
 {
-    if (input.OrganizationId != org || input.ProjectId != project || input.OperationId != operation ||
-        input.PackageId == Guid.Empty || !Enum.IsDefined(input.Kind) ||
-        (input.Kind == OperationKind.Plan) != (input.ParentId is null) ||
-        input.Platform is not ("linux/amd64" or "linux/arm64") ||
-        !System.Text.RegularExpressions.Regex.IsMatch(input.NuGetId, @"\A[a-z0-9_][a-z0-9_.-]{0,99}\z") ||
-        !System.Text.RegularExpressions.Regex.IsMatch(input.Version, @"\A[0-9][a-z0-9.-]{0,99}\z"))
+    if (input.OrganizationId != org || input.ProjectId != project || input.OperationId != operation || !RunnerRequest.IsValid(input))
         return Results.BadRequest();
 
     try { return Results.Ok(await journal.AcceptAsync(input, ct)); }

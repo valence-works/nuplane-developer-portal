@@ -1,0 +1,106 @@
+using System.Net.ServerSentEvents;
+using System.Runtime.CompilerServices;
+using System.Security.Claims;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Persistence;
+
+namespace Nuplane.Portal;
+
+internal static class OperationProgress
+{
+    private const int LogTailLimit = 16 * 1024;
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan KeepAliveInterval = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan ConnectionLifetime = TimeSpan.FromMinutes(2);
+
+    internal static IResult Watch(HttpContext http, PortalDb db, ArtifactPaths paths, TimeProvider clock,
+        string? operation, bool? log, CancellationToken ct)
+    {
+        var project = BuildEndpoints.Project(http);
+        var selectedId = Guid.TryParse(operation, out var id) ? id : (Guid?)null;
+        http.Response.Headers["X-Accel-Buffering"] = "no";
+        return TypedResults.ServerSentEvents(WatchAsync(db, paths, clock, http.User, project, selectedId, log == true, ct));
+    }
+
+    private static async IAsyncEnumerable<SseItem<string>> WatchAsync(PortalDb db, ArtifactPaths paths,
+        TimeProvider clock, ClaimsPrincipal user, ImageProject project, Guid? selectedId, bool includeLog,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        var start = clock.GetTimestamp();
+        var lastSent = start;
+        string? previous = null;
+        using var timer = new PeriodicTimer(RefreshInterval, clock);
+        do
+        {
+            if (clock.GetElapsedTime(start) >= ConnectionLifetime ||
+                !await PortalFeature.VisibleProjects(db, user).AnyAsync(
+                    x => x.OrganizationId == project.OrganizationId && x.Id == project.Id, ct)) yield break;
+
+            var payload = PortalJson.Encode(await ReadAsync(db, paths, project, selectedId, includeLog, ct));
+            if (payload != previous)
+            {
+                previous = payload;
+                lastSent = clock.GetTimestamp();
+                yield return new SseItem<string>(payload, "work") { ReconnectionInterval = RefreshInterval };
+            }
+            else if (clock.GetElapsedTime(lastSent) >= KeepAliveInterval)
+            {
+                lastSent = clock.GetTimestamp();
+                yield return new SseItem<string>("", "heartbeat");
+            }
+        } while (await timer.WaitForNextTickAsync(ct));
+    }
+
+    private static async Task<WorkSnapshot> ReadAsync(PortalDb db, ArtifactPaths paths, ImageProject project,
+        Guid? selectedId, bool includeLog, CancellationToken ct)
+    {
+        var operations = BuildEndpoints.ProjectOperations(db, project);
+        var items = from operation in operations
+            join package in db.Packages on new { operation.OrganizationId, operation.ProjectId, Id = operation.PackageId }
+                equals new { package.OrganizationId, package.ProjectId, package.Id }
+            select new { operation.Id, operation.Kind, operation.Status, operation.Stage, operation.CreatedUtc,
+                operation.CompletedUtc, package.PackageId, package.Version };
+        var active = await items.Where(x => x.Status != OperationStatus.Succeeded && x.Status != OperationStatus.Failed)
+            .OrderBy(x => x.CreatedUtc).ThenBy(x => x.Id).ToListAsync(ct);
+        var recent = await items.Where(x => x.Status == OperationStatus.Succeeded || x.Status == OperationStatus.Failed)
+            .OrderByDescending(x => x.CompletedUtc ?? x.CreatedUtc).ThenBy(x => x.Id).Take(10).ToListAsync(ct);
+        var summaries = active.Concat(recent).DistinctBy(x => x.Id).Select(x => new WorkItem(x.Id, x.Kind.ToString(),
+            x.Status.ToString(), x.Stage?.ToString(), Utc(x.CreatedUtc), x.PackageId, x.Version)).ToArray();
+        var selected = selectedId is { } id ? await operations.SingleOrDefaultAsync(x => x.Id == id, ct) : null;
+        var log = includeLog && selected is not null
+            ? await ReadLogAsync(BuildEndpoints.LogPath(paths, selected), ct) : null;
+        return new WorkSnapshot(summaries, selected is null ? null : OperationDetails.From(selected), log);
+    }
+
+    private static DateTime Utc(DateTime time) => DateTime.SpecifyKind(time, DateTimeKind.Utc);
+
+    private static async Task<LogTail> ReadLogAsync(string file, CancellationToken ct)
+    {
+        try
+        {
+            await using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+                bufferSize: 4096, useAsync: true);
+            var length = stream.Length;
+            var size = (int)Math.Min(length, LogTailLimit);
+            stream.Position = length - size;
+            var buffer = new byte[size];
+            var read = await stream.ReadAtLeastAsync(buffer, size, false, ct);
+            return new LogTail(Encoding.UTF8.GetString(buffer.AsSpan(0, read)), length > size);
+        }
+        catch (FileNotFoundException) { return new LogTail("", false); }
+        catch (DirectoryNotFoundException) { return new LogTail("", false); }
+    }
+
+    private sealed record WorkSnapshot(WorkItem[] Items, OperationDetails? Selected, LogTail? Log);
+    private sealed record WorkItem(Guid Id, string Kind, string Status, string? Stage, DateTime CreatedUtc, string PackageId, string Version);
+    private sealed record LogTail(string Text, bool Truncated);
+}
+
+internal sealed record OperationDetails(Guid Id, Guid? ParentId, string Kind, string Status, string? Stage,
+    string? ExternalExecutionId, string? Error, OperationResult? Result)
+{
+    internal static OperationDetails From(Operation operation) => new(operation.Id, operation.ParentId,
+        operation.Kind.ToString(), operation.Status.ToString(), operation.Stage?.ToString(), operation.ExternalExecutionId,
+        operation.Error, operation.ResultJson is null ? null : PortalJson.Decode<OperationResult>(operation.ResultJson));
+}

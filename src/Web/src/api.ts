@@ -14,11 +14,13 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
 export interface Session { name: string; csrfToken: string; canProvisionOrganizations: boolean }
 export interface Organization { id: string; name: string; slug: string; role: 'Owner' | 'Developer' }
 export interface Project { id: string; organizationId: string; organization: string; name: string }
+export type OperationStage = 'ResolvingPackages' | 'BuildingImage' | 'VerifyingImage' | 'SavingImage' | 'PublishingImage'
 export interface Operation {
   id: string
   parentId: string | null
   kind: 'Plan' | 'Build' | 'Publish'
-  status: 'Queued' | 'Submitted' | 'Succeeded' | 'Failed'
+  status: 'Queued' | 'Submitted' | 'Running' | 'Succeeded' | 'Failed'
+  stage?: OperationStage | null
   error?: string
   result?: {
     plan?: {
