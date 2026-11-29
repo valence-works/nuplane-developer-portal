@@ -21,6 +21,7 @@ builder.Services.AddCShellsAspNetCore(shells => shells
     .WithConfigurationProvider(builder.Configuration)
     .WithWebRouting(options => options.EnablePathRouting = true));
 builder.Services.AddMinimalEndpoints();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF");
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
@@ -49,6 +50,18 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.ResponseType = "code";
         options.UsePkce = true;
         options.MapInboundClaims = false;
+        options.SaveTokens = true;
+        options.Events.OnTicketReceived = context =>
+        {
+            // Keep the ID token for single sign-out. The portal itself uses its session cookie.
+            if (context.Properties is { } properties)
+            {
+                var idToken = properties.GetTokens().Where(token => token.Name == "id_token").ToArray();
+                properties.StoreTokens(idToken);
+            }
+            return Task.CompletedTask;
+        };
+        options.Scope.Add("email");
         options.Events.OnTokenValidated = context =>
         {
             if (context.Principal?.Identity is ClaimsIdentity identity)
@@ -56,7 +69,10 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
             return Task.CompletedTask;
         };
     });
-builder.Services.AddAuthorization();
+var operatorSubjects = builder.Configuration.GetSection("Identity:OperatorSubjects").Get<string[]>() ?? [];
+builder.Services.AddAuthorization(options => options.AddPolicy(OnboardingEndpoints.OperatorPolicy, policy => policy
+    .RequireAuthenticatedUser()
+    .RequireAssertion(context => operatorSubjects.Contains(context.User.FindFirstValue("sub"), StringComparer.Ordinal))));
 
 var app = builder.Build();
 await app.InitializePortalDatabaseAsync(authority.TrimEnd('/'), local && builder.Configuration.GetValue<bool>("Portal:Seed"));

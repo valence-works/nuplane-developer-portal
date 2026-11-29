@@ -1,0 +1,207 @@
+using System.Net.Mail;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Persistence;
+
+namespace Nuplane.Portal;
+
+internal static partial class OnboardingEndpoints
+{
+    internal const string OperatorPolicy = "portal-operator";
+    private static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
+
+    public static void MapOnboarding(this RouteGroupBuilder api)
+    {
+        api.MapGet("/organizations", OrganizationsAsync);
+        var commands = api.MapGroup("").AddEndpointFilter(ValidateRequestAsync);
+        var operatorCommands = commands.MapGroup("/operator/organizations").RequireAuthorization(OperatorPolicy);
+        operatorCommands.MapPost("/", ProvisionAsync);
+        operatorCommands.MapPost("/{slug}/owner-invitations", ReplaceOwnerInviteAsync);
+        commands.MapPost("/orgs/{org:guid}/invitations", InviteAsync);
+        commands.MapPost("/invitations/preview", PreviewAsync);
+        commands.MapPost("/invitations/redeem", RedeemAsync);
+    }
+
+    private static async ValueTask<object?> ValidateRequestAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        http.Response.Headers.CacheControl = "no-store";
+        var antiforgery = http.RequestServices.GetRequiredService<IAntiforgery>();
+        return await antiforgery.IsRequestValidAsync(http)
+            ? await next(context)
+            : Results.BadRequest(new { error = "Invalid request verification token." });
+    }
+
+    private static IQueryable<Membership> MembershipsFor(PortalDb db, ClaimsPrincipal user)
+    {
+        var issuer = user.FindFirstValue(PortalFeature.IssuerClaim);
+        var subject = user.FindFirstValue("sub");
+        return db.Memberships.Where(x => x.Issuer == issuer && x.Subject == subject);
+    }
+
+    private static async Task<IResult> OrganizationsAsync(ClaimsPrincipal user, PortalDb db, CancellationToken ct)
+    {
+        var organizations = await (from membership in MembershipsFor(db, user)
+            join org in db.Organizations on membership.OrganizationId equals org.Id
+            orderby org.Name, org.Id
+            select new { org.Id, org.Name, org.Slug, Role = membership.Role.ToString() }).ToListAsync(ct);
+        return Results.Ok(organizations);
+    }
+
+    private static async Task<IResult> ProvisionAsync(ProvisionRequest request, ClaimsPrincipal user,
+        PortalDb db, TimeProvider clock, CancellationToken ct)
+    {
+        var name = request.Name?.Trim();
+        var slug = request.Slug?.Trim().ToLowerInvariant();
+        var email = ParseEmail(request.OwnerEmail);
+        if (name is not { Length: > 0 and <= 160 } || slug is not { Length: >= 3 and <= 80 } || !SlugPattern().IsMatch(slug) || email is null)
+            return Results.BadRequest(new { error = "Enter an organization name, a slug using letters, digits and hyphens, and a valid email for the first owner." });
+        if (await db.Organizations.AnyAsync(x => x.Slug == slug, ct)) return SlugTaken();
+
+        var org = new Organization { Id = Guid.NewGuid(), Name = name, Slug = slug };
+        var (invitation, token) = Issue(org.Id, email, MembershipRole.Owner, user, clock);
+        db.AddRange(org, Seed.CreateSampleProject(org.Id), invitation);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException)
+        {
+            if (!await db.Organizations.AnyAsync(x => x.Slug == slug, ct)) throw;
+            return SlugTaken();
+        }
+        return Created(invitation, token);
+    }
+
+    private static async Task<IResult> ReplaceOwnerInviteAsync(string slug, InviteRequest request, ClaimsPrincipal user,
+        PortalDb db, TimeProvider clock, CancellationToken ct)
+    {
+        var email = ParseEmail(request.Email);
+        slug = slug.Trim().ToLowerInvariant();
+        if (email is null || slug.Length > 80 || !SlugPattern().IsMatch(slug))
+            return Results.BadRequest(new { error = "Enter the organization slug and a valid email for the first owner." });
+        var previous = await (from invite in db.Invitations
+            join org in db.Organizations on invite.OrganizationId equals org.Id
+            where org.Slug == slug && invite.Role == MembershipRole.Owner && invite.RedeemedUtc == null && invite.RevokedUtc == null
+            select invite).SingleOrDefaultAsync(ct);
+        if (previous is null)
+            return Results.NotFound(new { error = "This organization has no first-owner invitation to replace." });
+
+        var (replacement, token) = Issue(previous.OrganizationId, email, MembershipRole.Owner, user, clock);
+        previous.RevokedUtc = replacement.CreatedUtc;
+        db.Invitations.Add(replacement);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Results.Conflict(new { error = "This invitation just changed. Check its status and try again." });
+        }
+        return Created(replacement, token);
+    }
+
+    private static async Task<IResult> InviteAsync(Guid org, InviteRequest request, ClaimsPrincipal user,
+        PortalDb db, TimeProvider clock, CancellationToken ct)
+    {
+        var membership = await MembershipsFor(db, user).AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == org, ct);
+        if (membership is null) return Results.NotFound();
+        if (membership.Role != MembershipRole.Owner) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        var email = ParseEmail(request.Email);
+        if (email is null) return Results.BadRequest(new { error = "Enter a valid email address for the developer." });
+
+        var (invitation, token) = Issue(org, email, MembershipRole.Developer, user, clock);
+        db.Invitations.Add(invitation);
+        await db.SaveChangesAsync(ct);
+        return Created(invitation, token);
+    }
+
+    private static async Task<IResult> PreviewAsync(InviteToken request, ClaimsPrincipal user, PortalDb db,
+        TimeProvider clock, CancellationToken ct)
+    {
+        var invitation = await FindAsync(request, db, ct);
+        var failure = Validate(invitation, user, clock.GetUtcNow().UtcDateTime);
+        if (failure is not null) return failure;
+        var org = await db.Organizations.FindAsync([invitation!.OrganizationId], ct);
+        return Results.Ok(new { Organization = org!.Name, Role = invitation.Role.ToString(), ExpiresUtc = DateTime.SpecifyKind(invitation.ExpiresUtc, DateTimeKind.Utc) });
+    }
+
+    private static async Task<IResult> RedeemAsync(InviteToken request, ClaimsPrincipal user, PortalDb db,
+        TimeProvider clock, CancellationToken ct)
+    {
+        var invitation = await FindAsync(request, db, ct);
+        var now = clock.GetUtcNow().UtcDateTime;
+        var failure = Validate(invitation, user, now);
+        if (failure is not null) return failure;
+        var issuer = user.FindFirstValue(PortalFeature.IssuerClaim)!;
+        var subject = user.FindFirstValue("sub")!;
+        var org = invitation!.OrganizationId;
+        if (await MembershipsFor(db, user).AnyAsync(x => x.OrganizationId == org, ct)) return AlreadyMember();
+
+        invitation.RedeemedUtc = now;
+        invitation.RedeemedByIssuer = issuer;
+        invitation.RedeemedBySubject = subject;
+        db.Memberships.Add(new Membership { OrganizationId = org, Issuer = issuer, Subject = subject, Role = invitation.Role });
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException)
+        {
+            db.ChangeTracker.Clear();
+            if (await db.Invitations.AnyAsync(x => x.Id == invitation.Id && (x.RedeemedUtc != null || x.RevokedUtc != null), ct)) return NoLongerActive();
+            if (await MembershipsFor(db, user).AnyAsync(x => x.OrganizationId == org, ct)) return AlreadyMember();
+            throw;
+        }
+        return Results.Ok(new { OrganizationId = org });
+    }
+
+    private static Task<OrganizationInvitation?> FindAsync(InviteToken request, PortalDb db, CancellationToken ct) =>
+        request.Token is { Length: 43 } token && TokenPattern().IsMatch(token)
+            ? db.Invitations.SingleOrDefaultAsync(x => x.TokenHash == Hash(token), ct)
+            : Task.FromResult<OrganizationInvitation?>(null);
+
+    private static IResult? Validate(OrganizationInvitation? invitation, ClaimsPrincipal user, DateTime now)
+    {
+        if (invitation is null) return Results.NotFound(new { error = "This invitation was not found. Request a new link from the sender." });
+        if (invitation.RedeemedUtc is not null || invitation.RevokedUtc is not null || invitation.ExpiresUtc <= now) return NoLongerActive();
+        if (!bool.TryParse(user.FindFirstValue("email_verified"), out var verified) || !verified ||
+            !string.Equals(user.FindFirstValue("email"), invitation.Email, StringComparison.OrdinalIgnoreCase))
+            return Results.Json(new { error = "Sign in with the verified email address that received this invitation." }, statusCode: 403);
+        return null;
+    }
+
+    private static (OrganizationInvitation Invite, string Token) Issue(Guid org, string email,
+        MembershipRole role, ClaimsPrincipal user, TimeProvider clock)
+    {
+        var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var now = clock.GetUtcNow().UtcDateTime;
+        return (new OrganizationInvitation
+        {
+            Id = Guid.NewGuid(), OrganizationId = org, Email = email, Role = role, TokenHash = Hash(token),
+            InvitedByIssuer = user.FindFirstValue(PortalFeature.IssuerClaim)!, InvitedBySubject = user.FindFirstValue("sub")!,
+            CreatedUtc = now, ExpiresUtc = now + Lifetime
+        }, token);
+    }
+
+    private static string Hash(string token) => Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(token)));
+
+    private static string? ParseEmail(string? input)
+    {
+        var email = input?.Trim();
+        return email is { Length: > 0 and <= 254 } && MailAddress.TryCreate(email, out var parsed)
+            && email == parsed.Address ? email : null;
+    }
+
+    private static IResult Created(OrganizationInvitation invite, string token) =>
+        Results.Json(new { invite.Id, invite.OrganizationId, invite.Email, Role = invite.Role.ToString(), invite.ExpiresUtc, Token = token }, statusCode: 201);
+
+    private static IResult SlugTaken() => Results.Conflict(new { error = "This organization slug is already in use." });
+    private static IResult AlreadyMember() => Results.Conflict(new { error = "This account already belongs to the organization." });
+    private static IResult NoLongerActive() => Results.Json(new { error = "This invitation is no longer active. Request a new link from the sender." }, statusCode: 410);
+
+    [GeneratedRegex(@"\A[a-z0-9]+(?:-[a-z0-9]+)*\z")]
+    private static partial Regex SlugPattern();
+    [GeneratedRegex(@"\A[A-Za-z0-9_-]{43}\z")]
+    private static partial Regex TokenPattern();
+
+    internal sealed record ProvisionRequest(string? Name, string? Slug, string? OwnerEmail);
+    internal sealed record InviteRequest(string? Email);
+    internal sealed record InviteToken(string? Token);
+}

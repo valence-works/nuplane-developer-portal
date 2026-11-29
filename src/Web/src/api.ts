@@ -11,7 +11,8 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
   return response.json() as Promise<T>
 }
 
-export interface Session { name: string; csrfToken: string }
+export interface Session { name: string; csrfToken: string; canProvisionOrganizations: boolean }
+export interface Organization { id: string; name: string; slug: string; role: 'Owner' | 'Developer' }
 export interface Project { id: string; organizationId: string; organization: string; name: string }
 export interface Operation {
   id: string

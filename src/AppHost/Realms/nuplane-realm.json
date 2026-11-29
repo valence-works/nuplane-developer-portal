@@ -3,7 +3,7 @@
   "displayName": "Nuplane Development",
   "enabled": true,
   "registrationAllowed": false,
-  "loginWithEmailAllowed": false,
+  "loginWithEmailAllowed": true,
   "resetPasswordAllowed": false,
   "sslRequired": "external",
   "clients": [{
@@ -37,6 +37,46 @@
       "lastName": "Developer",
       "email": "contoso-dev@example.invalid",
       "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "nuplane-local-only", "temporary": false }]
+    },
+    {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "username": "portal-operator",
+      "firstName": "Portal",
+      "lastName": "Operator",
+      "email": "portal-operator@example.invalid",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "nuplane-local-only", "temporary": false }]
+    },
+    {
+      "id": "44444444-4444-4444-8444-444444444444",
+      "username": "pilot-owner",
+      "firstName": "Pilot",
+      "lastName": "Owner",
+      "email": "pilot-owner@example.invalid",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "nuplane-local-only", "temporary": false }]
+    },
+    {
+      "id": "55555555-5555-4555-8555-555555555555",
+      "username": "pilot-dev",
+      "firstName": "Pilot",
+      "lastName": "Developer",
+      "email": "pilot-dev@example.invalid",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "nuplane-local-only", "temporary": false }]
+    },
+    {
+      "id": "66666666-6666-4666-8666-666666666666",
+      "username": "pilot-unverified",
+      "firstName": "Pilot",
+      "lastName": "Unverified",
+      "email": "pilot-unverified@example.invalid",
+      "emailVerified": false,
       "enabled": true,
       "credentials": [{ "type": "password", "value": "nuplane-local-only", "temporary": false }]
     }

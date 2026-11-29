@@ -30,6 +30,7 @@ var portal = app.AddProject<Projects.Portal>("portal")
     .WithEnvironment("Portal__Seed", "true")
     .WithEnvironment("Identity__Authority", "http://localhost:5319/realms/nuplane")
     .WithEnvironment("Identity__ClientSecret", "nuplane-local-development")
+    .WithEnvironment("Identity__OperatorSubjects__0", "33333333-3333-4333-8333-333333333333")
     .WithHttpHealthCheck("/health")
     .WaitFor(keycloak);
 app.AddProject<Projects.Worker>("worker")
