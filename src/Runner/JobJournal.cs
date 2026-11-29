@@ -7,13 +7,15 @@ public sealed class JobJournal(ArtifactPaths paths)
     private const string Accepted = "accepted.json";
     private const string Result = "result.json";
 
+    internal static string AcceptedFile(string directory) => Path.Combine(directory, Accepted);
+
     public string DirectoryFor(Guid org, Guid project, Guid op) => paths.Job(org, project, op);
 
     public async Task<RunnerReply> AcceptAsync(OperationInput input, CancellationToken ct)
     {
         var directory = DirectoryFor(input.OrganizationId, input.ProjectId, input.OperationId);
         Directory.CreateDirectory(directory);
-        var accepted = Path.Combine(directory, Accepted);
+        var accepted = AcceptedFile(directory);
         var serialized = PortalJson.Encode(input);
         await CreateOnceAsync(accepted, serialized, ct);
         if (await File.ReadAllTextAsync(accepted, ct) != serialized)
@@ -23,7 +25,7 @@ public sealed class JobJournal(ArtifactPaths paths)
 
     public async Task<RunnerReply?> ReadAsync(string directory, Guid operation, CancellationToken ct)
     {
-        if (!File.Exists(Path.Combine(directory, Accepted))) return null;
+        if (!File.Exists(AcceptedFile(directory))) return null;
         var result = Path.Combine(directory, Result);
         return File.Exists(result)
             ? PortalJson.Decode<RunnerReply>(await File.ReadAllTextAsync(result, ct))
@@ -70,7 +72,7 @@ public sealed class JobExecutor(JobJournal journal, ImageOperations operations, 
         }
     }
 
-    private async Task ExecuteJobAsync(string file, CancellationToken stoppingToken)
+    internal async Task ExecuteJobAsync(string file, CancellationToken stoppingToken)
     {
         var input = PortalJson.Decode<OperationInput>(await File.ReadAllTextAsync(file, stoppingToken));
         var directory = Path.GetDirectoryName(file)!;

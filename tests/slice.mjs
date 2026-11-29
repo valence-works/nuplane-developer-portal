@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { closeSync, openSync } from 'node:fs'
-import { access, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
+import { access, copyFile, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import net from 'node:net'
 import { resolve } from 'node:path'
@@ -354,6 +354,33 @@ try {
   }, 'The published digest did not serve its sample HTTP route')
   assert.equal(output, 'Hello from the Nuplane developer portal.')
   console.log(`${provider}: real sign-in, tenant isolation, worker kill/recovery, one runner execution, and digest-pinned HTTP response passed.`)
+
+  const runnerAssembly = resolve(root, 'src/Runner/bin/Debug/net10.0/Nuplane.Portal.Runner.dll')
+  const nodeWorkspace = resolve(directory, 'batch-workspace')
+  const projectWorkspace = resolve(nodeWorkspace, id(developer.project.organizationId), id(developer.project.id))
+  const planInput = JSON.parse(await readFile(resolve(jobs, id(planId), 'accepted.json'), 'utf8'))
+  planInput.operationId = randomUUID()
+  const packageDirectory = resolve(projectWorkspace, 'packages')
+  await mkdir(packageDirectory, { recursive: true })
+  await copyFile(resolve(directory, 'Acme.Hello.0.1.0.nupkg'), resolve(packageDirectory, id(planInput.packageId) + '.nupkg'))
+  const planFile = resolve(directory, 'batch-plan.json')
+  await writeFile(planFile, JSON.stringify(planInput))
+  const planCommand = ['dotnet', runnerAssembly, '--execute-job', nodeWorkspace, planFile]
+  assert.equal(run(planCommand), 'Succeeded')
+  const planWorkspace = resolve(projectWorkspace, 'jobs', id(planInput.operationId))
+  assert.equal(JSON.parse(await readFile(resolve(planWorkspace, 'result.json'), 'utf8')).executionId, id(planInput.operationId))
+  await access(resolve(planWorkspace, 'inputs.zip'))
+  const start = await readFile(resolve(planWorkspace, 'started.json'), 'utf8')
+  assert.equal(run(planCommand), 'Succeeded')
+  assert.equal(await readFile(resolve(planWorkspace, 'started.json'), 'utf8'), start)
+  const buildInput = { ...planInput, operationId: randomUUID(), parentId: planInput.operationId, kind: 1 }
+  const buildFile = resolve(directory, 'batch-build.json')
+  await writeFile(buildFile, JSON.stringify(buildInput))
+  localImages.push('nuplane-local/candidate:' + id(buildInput.operationId))
+  assert.equal(run(['dotnet', runnerAssembly, '--execute-job', nodeWorkspace, buildFile]), 'Succeeded')
+  const buildWorkspace = resolve(projectWorkspace, 'jobs', id(buildInput.operationId))
+  await access(resolve(buildWorkspace, 'verified-image.tar'))
+  console.log(`${provider}: a standalone runner prepared the plan, reused the completed result, and produced a verified image archive.`)
 } finally {
   await browser?.close()
   for (const child of services) await stop(child, 'SIGKILL')

@@ -9,7 +9,7 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Runner;
 
-public sealed partial class ImageOperations(ArtifactPaths paths, string registry)
+public sealed partial class ImageOperations(ArtifactPaths paths, string? registry)
 {
     private static readonly string[] RecipeFiles = ["recipe.json", "recipe.lock.json", "shells.json", "NuGet.Config"];
     private readonly ImageProfileBuilder builder = new();
@@ -80,10 +80,11 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string registry
 
     private async Task<OperationResult> PublishAsync(OperationInput input, string directory, CancellationToken ct)
     {
+        var registryHost = registry ?? throw new InvalidOperationException("Configure a registry before publishing.");
         var buildId = input.ParentId!.Value;
         var archive = Path.Combine(Parent(input), "verified-image.tar");
         await DockerAsync(directory, ["load", "--input", archive], ct);
-        var repository = registry + "/nuplane/" + input.OrganizationId.ToString("N") + "/" + input.ProjectId.ToString("N");
+        var repository = registryHost + "/nuplane/" + input.OrganizationId.ToString("N") + "/" + input.ProjectId.ToString("N");
         var tag = repository + ":candidate-" + buildId.ToString("N");
         await DockerAsync(directory, ["tag", LocalTag(buildId), tag], ct);
         var output = await DockerAsync(directory, ["push", tag], ct);
