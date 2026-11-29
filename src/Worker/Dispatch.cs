@@ -1,0 +1,62 @@
+using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Persistence;
+
+namespace Nuplane.Portal.Worker;
+
+public sealed class RunnerClient(HttpClient client)
+{
+    private static string Job(Guid org, Guid project, Guid op) => $"jobs/{org}/{project}/{op}";
+
+    public async Task<RunnerReply> CreateOrGetAsync(OperationInput input, CancellationToken ct)
+    {
+        using var response = await client.PutAsJsonAsync(
+            Job(input.OrganizationId, input.ProjectId, input.OperationId), input, PortalJson.Options, ct);
+        response.EnsureSuccessStatusCode();
+        return await ReadAsync(response, ct);
+    }
+
+    public async Task<RunnerReply> GetAsync(Operation op, CancellationToken ct)
+    {
+        using var response = await client.GetAsync(Job(op.OrganizationId, op.ProjectId, op.Id), ct);
+        response.EnsureSuccessStatusCode();
+        return await ReadAsync(response, ct);
+    }
+
+    private static async Task<RunnerReply> ReadAsync(HttpResponseMessage response, CancellationToken ct) =>
+        await response.Content.ReadFromJsonAsync<RunnerReply>(PortalJson.Options, ct)
+        ?? throw new InvalidDataException("The runner returned no result.");
+}
+
+public sealed class DispatchFailpoint(string? marker)
+{
+    public async Task AfterAcceptanceAsync(OperationKind kind, RunnerReply reply, CancellationToken ct)
+    {
+        if (marker is null || kind != OperationKind.Build) return;
+        await File.WriteAllTextAsync(marker, reply.ExecutionId, ct);
+        await Task.Delay(Timeout.Infinite, ct);
+    }
+}
+
+public static class DispatchOperationHandler
+{
+    public static async Task Handle(DispatchOperation request, PortalDb db, RunnerClient runner, DispatchFailpoint failpoint,
+        CancellationToken ct)
+    {
+        var op = await db.Operations.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == request.OrganizationId &&
+            x.ProjectId == request.ProjectId && x.Id == request.OperationId, ct);
+        if (op?.Status != OperationStatus.Queued) return;
+
+        var input = PortalJson.Decode<OperationInput>(op.InputJson);
+        if (input.OrganizationId != op.OrganizationId || input.ProjectId != op.ProjectId || input.OperationId != op.Id)
+            throw new InvalidDataException("Operation inputs do not match their tenant scope.");
+
+        var result = await runner.CreateOrGetAsync(input, ct);
+        await failpoint.AfterAcceptanceAsync(op.Kind, result, ct);
+        await db.Operations
+            .Where(x => x.OrganizationId == op.OrganizationId && x.ProjectId == op.ProjectId &&
+                x.Id == op.Id && x.Status == OperationStatus.Queued)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.ExternalExecutionId, result.ExecutionId)
+                .SetProperty(x => x.Status, OperationStatus.Submitted), ct);
+    }
+}

@@ -1,0 +1,133 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+
+namespace Nuplane.Portal.Persistence;
+
+public sealed class Organization
+{
+    public Guid Id { get; init; }
+    public required string Slug { get; init; }
+    public required string Name { get; init; }
+}
+
+public sealed class Membership
+{
+    public Guid OrganizationId { get; init; }
+    public required string Issuer { get; init; }
+    public required string Subject { get; init; }
+}
+
+public sealed class ImageProject
+{
+    public Guid OrganizationId { get; init; }
+    public Guid Id { get; init; }
+    public required string Name { get; init; }
+    public required string BaseImage { get; init; }
+    public required string ShellSettings { get; init; }
+}
+
+public sealed class PackageVersion
+{
+    public Guid OrganizationId { get; init; }
+    public Guid ProjectId { get; init; }
+    public Guid Id { get; init; }
+    public required string PackageId { get; init; }
+    public required string Version { get; init; }
+    public required string Sha512 { get; init; }
+}
+
+public enum OperationKind { Plan, Build, Publish }
+public enum OperationStatus { Queued, Submitted, Succeeded, Failed }
+
+public sealed class Operation
+{
+    public Guid OrganizationId { get; init; }
+    public Guid ProjectId { get; init; }
+    public Guid Id { get; init; }
+    public Guid PackageId { get; init; }
+    public Guid? ParentId { get; init; }
+    public OperationKind Kind { get; init; }
+    public OperationStatus Status { get; set; }
+    public string? ExternalExecutionId { get; set; }
+    public required string InputJson { get; init; }
+    public string? ResultJson { get; set; }
+    public string? Error { get; set; }
+    public DateTime CreatedUtc { get; init; } = DateTime.UtcNow;
+}
+
+public abstract class PortalDb(DbContextOptions options) : DbContext(options)
+{
+    public DbSet<Organization> Organizations => Set<Organization>();
+    public DbSet<Membership> Memberships => Set<Membership>();
+    public DbSet<ImageProject> Projects => Set<ImageProject>();
+    public DbSet<PackageVersion> Packages => Set<PackageVersion>();
+    public DbSet<Operation> Operations => Set<Operation>();
+
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        model.Entity<Organization>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => x.Slug).IsUnique();
+            entity.Property(x => x.Slug).HasMaxLength(80);
+            entity.Property(x => x.Name).HasMaxLength(160);
+        });
+        model.Entity<Membership>(entity =>
+        {
+            entity.HasKey(x => new { x.OrganizationId, x.Issuer, x.Subject });
+            entity.Property(x => x.Issuer).HasMaxLength(250);
+            entity.Property(x => x.Subject).HasMaxLength(120);
+            if (Database.IsSqlServer())
+            {
+                entity.Property(x => x.Issuer).UseCollation("Latin1_General_100_BIN2");
+                entity.Property(x => x.Subject).UseCollation("Latin1_General_100_BIN2");
+            }
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<ImageProject>(entity =>
+        {
+            entity.HasKey(x => new { x.OrganizationId, x.Id });
+            entity.Property(x => x.Name).HasMaxLength(120);
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<PackageVersion>(entity =>
+        {
+            entity.HasKey(x => new { x.OrganizationId, x.ProjectId, x.Id });
+            entity.Property(x => x.PackageId).HasMaxLength(100);
+            entity.Property(x => x.Version).HasMaxLength(100);
+            entity.HasIndex(x => new { x.OrganizationId, x.ProjectId, x.PackageId, x.Version }).IsUnique();
+            entity.HasOne<ImageProject>().WithMany().HasForeignKey(x => new { x.OrganizationId, x.ProjectId })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<Operation>(entity =>
+        {
+            entity.HasKey(x => new { x.OrganizationId, x.ProjectId, x.Id });
+            entity.HasOne<PackageVersion>().WithMany()
+                .HasForeignKey(x => new { x.OrganizationId, x.ProjectId, Id = x.PackageId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Operation>().WithMany()
+                .HasForeignKey(x => new { x.OrganizationId, x.ProjectId, Id = x.ParentId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(x => new { x.OrganizationId, x.ProjectId, x.Kind, x.ParentId }).IsUnique();
+            entity.HasIndex(x => new { x.Status, x.CreatedUtc });
+        });
+    }
+}
+
+public sealed class SqlitePortalDb(DbContextOptions<SqlitePortalDb> options) : PortalDb(options);
+public sealed class SqlServerPortalDb(DbContextOptions<SqlServerPortalDb> options) : PortalDb(options);
+
+public sealed class SqliteDesignFactory : IDesignTimeDbContextFactory<SqlitePortalDb>
+{
+    public SqlitePortalDb CreateDbContext(string[] args) =>
+        new(new DbContextOptionsBuilder<SqlitePortalDb>().UseSqlite("Data Source=portal-design.db").Options);
+}
+
+public sealed class SqlServerDesignFactory : IDesignTimeDbContextFactory<SqlServerPortalDb>
+{
+    public SqlServerPortalDb CreateDbContext(string[] args) =>
+        new(new DbContextOptionsBuilder<SqlServerPortalDb>()
+            .UseSqlServer("Server=localhost;Database=PortalDesign;Integrated Security=true").Options);
+}

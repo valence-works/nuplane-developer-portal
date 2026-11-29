@@ -1,0 +1,31 @@
+export class HttpError extends Error {
+  constructor(readonly status: number, message: string) { super(message) }
+}
+
+export async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(path, options)
+  if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    throw new HttpError(response.status, body?.error ?? `Request failed (${response.status}).`)
+  }
+  return response.json() as Promise<T>
+}
+
+export interface Session { name: string; csrfToken: string }
+export interface Project { id: string; organizationId: string; organization: string; name: string }
+export interface Operation {
+  id: string
+  parentId: string | null
+  kind: 'Plan' | 'Build' | 'Publish'
+  status: 'Queued' | 'Submitted' | 'Succeeded' | 'Failed'
+  error?: string
+  result?: {
+    plan?: {
+      baseImageDigest?: string
+      platform: string
+      packages: { id: string; version: string; sha512: string }[]
+    }
+    image?: string
+    digest?: string
+  }
+}

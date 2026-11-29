@@ -1,0 +1,22 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Aspire.Hosting.AppHost" Version="13.6.5" />
+    <PackageVersion Include="Aspire.Hosting.JavaScript" Version="13.6.5" />
+    <PackageVersion Include="CShells.AspNetCore" Version="0.0.31" />
+    <PackageVersion Include="CShells.AspNetCore.Abstractions" Version="0.0.31" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
+    <PackageVersion Include="NuGet.Packaging" Version="7.6.0" />
+    <PackageVersion Include="Nuplane.ImageBuilder" Version="0.1.0-preview.2" />
+    <PackageVersion Include="ValenceWorks.MinimalEndpoints" Version="1.0.0" />
+    <PackageVersion Include="WolverineFx.EntityFrameworkCore" Version="6.66.1" />
+    <PackageVersion Include="WolverineFx.RuntimeCompilation" Version="6.66.1" />
+    <PackageVersion Include="WolverineFx.Sqlite" Version="6.66.1" />
+    <PackageVersion Include="WolverineFx.SqlServer" Version="6.66.1" />
+  </ItemGroup>
+</Project>

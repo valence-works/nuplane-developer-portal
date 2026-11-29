@@ -1,0 +1,58 @@
+import { useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { BuildProject } from './builds/BuildProject'
+import { HttpError, request, type Session, type Project } from './api'
+import './styles.css'
+
+function App() {
+  const [session, setSession] = useState<Session | null | undefined>()
+  const [projects, setProjects] = useState<Project[]>([])
+  const [selection, setSelection] = useState(new URLSearchParams(location.search).get('project'))
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const signal = controller.signal
+    request<Session>('/api/session', { signal }).then(async identity => {
+      const visible = await request<Project[]>('/api/projects', { signal })
+      setProjects(visible)
+      setSession(identity)
+    }).catch(reason => {
+      if (signal.aborted) return
+      if (reason instanceof HttpError && reason.status === 401) setSession(null)
+      else setError(reason instanceof Error ? reason.message : 'Could not load the project.')
+    })
+    return () => controller.abort()
+  }, [])
+
+  const project = projects.find(value => value.id === selection) ?? projects[0]
+
+  return <main className="mx-auto max-w-4xl px-5 py-9 sm:px-8">
+    <header className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+      <strong className="text-2xl font-extrabold tracking-tight text-indigo-950">Nuplane</strong>
+      {session && <form method="post" action="/auth/logout" className="flex items-center gap-3">
+        <span className="text-sm text-slate-600">{session.name}</span>
+        <input type="hidden" name="__RequestVerificationToken" value={session.csrfToken} />
+        <button className="secondary">Sign out</button>
+      </form>}
+    </header>
+    {error ? <p role="alert" className="notice">{error}</p> : session === undefined ? <p>Loading…</p>
+      : session === null ? <section className="panel">
+        <h1>Developer portal</h1>
+        <p className="my-3 text-slate-700">Sign in with an invited account to open your organization’s projects.</p>
+        <a href="/auth/login" className="primary inline-block">Sign in</a>
+      </section> : !project ? <p>Your account has no organization memberships.</p> : <>
+        {projects.length > 1 && <label className="mb-4 grid max-w-sm gap-1">Image project
+          <select value={project.id} onChange={event => {
+            setSelection(event.target.value)
+            history.replaceState(null, '', location.pathname)
+          }}>
+            {projects.map(option => <option key={option.id} value={option.id}>{option.organization} / {option.name}</option>)}
+          </select>
+        </label>}
+        <BuildProject key={project.id} project={project} token={session.csrfToken} />
+      </>}
+  </main>
+}
+
+createRoot(document.getElementById('root')!).render(<App />)

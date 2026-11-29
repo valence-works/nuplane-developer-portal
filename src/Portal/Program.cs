@@ -1,0 +1,88 @@
+using System.Security.Claims;
+using CShells.AspNetCore.Configuration;
+using CShells.AspNetCore.Extensions;
+using CShells.DependencyInjection;
+using CShells.Lifecycle;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using MinimalEndpoints;
+using Nuplane.Portal;
+using Nuplane.Portal.Persistence;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = BuildEndpoints.UploadLimit);
+var local = builder.Environment.IsDevelopment();
+var authority = builder.Configuration["Identity:Authority"] ?? throw new InvalidOperationException("Set Identity:Authority.");
+builder.AddPortalInfrastructure();
+builder.Services.AddCShellsAspNetCore(shells => shells
+    .WithAssemblies(typeof(PortalFeature).Assembly)
+    .WithConfigurationProvider(builder.Configuration)
+    .WithWebRouting(options => options.EnablePathRouting = true));
+builder.Services.AddMinimalEndpoints();
+builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF");
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(options =>
+    {
+        options.Cookie.Name = "nuplane.session";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SecurePolicy = local ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+        options.Events.OnRedirectToLogin = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        };
+        options.Events.OnRedirectToAccessDenied = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        };
+    })
+    .AddOpenIdConnect(options =>
+    {
+        options.Authority = authority;
+        options.ClientId = builder.Configuration["Identity:ClientId"] ?? "nuplane-portal";
+        options.ClientSecret = builder.Configuration["Identity:ClientSecret"]
+            ?? throw new InvalidOperationException("Set Identity:ClientSecret.");
+        options.RequireHttpsMetadata = !(local && new Uri(authority).IsLoopback);
+        options.ResponseType = "code";
+        options.UsePkce = true;
+        options.MapInboundClaims = false;
+        options.Events.OnTokenValidated = context =>
+        {
+            if (context.Principal?.Identity is ClaimsIdentity identity)
+                identity.AddClaim(new Claim(PortalFeature.IssuerClaim, context.SecurityToken.Issuer));
+            return Task.CompletedTask;
+        };
+    });
+builder.Services.AddAuthorization();
+
+var app = builder.Build();
+await app.InitializePortalDatabaseAsync(authority.TrimEnd('/'), local && builder.Configuration.GetValue<bool>("Portal:Seed"));
+app.UseDefaultFiles();
+app.UseStaticFiles();
+app.UseRouting();
+app.UseAuthentication();
+app.UseAuthorization();
+app.MapGet("/health", () => Results.Ok());
+app.MapGet("/auth/login", () => Results.Challenge(
+    new AuthenticationProperties { RedirectUri = "/" }, [OpenIdConnectDefaults.AuthenticationScheme]));
+app.MapPost("/auth/logout", async (HttpContext context, IAntiforgery antiforgery) =>
+{
+    if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest();
+    return Results.SignOut(new AuthenticationProperties { RedirectUri = "/" },
+        [CookieAuthenticationDefaults.AuthenticationScheme, OpenIdConnectDefaults.AuthenticationScheme]);
+}).RequireAuthorization();
+
+// The outbox belongs to the running host. Preserve its request scope before CShells switches providers.
+app.Use((context, next) =>
+{
+    context.Features.Set(new PortalHostServices(context.RequestServices));
+    return next(context);
+});
+app.MapShells();
+await app.Services.GetRequiredService<IShellRegistry>().GetOrActivateAsync("api", CancellationToken.None);
+app.Run();
+
+internal sealed record PortalHostServices(IServiceProvider Provider);

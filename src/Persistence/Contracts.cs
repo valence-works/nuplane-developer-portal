@@ -1,0 +1,35 @@
+using System.Text.Json;
+
+namespace Nuplane.Portal.Persistence;
+
+public record DispatchOperation(Guid OrganizationId, Guid ProjectId, Guid OperationId);
+
+public sealed record OperationInput(
+    Guid OrganizationId, Guid ProjectId, Guid OperationId, Guid PackageId, OperationKind Kind,
+    Guid? ParentId, string NuGetId, string Version, string Sha512,
+    string BaseImage, string ShellSettings, string Platform);
+
+public sealed record RunnerReply(string ExecutionId, string State, OperationResult? Result = null, string? Error = null);
+public sealed record OperationResult(JsonElement? Plan = null, string? Image = null, string? Digest = null);
+
+public static class PortalJson
+{
+    public static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
+    public static string Encode<T>(T value) => JsonSerializer.Serialize(value, Options);
+    public static T Decode<T>(string value) =>
+        JsonSerializer.Deserialize<T>(value, Options) ?? throw new InvalidDataException("Missing operation data.");
+}
+
+public sealed class ArtifactPaths
+{
+    public ArtifactPaths(string root)
+    {
+        Root = Path.GetFullPath(root);
+        Directory.CreateDirectory(Root);
+    }
+
+    public string Root { get; }
+    public string Project(Guid org, Guid project) => Path.Combine(Root, org.ToString("N"), project.ToString("N"));
+    public string Upload(Guid org, Guid project, Guid id) => Path.Combine(Project(org, project), "packages", id.ToString("N") + ".nupkg");
+    public string Job(Guid org, Guid project, Guid id) => Path.Combine(Project(org, project), "jobs", id.ToString("N"));
+}
