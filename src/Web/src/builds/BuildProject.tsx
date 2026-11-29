@@ -17,6 +17,8 @@ export function BuildProject({ project, token }: { project: Project; token: stri
   const operation = snapshot?.selected?.id === id ? snapshot?.selected : undefined
   const operationUnavailable = connection === 'live' && receivedId === id && !operation
   const log = logsOpen && operation ? snapshot?.log : null
+  const logPlaceholder = operation?.status === 'Succeeded' || operation?.status === 'Failed'
+    ? 'No log output.' : 'Waiting for log output…'
 
   function select(nextId: string) {
     const query = new URLSearchParams({ project: project.id, operation: nextId })
@@ -46,7 +48,7 @@ export function BuildProject({ project, token }: { project: Project; token: stri
 
   const plan = operation?.result?.plan
   const image = operation?.kind === 'Publish' ? operation.result?.image : undefined
-  return <div className="grid gap-5">
+  return <div className="grid grid-cols-1 gap-5">
     <div>
       <p className="mb-1 text-sm font-semibold text-indigo-700">{project.organization} / Image projects</p>
       <h1>{project.name}</h1>
@@ -68,7 +70,7 @@ export function BuildProject({ project, token }: { project: Project; token: stri
     </section>
     {error && <p className="notice" role="alert">{error}</p>}
     <LiveWork items={snapshot?.items} connection={connection} selectedId={id} onSelect={select} onReconnect={reconnect} />
-    {id && <section className="panel grid gap-3">
+    {id && <section className="panel grid grid-cols-1 gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2>{operation?.kind === 'Publish' ? 'Published candidate' : operation?.kind === 'Build' ? 'Build record' : 'Build plan'}</h2>
         <span aria-live="polite" data-testid="operation-status">
@@ -81,7 +83,7 @@ export function BuildProject({ project, token }: { project: Project; token: stri
         <p>Platform <code>{plan.platform}</code></p>
         <p>Base digest <code className="wrap-anywhere">{plan.baseImageDigest}</code></p>
         <ul className="divide-y divide-slate-200">
-          {plan.packages.map(pkg => <li key={pkg.id} className="py-2"><strong>{pkg.id}</strong> <code>{pkg.version}</code></li>)}
+          {plan.packages.map(pkg => <li key={pkg.id} className="wrap-anywhere py-2"><strong>{pkg.id}</strong> <code>{pkg.version}</code></li>)}
         </ul>
         <div className="flex flex-wrap gap-3">
           <a className="secondary" href={`${base}/operations/${id}/inputs`}>Download build inputs</a>
@@ -102,8 +104,8 @@ export function BuildProject({ project, token }: { project: Project; token: stri
       </div>}
       {operation && <details key={id} onToggle={event => setLogsOpen(event.currentTarget.open)}>
         <summary>View operation logs</summary>
-        <div className="mt-2 grid gap-2">
-          <pre aria-label="Live operation log" className="max-h-72 overflow-auto">{log ? log.text || 'Waiting for log output…' : 'Loading log…'}</pre>
+        <div className="mt-2 grid grid-cols-1 gap-2">
+          <pre aria-label="Live operation log" className="max-h-72 overflow-auto">{log ? log.text || logPlaceholder : 'Loading log…'}</pre>
           <a className="justify-self-start text-sm font-semibold text-indigo-700" href={`${base}/operations/${id}/logs`} target="_blank" rel="noreferrer">
             {log?.truncated ? 'Showing the latest output. Open full log' : 'Open full log'}
           </a>

@@ -72,7 +72,7 @@ export function LiveWork({ items, connection, selectedId, onSelect, onReconnect 
         <button type="button" aria-current={item.id === selectedId ? 'true' : undefined} onClick={() => onSelect(item.id)}
           className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-slate-50 aria-current:bg-indigo-50">
           <span>
-            <strong className="block text-sm">{operationNames[item.kind]} · {item.packageId} {item.version}</strong>
+            <strong className="block wrap-anywhere text-sm">{operationNames[item.kind]} · {item.packageId} {item.version}</strong>
             <time className="text-xs text-slate-600" dateTime={item.createdUtc}>{timeFormat.format(new Date(item.createdUtc))}</time>
           </span>
           <span className="flex flex-wrap items-center justify-end gap-2 text-xs text-slate-600">
@@ -84,7 +84,7 @@ export function LiveWork({ items, connection, selectedId, onSelect, onReconnect 
     </ul>
   }
 
-  return <section className="panel grid gap-3" aria-labelledby="live-work-heading">
+  return <section className="panel grid grid-cols-1 gap-3" aria-labelledby="live-work-heading">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 id="live-work-heading">Live work</h2>
       {items && <span className="text-sm text-slate-600" aria-live="polite">{queued} queued · {executing} executing</span>}
@@ -95,7 +95,7 @@ export function LiveWork({ items, connection, selectedId, onSelect, onReconnect 
     </div>}
     {active.length ? list(active) : items ? <p className="text-sm text-slate-600">No queued or executing work.</p>
       : connection !== 'unavailable' && <p className="text-sm text-slate-600">Loading work…</p>}
-    {recent.length > 0 && <div className="grid gap-2">
+    {recent.length > 0 && <div className="grid grid-cols-1 gap-2">
       <h3 className="text-sm font-semibold text-slate-800">Recent results</h3>
       {list(recent)}
     </div>}

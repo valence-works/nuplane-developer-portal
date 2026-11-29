@@ -324,6 +324,11 @@ try {
   assert.deepEqual(foreignSnapshot, { items: [], selected: null, log: null })
   assert.equal((await developer.context.request.post(developer.api + '/builds/' + planId)).status(), 400)
 
+  const desktopViewport = developer.page.viewportSize()
+  await developer.page.setViewportSize({ width: 390, height: 844 })
+  await developer.page.getByRole('button', { name: 'Build image' }).waitFor()
+  assert.ok(await developer.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await developer.page.setViewportSize(desktopViewport)
   await developer.page.getByRole('button', { name: 'Build image' }).click()
   const buildId = await waitNewOperation(developer, planId)
   const executionId = await until(async () => {
