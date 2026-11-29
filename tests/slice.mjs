@@ -212,8 +212,8 @@ try {
   const operator = await login('portal-operator')
   assert.deepEqual(await (await operator.context.request.get(portalUrl + '/api/projects')).json(), [])
   await operator.page.getByLabel('Organization name').fill(orgBody.name)
-  await operator.page.getByLabel('Organization slug').fill(orgBody.slug)
-  await operator.page.getByLabel('Owner email').fill(orgBody.ownerEmail)
+  await operator.page.getByLabel('Organization slug', { exact: true }).fill(orgBody.slug)
+  await operator.page.getByLabel('Owner email', { exact: true }).fill(orgBody.ownerEmail)
   const provisioned = operator.page.waitForResponse(response => new URL(response.url()).pathname === provisionPath)
   await operator.page.getByRole('button', { name: 'Create and invite owner' }).click()
   const provisionResponse = await provisioned
@@ -235,7 +235,7 @@ try {
   const ownerInvite = await replacementResponse.json()
   assert.equal(ownerInvite.organizationId, firstInvite.organizationId)
   const ownerLink = await operator.page.getByRole('heading', { name: 'Replace first-owner invitation' })
-    .locator('..').getByLabel('Invitation link').inputValue()
+    .locator('xpath=..').getByLabel('Invitation link').inputValue()
   assert.equal((await command(acme, redeemPath, { token: firstInvite.token })).status(), 410)
 
   // Switch accounts after opening a link while signed in as the wrong person.
