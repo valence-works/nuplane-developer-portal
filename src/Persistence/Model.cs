@@ -57,7 +57,8 @@ public sealed class PackageVersion
 }
 
 public enum OperationKind { Plan, Build, Publish }
-public enum OperationStatus { Queued, Submitted, Succeeded, Failed }
+public enum OperationStatus { Queued, Submitted, Succeeded, Failed, Running }
+public enum ExecutionStage { ResolvingPackages, BuildingImage, VerifyingImage, SavingImage, PublishingImage }
 
 public sealed class Operation
 {
@@ -68,6 +69,8 @@ public sealed class Operation
     public Guid? ParentId { get; init; }
     public OperationKind Kind { get; init; }
     public OperationStatus Status { get; set; }
+    public ExecutionStage? Stage { get; set; }
+    public DateTime? CompletedUtc { get; set; }
     public string? ExternalExecutionId { get; set; }
     public required string InputJson { get; init; }
     public string? ResultJson { get; set; }
@@ -148,6 +151,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
                 .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(x => new { x.OrganizationId, x.ProjectId, x.Kind, x.ParentId }).IsUnique();
             entity.HasIndex(x => new { x.Status, x.CreatedUtc });
+            entity.HasIndex(x => new { x.OrganizationId, x.ProjectId, x.Status, x.CreatedUtc });
         });
     }
 }

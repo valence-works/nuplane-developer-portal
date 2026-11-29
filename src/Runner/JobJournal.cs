@@ -27,9 +27,25 @@ public sealed class JobJournal(ArtifactPaths paths)
     {
         if (!File.Exists(AcceptedFile(directory))) return null;
         var result = Path.Combine(directory, Result);
-        return File.Exists(result)
-            ? PortalJson.Decode<RunnerReply>(await File.ReadAllTextAsync(result, ct))
-            : new RunnerReply(operation.ToString("N"), File.Exists(Path.Combine(directory, "started.json")) ? "Running" : "Accepted");
+        if (File.Exists(result)) return PortalJson.Decode<RunnerReply>(await File.ReadAllTextAsync(result, ct));
+        if (!File.Exists(Path.Combine(directory, "started.json"))) return new RunnerReply(operation.ToString("N"), "Accepted");
+
+        var progress = Path.Combine(directory, "stage.json");
+        var stage = File.Exists(progress)
+            ? PortalJson.Decode<ExecutionStage>(await File.ReadAllTextAsync(progress, ct))
+            : (ExecutionStage?)null;
+        return new RunnerReply(operation.ToString("N"), "Running", Stage: stage);
+    }
+
+    internal static async Task RecordStageAsync(string directory, ExecutionStage stage, CancellationToken ct)
+    {
+        var temporary = Path.Combine(directory, "stage.tmp");
+        try
+        {
+            await File.WriteAllTextAsync(temporary, PortalJson.Encode(stage), ct);
+            File.Move(temporary, Path.Combine(directory, "stage.json"), overwrite: true);
+        }
+        finally { File.Delete(temporary); }
     }
 
     public IEnumerable<string> Pending() =>
@@ -53,7 +69,8 @@ public sealed class JobJournal(ArtifactPaths paths)
     }
 }
 
-public sealed class JobExecutor(JobJournal journal, ImageOperations operations, ILogger<JobExecutor> logger) : BackgroundService
+public sealed class JobExecutor(JobJournal journal, ImageOperations operations, ILogger<JobExecutor> logger,
+    VerificationGate? verificationGate = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -88,17 +105,35 @@ public sealed class JobExecutor(JobJournal journal, ImageOperations operations, 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         deadline.CancelAfter(TimeSpan.FromMinutes(15));
         RunnerReply result;
+        ExecutionStage? lastStage = null;
+        async Task ReportStageAsync(ExecutionStage stage, CancellationToken ct)
+        {
+            await JobJournal.RecordStageAsync(directory, stage, ct);
+            lastStage = stage;
+            if (stage == ExecutionStage.VerifyingImage && verificationGate is not null)
+                await verificationGate.WaitAsync(ct);
+        }
+
         try
         {
-            var output = await operations.ExecuteAsync(input, directory, deadline.Token);
-            result = new RunnerReply(execution, "Succeeded", output);
+            var output = await operations.ExecuteAsync(input, directory, ReportStageAsync, deadline.Token);
+            result = new RunnerReply(execution, "Succeeded", output, Stage: lastStage);
         }
         catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
         {
             logger.LogWarning(exception, "Runner operation {Id} failed.", input.OperationId);
             await File.AppendAllTextAsync(Path.Combine(directory, "build.log"), exception.Message + Environment.NewLine, stoppingToken);
-            result = new RunnerReply(execution, "Failed", Error: "The runner operation failed. See its build log.");
+            result = new RunnerReply(execution, "Failed", Error: "The runner operation failed. See its build log.", Stage: lastStage);
         }
         await journal.FinishAsync(directory, result, stoppingToken);
+    }
+}
+
+public sealed class VerificationGate(string path)
+{
+    internal async Task WaitAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
+        while (!File.Exists(path)) await timer.WaitForNextTickAsync(ct);
     }
 }

@@ -14,7 +14,7 @@ dotnet run --project src/AppHost
 
 Open `http://localhost:5315` and sign in as `acme-dev` or `contoso-dev` with password `nuplane-local-only`. These are local development fixtures. Each account sees its own organization's `hello-host` project. The realm disables public registration.
 
-Upload `.artifacts/packages/Acme.Hello.0.1.0.nupkg`, review the plan, choose **Build image**, then choose **Publish candidate**. The published result includes digest-pinned pull and run commands. The sample endpoint is `http://localhost:8080/demo/hello` once the container is running.
+Upload `.artifacts/packages/Acme.Hello.0.1.0.nupkg`, review the plan, choose **Build image**, then choose **Publish candidate**. The published result includes digest-pinned pull and run commands. The sample endpoint is `http://localhost:8080/demo/hello` once the container is running. **Live work** shows queued and executing operations and recent results. Select an operation to see its current stage. Open **View operation logs** to follow new log output as it arrives.
 
 The development AppHost runs the portal, worker, and runner as separate processes. SQLite and artifact storage live under `.artifacts/dev`. The runner serializes operations against the local Docker daemon and gives each operation a fresh workspace. This topology is for trusted development inputs. Production needs a per-attempt isolated Linux runner adapter, durable private artifact storage, and a registry with tenant-scoped pull and push credentials. The local registry is unauthenticated and listens on loopback.
 
@@ -37,7 +37,7 @@ npm --prefix src/Web run test:e2e -- Sqlite
 npm --prefix src/Web run test:e2e -- SqlServer
 ```
 
-The harness creates its own Keycloak, registry, and (for the SQL Server case) database containers on loopback. It exercises operator provisioning, owner and developer invitation acceptance, expired and reused invitations, wrong and unverified accounts, and cross-organization access. It then kills the worker after the runner accepts the build, restarts it, then pulls and runs the resulting registry digest. Use a supported x64 Linux host for SQL Server validation. To use an existing Chrome installation locally, set `PORTAL_BROWSER_EXECUTABLE`. Test logs are saved under `.artifacts/tests`.
+The harness creates its own Keycloak, registry, and (for the SQL Server case) database containers on loopback. It exercises operator provisioning, owner and developer invitation acceptance, expired and reused invitations, wrong and unverified accounts, and cross-organization access. It then kills the worker after the runner accepts the build and checks that the browser shows the recovered build executing alongside a queued plan. It follows the live verification log and pulls and runs the resulting registry digest. Use a supported x64 Linux host for SQL Server validation. To use an existing Chrome installation locally, set `PORTAL_BROWSER_EXECUTABLE`. Test logs are saved under `.artifacts/tests`.
 
 For schema changes, restore the local EF tool and add a migration for each context.
 

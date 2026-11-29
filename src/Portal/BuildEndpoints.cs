@@ -150,19 +150,14 @@ public static partial class BuildEndpoints
     public static async Task<IResult> GetAsync(Guid id, HttpContext http, PortalDb db, CancellationToken ct)
     {
         var operation = await FindAsync(id, http, db, ct);
-        return operation is null ? Results.NotFound() : Results.Ok(new
-        {
-            operation.Id, operation.ParentId, Kind = operation.Kind.ToString(), Status = operation.Status.ToString(),
-            operation.ExternalExecutionId, operation.Error,
-            Result = operation.ResultJson is null ? null : PortalJson.Decode<OperationResult>(operation.ResultJson)
-        });
+        return operation is null ? Results.NotFound() : Results.Ok(OperationDetails.From(operation));
     }
 
     public static async Task<IResult> LogsAsync(Guid id, HttpContext http, PortalDb db, ArtifactPaths paths, CancellationToken ct)
     {
         var operation = await FindAsync(id, http, db, ct);
         if (operation is null) return Results.NotFound();
-        var file = Path.Combine(paths.Job(operation.OrganizationId, operation.ProjectId, id), "build.log");
+        var file = LogPath(paths, operation);
         if (!File.Exists(file)) return Results.Text("", "text/plain");
         return Results.Stream(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite), "text/plain");
     }
@@ -178,14 +173,16 @@ public static partial class BuildEndpoints
     private static IResult Accepted(Operation op) =>
         Results.Accepted($"/api/orgs/{op.OrganizationId}/projects/{op.ProjectId}/operations/{op.Id}", new { op.Id });
 
-    private static ImageProject Project(HttpContext http) => (ImageProject)http.Items[typeof(ImageProject)]!;
+    internal static ImageProject Project(HttpContext http) => (ImageProject)http.Items[typeof(ImageProject)]!;
 
-    private static Task<Operation?> FindAsync(Guid id, HttpContext http, PortalDb db, CancellationToken ct)
-    {
-        var project = Project(http);
-        return db.Operations.AsNoTracking().SingleOrDefaultAsync(x =>
-            x.OrganizationId == project.OrganizationId && x.ProjectId == project.Id && x.Id == id, ct);
-    }
+    internal static string LogPath(ArtifactPaths paths, Operation operation) =>
+        Path.Combine(paths.Job(operation.OrganizationId, operation.ProjectId, operation.Id), "build.log");
+
+    internal static IQueryable<Operation> ProjectOperations(PortalDb db, ImageProject project) =>
+        db.Operations.AsNoTracking().Where(x => x.OrganizationId == project.OrganizationId && x.ProjectId == project.Id);
+
+    private static Task<Operation?> FindAsync(Guid id, HttpContext http, PortalDb db, CancellationToken ct) =>
+        ProjectOperations(db, Project(http)).SingleOrDefaultAsync(x => x.Id == id, ct);
 
     [GeneratedRegex(@"\A[a-z0-9_][a-z0-9_.-]{0,99}\z", RegexOptions.CultureInvariant)]
     private static partial Regex PackageIdPattern();

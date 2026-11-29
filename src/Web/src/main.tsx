@@ -58,7 +58,7 @@ function App() {
         clearInvitation()
         setInvite(null)
         if (accepted) setMembershipRevision(value => value + 1)
-      }} /> : <div className="grid gap-5">
+      }} /> : <div className="grid grid-cols-1 gap-5">
         <OrganizationSetup session={session} organizations={organizations} />
         {project ? <>
           {projects.length > 1 && <label className="mb-4 grid max-w-sm gap-1">Image project

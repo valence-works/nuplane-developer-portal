@@ -150,7 +150,8 @@ try {
     Logging__LogLevel__Microsoft_EntityFrameworkCore_Database_Command: 'Warning',
   }
   await checkHttp(issuer + '/.well-known/openid-configuration')
-  start('Runner', runnerPort, { ...common, Runner__Registry: repositoryHost })
+  const releaseVerification = resolve(directory, 'release-verification.txt')
+  start('Runner', runnerPort, { ...common, Runner__Registry: repositoryHost, Testing__ReleaseVerificationFile: releaseVerification })
   await checkHttp(runnerUrl + '/health')
   start('Portal', portalPort, {
     ...common, Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development',
@@ -306,8 +307,28 @@ try {
     assert.equal((await contoso.context.request.post(target + '/builds/' + planId,
       { headers: { 'X-CSRF': contoso.csrfToken } })).status(), 404)
   }
+  assert.equal((await fetch(developer.api + '/operations/live')).status, 401)
+  assert.equal((await contoso.context.request.get(developer.api + '/operations/live')).status(), 404)
+  const foreignSnapshot = await contoso.page.evaluate(url => new Promise((resolve, reject) => {
+    const source = new EventSource(url)
+    const timeout = window.setTimeout(() => {
+      source.close()
+      reject(new Error('The project feed did not return a snapshot.'))
+    }, 5000)
+    source.addEventListener('work', event => {
+      window.clearTimeout(timeout)
+      source.close()
+      resolve(JSON.parse(event.data))
+    })
+  }), `${contoso.api}/operations/live?operation=${planId}&log=true`)
+  assert.deepEqual(foreignSnapshot, { items: [], selected: null, log: null })
   assert.equal((await developer.context.request.post(developer.api + '/builds/' + planId)).status(), 400)
 
+  const desktopViewport = developer.page.viewportSize()
+  await developer.page.setViewportSize({ width: 390, height: 844 })
+  await developer.page.getByRole('button', { name: 'Build image' }).waitFor()
+  assert.ok(await developer.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await developer.page.setViewportSize(desktopViewport)
   await developer.page.getByRole('button', { name: 'Build image' }).click()
   const buildId = await waitNewOperation(developer, planId)
   const executionId = await until(async () => {
@@ -323,16 +344,40 @@ try {
   assert.equal((await runnerResponse.json()).executionId, executionId)
   assert.equal(executionId, id(buildId))
   assert.equal((await waitStatus(developer, buildId, 'Queued')).externalExecutionId, null)
+  const liveWork = developer.page.getByRole('region', { name: 'Live work' })
+  await liveWork.getByText('1 queued · 0 executing', { exact: true }).waitFor()
+  await liveWork.getByText('Waiting for worker', { exact: true }).waitFor()
   await until(async () => { await access(resolve(jobDir, 'started.json')); return true }, 'The runner did not start the build')
   const started = await readFile(resolve(jobDir, 'started.json'), 'utf8')
 
   await stop(worker, 'SIGKILL')
   start('Worker', workerPort, workerEnv, 'Worker-restarted')
+  const executing = await waitStatus(developer, buildId, 'Running')
+  assert.equal(executing.externalExecutionId, executionId)
+  const badge = developer.page.getByTestId('operation-status')
+  await badge.getByText('Verifying image', { exact: true }).waitFor()
+  await developer.page.getByText('View operation logs', { exact: true }).click()
+  const log = developer.page.getByLabel('Live operation log')
+  await log.getByText('Verifying the stock host with networking disabled.', { exact: false }).waitFor()
+  const planInputForQueue = JSON.parse(await readFile(resolve(jobs, id(planId), 'accepted.json'), 'utf8'))
+  const queuedResponse = await developer.context.request.post(`${developer.api}/plans/${planInputForQueue.packageId}`,
+    { headers: { 'X-CSRF': developer.csrfToken } })
+  assert.equal(queuedResponse.status(), 202)
+  const { id: queuedId } = await queuedResponse.json()
+  await liveWork.getByText('1 queued · 1 executing', { exact: true }).waitFor()
+  await liveWork.getByText('Waiting for runner', { exact: true }).waitFor()
   await developer.page.reload()
+  await badge.getByText('Verifying image', { exact: true }).waitFor()
+  await liveWork.getByText('1 queued · 1 executing', { exact: true }).waitFor()
+
+  await writeFile(releaseVerification, 'ready')
   const build = await waitStatus(developer, buildId)
   assert.equal(build.externalExecutionId, executionId)
+  await waitStatus(developer, queuedId)
+  await badge.getByText('Succeeded', { exact: true }).waitFor()
+  await liveWork.getByText('0 queued · 0 executing', { exact: true }).waitFor()
   assert.equal(await readFile(resolve(jobDir, 'started.json'), 'utf8'), started)
-  assert.equal((await readdir(jobs)).length, 2)
+  assert.equal((await readdir(jobs)).length, 3)
   assert.equal((await contoso.context.request.get(developer.api + '/operations/' + buildId + '/logs')).status(), 404)
 
   await developer.page.getByRole('button', { name: 'Publish candidate' }).click()
@@ -353,7 +398,7 @@ try {
     return response.ok && await response.text()
   }, 'The published digest did not serve its sample HTTP route')
   assert.equal(output, 'Hello from the Nuplane developer portal.')
-  console.log(`${provider}: real sign-in, tenant isolation, worker kill/recovery, one runner execution, and digest-pinned HTTP response passed.`)
+  console.log(`${provider}: live queue, execution stages and logs, tenant isolation, worker recovery, and digest-pinned HTTP response passed.`)
 
   const runnerAssembly = resolve(root, 'src/Runner/bin/Debug/net10.0/Nuplane.Portal.Runner.dll')
   const nodeWorkspace = resolve(directory, 'batch-workspace')

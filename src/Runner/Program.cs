@@ -20,6 +20,8 @@ var registry = builder.Configuration["Runner:Registry"]
 builder.Services.AddSingleton(storage);
 builder.Services.AddSingleton(new ImageOperations(storage, registry));
 builder.Services.AddSingleton<JobJournal>();
+if (builder.Configuration["Testing:ReleaseVerificationFile"] is { Length: > 0 } verificationFile)
+    builder.Services.AddSingleton(new VerificationGate(verificationFile));
 builder.Services.AddHostedService<JobExecutor>();
 
 var app = builder.Build();

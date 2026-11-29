@@ -23,29 +23,45 @@ public sealed class RunnerReconciliation(IServiceScopeFactory scopes, ILogger<Ru
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
         var runner = scope.ServiceProvider.GetRequiredService<RunnerClient>();
-        var jobs = await db.Operations.AsNoTracking().Where(x => x.Status == OperationStatus.Submitted)
-            .OrderBy(x => x.CreatedUtc).Take(100).ToListAsync(ct);
+        var jobs = await db.Operations.AsNoTracking()
+            .Where(x => x.Status == OperationStatus.Submitted || x.Status == OperationStatus.Running)
+            .OrderBy(x => x.CreatedUtc).ToListAsync(ct);
 
         foreach (var job in jobs)
         {
             RunnerReply reply;
             try { reply = await runner.GetAsync(job, ct); }
-            catch (HttpRequestException exception)
+            catch (Exception exception) when (exception is HttpRequestException ||
+                (exception is OperationCanceledException && !ct.IsCancellationRequested))
             {
                 logger.LogWarning(exception, "Runner unavailable for operation {OperationId}.", job.Id);
                 continue;
             }
-            if (reply.ExecutionId != job.ExternalExecutionId || reply.State is not ("Succeeded" or "Failed")) continue;
+            if (reply.ExecutionId != job.ExternalExecutionId) continue;
+            var current = db.Operations.Where(x => x.OrganizationId == job.OrganizationId && x.ProjectId == job.ProjectId &&
+                x.Id == job.Id && x.ExternalExecutionId == reply.ExecutionId &&
+                (x.Status == OperationStatus.Submitted || x.Status == OperationStatus.Running));
+            if (reply.State == "Running")
+            {
+                if (job.Status == OperationStatus.Running && job.Stage == reply.Stage) continue;
+                await current.ExecuteUpdateAsync(set => set
+                    .SetProperty(x => x.Status, OperationStatus.Running)
+                    .SetProperty(x => x.Stage, x => reply.Stage != null && (x.Stage == null || x.Stage < reply.Stage)
+                        ? reply.Stage : x.Stage), ct);
+                continue;
+            }
+            if (reply.State is not ("Succeeded" or "Failed")) continue;
 
             var status = reply.State == "Succeeded" && reply.Result is not null
                 ? OperationStatus.Succeeded : OperationStatus.Failed;
             var result = reply.Result is null ? null : PortalJson.Encode(reply.Result);
-            await db.Operations.Where(x => x.OrganizationId == job.OrganizationId && x.ProjectId == job.ProjectId &&
-                    x.Id == job.Id && x.Status == OperationStatus.Submitted)
-                .ExecuteUpdateAsync(set => set
-                    .SetProperty(x => x.Status, status)
-                    .SetProperty(x => x.ResultJson, result)
-                    .SetProperty(x => x.Error, reply.Error), ct);
+            var completed = DateTime.UtcNow;
+            await current.ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.Status, status)
+                .SetProperty(x => x.Stage, x => reply.Stage ?? x.Stage)
+                .SetProperty(x => x.CompletedUtc, completed)
+                .SetProperty(x => x.ResultJson, result)
+                .SetProperty(x => x.Error, reply.Error), ct);
         }
     }
 }

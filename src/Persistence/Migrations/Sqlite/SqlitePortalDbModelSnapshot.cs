@@ -75,6 +75,9 @@ namespace Persistence.Migrations.Sqlite
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("CompletedUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("TEXT");
 
@@ -100,6 +103,9 @@ namespace Persistence.Migrations.Sqlite
                     b.Property<string>("ResultJson")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("Stage")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("Status")
                         .HasColumnType("INTEGER");
 
@@ -113,6 +119,8 @@ namespace Persistence.Migrations.Sqlite
 
                     b.HasIndex("OrganizationId", "ProjectId", "Kind", "ParentId")
                         .IsUnique();
+
+                    b.HasIndex("OrganizationId", "ProjectId", "Status", "CreatedUtc");
 
                     b.ToTable("Operations");
                 });

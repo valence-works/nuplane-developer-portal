@@ -43,12 +43,13 @@ public sealed class PortalFeature : IWebShellFeature
         project.MapPost("/plans/{package:guid}", BuildEndpoints.PlanAsync);
         project.MapPost("/builds/{plan:guid}", BuildEndpoints.BuildAsync);
         project.MapPost("/publications/{build:guid}", BuildEndpoints.PublishAsync);
+        project.MapGet("/operations/live", OperationProgress.Watch);
         project.MapGet("/operations/{id:guid}", BuildEndpoints.GetAsync);
         project.MapGet("/operations/{id:guid}/logs", BuildEndpoints.LogsAsync);
         project.MapGet("/operations/{id:guid}/inputs", BuildEndpoints.InputsAsync);
     }
 
-    private static IQueryable<ImageProject> VisibleProjects(PortalDb db, ClaimsPrincipal user)
+    internal static IQueryable<ImageProject> VisibleProjects(PortalDb db, ClaimsPrincipal user)
     {
         var issuer = user.FindFirstValue(IssuerClaim);
         var subject = user.FindFirstValue("sub");
