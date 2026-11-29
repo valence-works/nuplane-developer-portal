@@ -10,11 +10,31 @@ public sealed class Organization
     public required string Name { get; init; }
 }
 
+public enum MembershipRole { Developer, Owner }
+
 public sealed class Membership
 {
     public Guid OrganizationId { get; init; }
     public required string Issuer { get; init; }
     public required string Subject { get; init; }
+    public MembershipRole Role { get; init; }
+}
+
+public sealed class OrganizationInvitation
+{
+    public Guid Id { get; init; }
+    public Guid OrganizationId { get; init; }
+    public required string Email { get; init; }
+    public required string TokenHash { get; init; }
+    public MembershipRole Role { get; init; }
+    public required string InvitedByIssuer { get; init; }
+    public required string InvitedBySubject { get; init; }
+    public DateTime CreatedUtc { get; init; }
+    public DateTime ExpiresUtc { get; init; }
+    public DateTime? RevokedUtc { get; set; }
+    public DateTime? RedeemedUtc { get; set; }
+    public string? RedeemedByIssuer { get; set; }
+    public string? RedeemedBySubject { get; set; }
 }
 
 public sealed class ImageProject
@@ -59,6 +79,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
 {
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<Membership> Memberships => Set<Membership>();
+    public DbSet<OrganizationInvitation> Invitations => Set<OrganizationInvitation>();
     public DbSet<ImageProject> Projects => Set<ImageProject>();
     public DbSet<PackageVersion> Packages => Set<PackageVersion>();
     public DbSet<Operation> Operations => Set<Operation>();
@@ -82,6 +103,21 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
                 entity.Property(x => x.Issuer).UseCollation("Latin1_General_100_BIN2");
                 entity.Property(x => x.Subject).UseCollation("Latin1_General_100_BIN2");
             }
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<OrganizationInvitation>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => x.TokenHash).IsUnique();
+            entity.Property(x => x.TokenHash).HasMaxLength(64).IsUnicode(false);
+            entity.Property(x => x.Email).HasMaxLength(254);
+            entity.Property(x => x.InvitedByIssuer).HasMaxLength(250);
+            entity.Property(x => x.InvitedBySubject).HasMaxLength(120);
+            entity.Property(x => x.RedeemedByIssuer).HasMaxLength(250);
+            entity.Property(x => x.RedeemedBySubject).HasMaxLength(120);
+            entity.Property(x => x.RevokedUtc).IsConcurrencyToken();
+            entity.Property(x => x.RedeemedUtc).IsConcurrencyToken();
             entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId)
                 .OnDelete(DeleteBehavior.Restrict);
         });

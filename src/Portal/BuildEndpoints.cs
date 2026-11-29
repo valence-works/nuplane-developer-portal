@@ -85,7 +85,7 @@ public static partial class BuildEndpoints
     private static IResult ExistingPackage(PackageVersion package, string digest) =>
         package.Sha512 == digest
             ? Results.Ok(new { package.Id, package.PackageId, package.Version })
-            : Results.Conflict(new { error = "This package version already exists with different contents." });
+            : Results.Conflict(new { error = "This package version already exists with different contents. Upload the original archive or pack it with a new version." });
 
     public static async Task<IResult> PlanAsync(Guid package, HttpContext http, PortalDb db, IConfiguration config, CancellationToken ct)
     {

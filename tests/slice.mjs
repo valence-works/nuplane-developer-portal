@@ -105,6 +105,7 @@ let browser
 try {
   const keycloakSource = JSON.parse(await readFile(resolve(root, 'src/AppHost/Realms/nuplane-realm.json'), 'utf8'))
   keycloakSource.clients[0].redirectUris = [portalUrl + '/signin-oidc']
+  keycloakSource.clients[0].attributes['post.logout.redirect.uris'] = portalUrl + '/signout-callback-oidc'
   const realm = resolve(directory, 'realm.json')
   await writeFile(realm, JSON.stringify(keycloakSource))
   const keycloak = container('-p', '127.0.0.1::8080', '-v', realm + ':/opt/keycloak/data/import/nuplane-realm.json:ro',
@@ -113,15 +114,35 @@ try {
   const issuer = `http://127.0.0.1:${publishedPort(keycloak, 8080)}/realms/nuplane`
   const repositoryHost = `127.0.0.1:${publishedPort(registry, 5000)}`
 
-  let connection = `Data Source=${resolve(directory, 'portal.db')};Foreign Keys=True`
+  const sqlite = resolve(directory, 'portal.db')
+  let connection = `Data Source=${sqlite};Foreign Keys=True`
+  let sql
+  let sqlSecret
+  function sqlQuery(query) {
+    return run(['docker', 'exec', sql, '/opt/mssql-tools18/bin/sqlcmd', '-S', 'localhost',
+      '-U', 'sa', '-P', sqlSecret, '-C', '-b', '-Q', query], false)
+  }
   if (provider === 'SqlServer') {
-    const secret = 'Qa_' + randomBytes(16).toString('hex') + '!2'
-    const sql = container('--platform', 'linux/amd64', '-p', '127.0.0.1::1433',
-      '-e', 'ACCEPT_EULA=Y', '-e', 'MSSQL_SA_PASSWORD=' + secret,
+    sqlSecret = 'Qa_' + randomBytes(16).toString('hex') + '!2'
+    sql = container('--platform', 'linux/amd64', '-p', '127.0.0.1::1433',
+      '-e', 'ACCEPT_EULA=Y', '-e', 'MSSQL_SA_PASSWORD=' + sqlSecret,
       'mcr.microsoft.com/mssql/server:2022-CU18-ubuntu-22.04')
-    await until(() => run(['docker', 'exec', sql, '/opt/mssql-tools18/bin/sqlcmd', '-S', 'localhost',
-      '-U', 'sa', '-P', secret, '-C', '-Q', 'select 1'], false).includes('(1 rows affected)'), 'SQL Server did not start')
-    connection = `Server=127.0.0.1,${publishedPort(sql, 1433)};Database=NuplanePortal;User Id=sa;Password=${secret};TrustServerCertificate=true`
+    await until(() => sqlQuery('select 1').includes('(1 rows affected)'), 'SQL Server did not start')
+    connection = `Server=127.0.0.1,${publishedPort(sql, 1433)};Database=NuplanePortal;User Id=sa;Password=${sqlSecret};TrustServerCertificate=true`
+  }
+  async function expireInvitation(invitationId) {
+    if (sql) {
+      assert.match(invitationId, /^[0-9a-f-]{36}$/)
+      const output = sqlQuery(`USE NuplanePortal; UPDATE Invitations SET ExpiresUtc = '2000-01-01' WHERE Id = '${invitationId}'`)
+      assert.match(output, /\(1 rows affected\)/)
+    } else {
+      const { DatabaseSync } = await import('node:sqlite')
+      const db = new DatabaseSync(sqlite)
+      try {
+        const result = db.prepare("UPDATE Invitations SET ExpiresUtc = '2000-01-01 00:00:00' WHERE Id = ? COLLATE NOCASE").run(invitationId)
+        assert.equal(result.changes, 1)
+      } finally { db.close() }
+    }
   }
   const common = {
     ConnectionStrings__Portal: connection, Portal__Database: provider, Portal__Artifacts: artifacts,
@@ -133,7 +154,7 @@ try {
   await checkHttp(runnerUrl + '/health')
   start('Portal', portalPort, {
     ...common, Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development',
-    Portal__Seed: 'true', ASPNETCORE_WEBROOT: resolve(root, 'src/Web/dist'),
+    Portal__Seed: 'true', Identity__OperatorSubjects__0: '33333333-3333-4333-8333-333333333333', ASPNETCORE_WEBROOT: resolve(root, 'src/Web/dist'),
   })
   await checkHttp(portalUrl + '/health')
   const marker = resolve(directory, 'accepted-before-crash.txt')
@@ -143,14 +164,25 @@ try {
 
   run(['dotnet', 'pack', 'src/HelloFeature', '-o', directory, '--nologo'])
   browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE || undefined })
-  async function login(username, expectedOrganization) {
-    const context = await browser.newContext()
-    const page = await context.newPage()
-    await page.goto(portalUrl)
+  async function signIn(page, username) {
     await page.getByRole('link', { name: 'Sign in', exact: true }).click()
     await page.locator('#username').fill(username)
     await page.locator('#password').fill('nuplane-local-only')
     await page.locator('#kc-login').click()
+    await page.getByRole('button', { name: 'Sign out', exact: true }).waitFor()
+  }
+
+  async function login(username, url = portalUrl) {
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    await page.goto(url)
+    await signIn(page, username)
+    const { csrfToken } = await (await context.request.get(portalUrl + '/api/session')).json()
+    return { context, page, csrfToken }
+  }
+
+  async function workspace(actor, expectedOrganization) {
+    const { context, page } = actor
     try {
       await page.getByRole('heading', { name: 'hello-host' }).waitFor({ timeout: 10_000 })
     } catch (error) {
@@ -158,15 +190,98 @@ try {
     }
     const projects = await (await context.request.get(portalUrl + '/api/projects')).json()
     assert.deepEqual(projects.map(project => project.organization), [expectedOrganization])
-    const { csrfToken } = await (await context.request.get(portalUrl + '/api/session')).json()
     const project = projects[0]
     const api = `${portalUrl}/api/orgs/${project.organizationId}/projects/${project.id}`
-    return { context, page, project, api, csrfToken }
+    return { ...actor, project, api }
   }
 
+  function command(actor, path, data) {
+    return actor.context.request.post(portalUrl + path, { data, headers: { 'X-CSRF': actor.csrfToken } })
+  }
+
+  const provisionPath = '/api/operator/organizations'
+  const redeemPath = '/api/invitations/redeem'
+  const previewPath = '/api/invitations/preview'
+  const orgBody = { name: 'Pilot Engineering', slug: 'pilot-eng', ownerEmail: 'PILOT-OWNER@example.invalid' }
   assert.equal((await fetch(portalUrl + '/api/projects')).status, 401)
-  const acme = await login('acme-dev', 'Acme Engineering')
-  const contoso = await login('contoso-dev', 'Contoso Engineering')
+  assert.equal((await fetch(portalUrl + provisionPath, { method: 'POST' })).status, 401)
+  const acme = await workspace(await login('acme-dev'), 'Acme Engineering')
+  const contoso = await workspace(await login('contoso-dev'), 'Contoso Engineering')
+  assert.equal((await command(acme, provisionPath, orgBody)).status(), 403)
+  assert.equal((await command(acme, `/api/orgs/${acme.project.organizationId}/invitations`, { email: orgBody.ownerEmail })).status(), 403)
+  const operator = await login('portal-operator')
+  assert.deepEqual(await (await operator.context.request.get(portalUrl + '/api/projects')).json(), [])
+  await operator.page.getByLabel('Organization name').fill(orgBody.name)
+  await operator.page.getByLabel('Organization slug').fill(orgBody.slug)
+  await operator.page.getByLabel('Owner email').fill(orgBody.ownerEmail)
+  const provisioned = operator.page.waitForResponse(response => new URL(response.url()).pathname === provisionPath)
+  await operator.page.getByRole('button', { name: 'Create and invite owner' }).click()
+  const provisionResponse = await provisioned
+  assert.equal(provisionResponse.status(), 201, await provisionResponse.text())
+  assert.equal(provisionResponse.headers()['cache-control'], 'no-store')
+  const firstInvite = await provisionResponse.json()
+  assert.equal(firstInvite.role, 'Owner')
+  assert.equal((await command(operator, provisionPath, orgBody)).status(), 409)
+  assert.equal((await command(acme, redeemPath, { token: firstInvite.token })).status(), 403)
+  const replacePath = `${provisionPath}/${orgBody.slug}/owner-invitations`
+  assert.equal((await command(acme, replacePath, { email: orgBody.ownerEmail })).status(), 403)
+  await operator.page.getByText('Replace a first-owner invitation', { exact: true }).click()
+  await operator.page.getByLabel('Existing organization slug').fill(orgBody.slug)
+  await operator.page.getByLabel('First-owner email').fill(orgBody.ownerEmail)
+  const replaced = operator.page.waitForResponse(response => new URL(response.url()).pathname === replacePath)
+  await operator.page.getByRole('button', { name: 'Replace invitation' }).click()
+  const replacementResponse = await replaced
+  assert.equal(replacementResponse.status(), 201, await replacementResponse.text())
+  const ownerInvite = await replacementResponse.json()
+  assert.equal(ownerInvite.organizationId, firstInvite.organizationId)
+  const ownerLink = await operator.page.getByRole('heading', { name: 'Replace first-owner invitation' })
+    .locator('..').getByLabel('Invitation link').inputValue()
+  assert.equal((await command(acme, redeemPath, { token: firstInvite.token })).status(), 410)
+
+  // Switch accounts after opening a link while signed in as the wrong person.
+  const ownerPage = await acme.context.newPage()
+  await ownerPage.goto(ownerLink)
+  await ownerPage.getByRole('alert').filter({ hasText: 'Sign in with the verified email address' }).waitFor()
+  await ownerPage.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await signIn(ownerPage, 'pilot-owner@example.invalid')
+  await ownerPage.getByRole('heading', { name: 'Organization invitation' }).waitFor()
+  await ownerPage.getByRole('button', { name: 'Accept invitation' }).click()
+  const ownerSession = await (await acme.context.request.get(portalUrl + '/api/session')).json()
+  const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
+  assert.equal(owner.project.organizationId, ownerInvite.organizationId)
+  assert.equal((await command(operator, replacePath, { email: orgBody.ownerEmail })).status(), 404)
+  assert.equal((await command(owner, redeemPath, { token: ownerInvite.token })).status(), 410)
+  assert.equal((await command(owner, `/api/orgs/${contoso.project.organizationId}/invitations`, { email: orgBody.ownerEmail })).status(), 404)
+
+  const invitePath = `/api/orgs/${owner.project.organizationId}/invitations`
+  const unverifiedResponse = await command(owner, invitePath, { email: 'pilot-unverified@example.invalid' })
+  assert.equal(unverifiedResponse.status(), 201)
+  const unverifiedInvite = await unverifiedResponse.json()
+  const unverified = await login('pilot-unverified')
+  assert.equal((await command(unverified, previewPath, { token: unverifiedInvite.token })).status(), 403)
+  assert.equal((await command(unverified, redeemPath, { token: unverifiedInvite.token })).status(), 403)
+  assert.deepEqual(await (await unverified.context.request.get(portalUrl + '/api/projects')).json(), [])
+
+  const expiredResponse = await command(owner, invitePath, { email: 'pilot-dev@example.invalid' })
+  assert.equal(expiredResponse.status(), 201)
+  const expiredInvite = await expiredResponse.json()
+  await expireInvitation(expiredInvite.id)
+  await owner.page.getByLabel('Developer email').fill('pilot-dev@example.invalid')
+  await owner.page.getByRole('button', { name: 'Create invitation' }).click()
+  const developerLink = await owner.page.getByLabel('Invitation link').inputValue()
+  const invitee = await login('pilot-dev', developerLink)
+  assert.equal((await command(invitee, previewPath, { token: expiredInvite.token })).status(), 410)
+  assert.equal((await command(invitee, redeemPath, { token: expiredInvite.token })).status(), 410)
+  assert.deepEqual(await (await invitee.context.request.get(portalUrl + '/api/projects')).json(), [])
+  const developerToken = new URLSearchParams(new URL(developerLink).hash.slice(1)).get('invite')
+  assert.equal((await invitee.context.request.post(portalUrl + redeemPath, { data: { token: developerToken } })).status(), 400)
+  await invitee.page.getByRole('button', { name: 'Accept invitation' }).click()
+  const developer = await workspace(invitee, orgBody.name)
+  assert.equal((await command(developer, redeemPath, { token: developerToken })).status(), 410)
+  assert.equal((await command(developer, invitePath, { email: orgBody.ownerEmail })).status(), 403)
+  const memberships = await (await developer.context.request.get(portalUrl + '/api/organizations')).json()
+  assert.deepEqual(memberships, [{ id: developer.project.organizationId, name: orgBody.name, slug: 'pilot-eng', role: 'Developer' }])
+  console.log(`${provider}: operator, owner and developer onboarding passed, with expired, reused, wrong-account, and unverified links covered.`)
   const opId = page => new URL(page.url()).searchParams.get('operation')
   const waitStatus = (actor, id, status = 'Succeeded') => until(async () => {
     const response = await actor.context.request.get(actor.api + '/operations/' + id)
@@ -178,56 +293,57 @@ try {
   const waitNewOperation = (actor, prior) =>
     until(() => opId(actor.page) && opId(actor.page) !== prior && opId(actor.page), 'Browser did not navigate to the operation')
 
-  await acme.page.getByLabel('Package archive').setInputFiles(resolve(directory, 'Acme.Hello.0.1.0.nupkg'))
-  await acme.page.getByRole('button', { name: 'Review build plan' }).click()
-  const planId = await waitNewOperation(acme, null)
-  const plan = await waitStatus(acme, planId)
+  await developer.page.getByLabel('Package archive').setInputFiles(resolve(directory, 'Acme.Hello.0.1.0.nupkg'))
+  await developer.page.getByRole('button', { name: 'Review build plan' }).click()
+  const planId = await waitNewOperation(developer, null)
+  const plan = await waitStatus(developer, planId)
   assert.ok(plan.result.plan.packages.some(pkg => pkg.id.toLowerCase() === 'acme.hello' && pkg.version === '0.1.0'))
   assert.match(plan.result.plan.baseImageDigest, /@sha256:[a-f0-9]{64}$/)
-  assert.equal((await acme.context.request.get(acme.api + '/operations/' + planId + '/inputs')).status(), 200)
-  for (const target of [acme.api, contoso.api]) {
+  assert.equal((await developer.context.request.get(developer.api + '/operations/' + planId + '/inputs')).status(), 200)
+  for (const target of [developer.api, contoso.api]) {
     for (const suffix of ['', '/logs', '/inputs'])
       assert.equal((await contoso.context.request.get(target + '/operations/' + planId + suffix)).status(), 404)
     assert.equal((await contoso.context.request.post(target + '/builds/' + planId,
       { headers: { 'X-CSRF': contoso.csrfToken } })).status(), 404)
   }
-  assert.equal((await acme.context.request.post(acme.api + '/builds/' + planId)).status(), 400)
+  assert.equal((await developer.context.request.post(developer.api + '/builds/' + planId)).status(), 400)
 
-  await acme.page.getByRole('button', { name: 'Build image' }).click()
-  const buildId = await waitNewOperation(acme, planId)
+  await developer.page.getByRole('button', { name: 'Build image' }).click()
+  const buildId = await waitNewOperation(developer, planId)
   const executionId = await until(async () => {
     const value = (await readFile(marker, 'utf8')).trim()
     return /^[a-f0-9]{32}$/.test(value) && value
   }, 'The worker did not reach the crash failpoint')
   const id = value => value.replaceAll('-', '')
-  const jobs = resolve(artifacts, id(acme.project.organizationId), id(acme.project.id), 'jobs')
+  const jobs = resolve(artifacts, id(developer.project.organizationId), id(developer.project.id), 'jobs')
   const jobDir = resolve(jobs, id(buildId))
-  const runnerResponse = await fetch(`${runnerUrl}/jobs/${acme.project.organizationId}/${acme.project.id}/${buildId}`,
+  const runnerResponse = await fetch(`${runnerUrl}/jobs/${developer.project.organizationId}/${developer.project.id}/${buildId}`,
     { headers: { Authorization: 'Bearer ' + token } })
   assert.equal(runnerResponse.status, 200)
   assert.equal((await runnerResponse.json()).executionId, executionId)
   assert.equal(executionId, id(buildId))
-  assert.equal((await waitStatus(acme, buildId, 'Queued')).externalExecutionId, null)
+  assert.equal((await waitStatus(developer, buildId, 'Queued')).externalExecutionId, null)
   await until(async () => { await access(resolve(jobDir, 'started.json')); return true }, 'The runner did not start the build')
   const started = await readFile(resolve(jobDir, 'started.json'), 'utf8')
 
   await stop(worker, 'SIGKILL')
   start('Worker', workerPort, workerEnv, 'Worker-restarted')
-  await acme.page.reload()
-  const build = await waitStatus(acme, buildId)
+  await developer.page.reload()
+  const build = await waitStatus(developer, buildId)
   assert.equal(build.externalExecutionId, executionId)
   assert.equal(await readFile(resolve(jobDir, 'started.json'), 'utf8'), started)
   assert.equal((await readdir(jobs)).length, 2)
-  assert.equal((await contoso.context.request.get(acme.api + '/operations/' + buildId + '/logs')).status(), 404)
+  assert.equal((await contoso.context.request.get(developer.api + '/operations/' + buildId + '/logs')).status(), 404)
 
-  await acme.page.getByRole('button', { name: 'Publish candidate' }).click()
-  const publishId = await waitNewOperation(acme, buildId)
-  const publication = await waitStatus(acme, publishId)
+  await developer.page.getByRole('button', { name: 'Publish candidate' }).click()
+  const publishId = await waitNewOperation(developer, buildId)
+  const publication = await waitStatus(developer, publishId)
   const image = publication.result.image
   assert.match(image, /@sha256:[a-f0-9]{64}$/)
   localImages.push(image, image.split('@')[0] + ':candidate-' + id(buildId), 'nuplane-local/candidate:' + id(buildId))
-  await acme.page.getByTestId('candidate-commands').waitFor()
-  assert.ok((await acme.page.getByTestId('candidate-commands').textContent()).includes(image))
+  await developer.page.getByTestId('candidate-commands').waitFor()
+  assert.equal(await developer.page.getByRole('link', { name: 'Open sample endpoint' }).getAttribute('href'), 'http://127.0.0.1:8080/demo/hello')
+  assert.ok((await developer.page.getByTestId('candidate-commands').textContent()).includes(image))
 
   docker('pull', image)
   const sample = container('-p', '127.0.0.1::8080', image)

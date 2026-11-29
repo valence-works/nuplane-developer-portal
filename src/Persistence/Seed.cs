@@ -4,7 +4,7 @@ namespace Nuplane.Portal.Persistence;
 
 public static class Seed
 {
-    public const string BaseImage = "ghcr.io/valence-works/cshells-host@sha256:208c97600a261a9d3c099617fa739459c727ac5a305ef7af5184a79a1972f79e";
+    private const string BaseImage = "ghcr.io/valence-works/cshells-host@sha256:208c97600a261a9d3c099617fa739459c727ac5a305ef7af5184a79a1972f79e";
     private const string ShellSettings = """
         {"CShells":{"Shells":{"demo":{"Configuration":{"WebRouting":{"Path":"demo"}},"Features":{"Hello":true}}}}}
         """;
@@ -17,6 +17,12 @@ public static class Seed
             Guid.Parse("22222222-2222-4222-8222-222222222222"), "22222222-2222-4222-8222-222222222223")
     ];
 
+    public static ImageProject CreateSampleProject(Guid organizationId, Guid? projectId = null) => new()
+    {
+        Id = projectId ?? Guid.NewGuid(), OrganizationId = organizationId, Name = "hello-host",
+        BaseImage = BaseImage, ShellSettings = ShellSettings
+    };
+
     public static async Task InitializeAsync(PortalDb db, string issuer)
     {
         foreach (var (slug, name, org, project, subject) in Organizations)
@@ -24,11 +30,7 @@ public static class Seed
             if (!await db.Organizations.AnyAsync(x => x.Id == org))
             {
                 db.Organizations.Add(new Organization { Id = org, Name = name, Slug = slug });
-                db.Projects.Add(new ImageProject
-                {
-                    Id = project, OrganizationId = org, Name = "hello-host",
-                    BaseImage = BaseImage, ShellSettings = ShellSettings
-                });
+                db.Projects.Add(CreateSampleProject(org, project));
             }
             if (!await db.Memberships.AnyAsync(x => x.OrganizationId == org && x.Issuer == issuer && x.Subject == subject))
                 db.Memberships.Add(new Membership { OrganizationId = org, Issuer = issuer, Subject = subject });

@@ -106,7 +106,9 @@ export function BuildProject({ project, token }: { project: Project; token: stri
       {image && <div>
         <p className="mb-2 font-semibold">Run locally</p>
         <pre data-testid="candidate-commands">{`docker pull ${image}\ndocker run --rm -p 127.0.0.1:8080:8080 ${image}`}</pre>
-        <p className="mt-2">Sample URL <code>http://localhost:8080/demo/hello</code></p>
+        <a className="secondary mt-3 inline-block" href="http://127.0.0.1:8080/demo/hello" target="_blank" rel="noreferrer">
+          Open sample endpoint
+        </a>
       </div>}
       <details onToggle={event => {
         if (!event.currentTarget.open) return

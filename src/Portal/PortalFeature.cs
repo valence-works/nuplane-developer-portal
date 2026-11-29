@@ -2,6 +2,7 @@ using System.Security.Claims;
 using CShells.AspNetCore.Features;
 using CShells.Features;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using MinimalEndpoints;
 using Nuplane.Portal.Persistence;
@@ -20,6 +21,7 @@ public sealed class PortalFeature : IWebShellFeature
         var api = endpoints.MapGroup("").RequireAuthorization();
         api.MapEndpointGroup().MapEndpointsFrom(typeof(PortalFeature).Assembly);
         api.MapGet("/projects", ProjectsAsync);
+        api.MapOnboarding();
 
         var project = api.MapGroup("/orgs/{org:guid}/projects/{project:guid}");
         project.AddEndpointFilter(async (context, next) =>
@@ -60,15 +62,17 @@ public sealed class PortalFeature : IWebShellFeature
             select new { project.Id, project.OrganizationId, Organization = org.Name, project.Name }).ToListAsync(ct));
 }
 
-public sealed record PortalSession(string Name, string CsrfToken);
+public sealed record PortalSession(string Name, string CsrfToken, bool CanProvisionOrganizations);
 
 [Get("session")]
 public sealed class SessionEndpoint(IAntiforgery antiforgery) : ApiEndpointWithoutRequest<PortalSession>
 {
-    public override Task<PortalSession> HandleAsync(CancellationToken ct)
+    public override async Task<PortalSession> HandleAsync(CancellationToken ct)
     {
         var token = antiforgery.GetAndStoreTokens(HttpContext).RequestToken!;
         var user = HttpContext.User;
-        return Task.FromResult(new PortalSession(user.FindFirstValue("preferred_username") ?? "Developer", token));
+        var host = HttpContext.Features.Get<PortalHostServices>()!.Provider;
+        var canProvision = await host.GetRequiredService<IAuthorizationService>().AuthorizeAsync(user, OnboardingEndpoints.OperatorPolicy);
+        return new PortalSession(user.FindFirstValue("preferred_username") ?? "Developer", token, canProvision.Succeeded);
     }
 }

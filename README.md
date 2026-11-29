@@ -16,7 +16,15 @@ Open `http://localhost:5315` and sign in as `acme-dev` or `contoso-dev` with pas
 
 Upload `.artifacts/packages/Acme.Hello.0.1.0.nupkg`, review the plan, choose **Build image**, then choose **Publish candidate**. The published result includes digest-pinned pull and run commands. The sample endpoint is `http://localhost:8080/demo/hello` once the container is running.
 
-The development AppHost runs the portal, worker, and runner as separate processes. SQLite and artifact storage live under `.artifacts/dev`. The runner serializes operations against the local Docker daemon and gives each operation a fresh workspace. This topology is for trusted development inputs. Production needs a per-attempt isolated Linux runner adapter, durable private artifact storage, and a registry with tenant-scoped pull and push credentials. Invite issuance and acceptance are future work. The local registry is unauthenticated and listens on loopback.
+The development AppHost runs the portal, worker, and runner as separate processes. SQLite and artifact storage live under `.artifacts/dev`. The runner serializes operations against the local Docker daemon and gives each operation a fresh workspace. This topology is for trusted development inputs. Production needs a per-attempt isolated Linux runner adapter, durable private artifact storage, and a registry with tenant-scoped pull and push credentials. The local registry is unauthenticated and listens on loopback.
+
+## Invite someone to an organization
+
+1. Sign in as the local `portal-operator` account. Use **Create an organization** to provision the organization's `hello-host` starter project and create its first owner's invite. Use `pilot-owner@example.invalid` for the local owner.
+2. Copy the invitation link and open it in a separate browser profile. Sign in as `pilot-owner` and accept the invitation.
+3. As the owner, use **Invite a developer** with `pilot-dev@example.invalid`. Open that invite as `pilot-dev` and accept it to get access to the project. The local accounts use the password `nuplane-local-only`.
+
+For a pilot, configure the Keycloak users or federated identities, turn on email verification, and set `Identity:OperatorSubjects` to the approved Keycloak subject IDs. Invite issuers copy links and share them privately. Recipients must sign in with the verified email on the link. An invitation expires after seven days and can be accepted once. An operator can replace a pending first-owner invitation before it is used, which invalidates the old link.
 
 ## Exercise the first slice
 
@@ -29,7 +37,7 @@ npm --prefix src/Web run test:e2e -- Sqlite
 npm --prefix src/Web run test:e2e -- SqlServer
 ```
 
-The harness creates its own Keycloak, registry, and (for the SQL Server case) database containers on loopback. It logs in as both seeded users, checks cross-organization access, kills the worker after the runner accepts the build, restarts it, then pulls and runs the resulting registry digest. Use a supported x64 Linux host for SQL Server validation. To use an existing Chrome installation locally, set `PORTAL_BROWSER_EXECUTABLE`. Test logs are saved under `.artifacts/tests`.
+The harness creates its own Keycloak, registry, and (for the SQL Server case) database containers on loopback. It exercises operator provisioning, owner and developer invitation acceptance, expired and reused invitations, wrong and unverified accounts, and cross-organization access. It then kills the worker after the runner accepts the build, restarts it, then pulls and runs the resulting registry digest. Use a supported x64 Linux host for SQL Server validation. To use an existing Chrome installation locally, set `PORTAL_BROWSER_EXECUTABLE`. Test logs are saved under `.artifacts/tests`.
 
 For schema changes, restore the local EF tool and add a migration for each context.
 
