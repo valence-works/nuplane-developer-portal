@@ -370,9 +370,9 @@ try {
   const planWorkspace = resolve(projectWorkspace, 'jobs', id(planInput.operationId))
   assert.equal(JSON.parse(await readFile(resolve(planWorkspace, 'result.json'), 'utf8')).executionId, id(planInput.operationId))
   await access(resolve(planWorkspace, 'inputs.zip'))
-  const start = await readFile(resolve(planWorkspace, 'started.json'), 'utf8')
+  const planStarted = await readFile(resolve(planWorkspace, 'started.json'), 'utf8')
   assert.equal(run(planCommand), 'Succeeded')
-  assert.equal(await readFile(resolve(planWorkspace, 'started.json'), 'utf8'), start)
+  assert.equal(await readFile(resolve(planWorkspace, 'started.json'), 'utf8'), planStarted)
   const buildInput = { ...planInput, operationId: randomUUID(), parentId: planInput.operationId, kind: 1 }
   const buildFile = resolve(directory, 'batch-build.json')
   await writeFile(buildFile, JSON.stringify(buildInput))
