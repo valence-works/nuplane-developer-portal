@@ -60,13 +60,16 @@ internal static class OperationProgress
             join package in db.Packages on new { operation.OrganizationId, operation.ProjectId, Id = operation.PackageId }
                 equals new { package.OrganizationId, package.ProjectId, package.Id }
             select new { operation.Id, operation.Kind, operation.Status, operation.Stage, operation.CreatedUtc,
-                operation.CompletedUtc, package.PackageId, package.Version };
+                operation.CompletedUtc, operation.AutomaticBaselineId, package.PackageId, package.Version,
+                Review = operation.AutomaticBaselineId != null && operation.Kind == OperationKind.Plan ? operation.ResultJson : null };
         var active = await items.Where(x => x.Status != OperationStatus.Succeeded && x.Status != OperationStatus.Failed)
             .OrderBy(x => x.CreatedUtc).ThenBy(x => x.Id).ToListAsync(ct);
         var recent = await items.Where(x => x.Status == OperationStatus.Succeeded || x.Status == OperationStatus.Failed)
             .OrderByDescending(x => x.CompletedUtc ?? x.CreatedUtc).ThenBy(x => x.Id).Take(10).ToListAsync(ct);
         var summaries = active.Concat(recent).DistinctBy(x => x.Id).Select(x => new WorkItem(x.Id, x.Kind.ToString(),
-            x.Status.ToString(), x.Stage?.ToString(), Utc(x.CreatedUtc), x.PackageId, x.Version)).ToArray();
+            x.Status.ToString(), x.Stage?.ToString(), Utc(x.CreatedUtc), x.PackageId, x.Version,
+            x.AutomaticBaselineId is not null, x.Review is { } result &&
+                PortalJson.Decode<OperationResult>(result).AutomaticReviewReason is not null)).ToArray();
         var selected = selectedId is { } id ? await operations.SingleOrDefaultAsync(x => x.Id == id, ct) : null;
         var log = includeLog && selected is not null
             ? await ReadLogAsync(artifacts, selected, ct) : null;
@@ -88,14 +91,16 @@ internal static class OperationProgress
     }
 
     private sealed record WorkSnapshot(WorkItem[] Items, OperationDetails? Selected, LogTail? Log);
-    private sealed record WorkItem(Guid Id, string Kind, string Status, string? Stage, DateTime CreatedUtc, string PackageId, string Version);
+    private sealed record WorkItem(Guid Id, string Kind, string Status, string? Stage, DateTime CreatedUtc, string PackageId, string Version,
+        bool Automatic, bool NeedsExplicitBuild);
     private sealed record LogTail(string Text, bool Truncated);
 }
 
 internal sealed record OperationDetails(Guid Id, Guid? ParentId, string Kind, string Status, string? Stage,
-    string? ExternalExecutionId, string? Error, OperationResult? Result)
+    string? ExternalExecutionId, string? Error, OperationResult? Result, Guid PackageId, Guid? AutomaticBaselineId)
 {
     internal static OperationDetails From(Operation operation) => new(operation.Id, operation.ParentId,
         operation.Kind.ToString(), operation.Status.ToString(), operation.Stage?.ToString(), operation.ExternalExecutionId,
-        operation.Error, operation.ResultJson is null ? null : PortalJson.Decode<OperationResult>(operation.ResultJson));
+        operation.Error, operation.ResultJson is null ? null : PortalJson.Decode<OperationResult>(operation.ResultJson),
+        operation.PackageId, operation.AutomaticBaselineId);
 }

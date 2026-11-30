@@ -57,6 +57,14 @@ internal sealed class AzureBatchRunner(HttpClient http, TokenCredential credenti
             ["NU_RESULT_URL"] = WriteUrl("result.json"),
             ["NU_OUTPUT_URL"] = WriteUrl(input.Kind == OperationKind.Plan ? "inputs.zip" : "verified-image.tar")
         };
+        var files = new List<object>
+        {
+            new { httpUrl = ReadUrl(artifacts.Artifact(runnerPrefix + "/batch-task.sh")), filePath = "batch-task.sh" },
+            new { httpUrl = ReadUrl(artifacts.Artifact(runnerPrefix + "/runner.tar")), filePath = "runner.tar" },
+            new { httpUrl = ReadUrl(source), filePath = "source" }
+        };
+        if (input.Kind == OperationKind.Plan && input.Automatic is { } automatic)
+            files.Add(new { httpUrl = ReadUrl(artifacts.Job(org, project, automatic.BaselinePlanId, "inputs.zip")), filePath = "baseline.zip" });
         var job = new
         {
             id = execution,
@@ -70,12 +78,7 @@ internal sealed class AzureBatchRunner(HttpClient http, TokenCredential credenti
                 requiredSlots = 1,
                 constraints = new { maxWallClockTime = "PT35M", maxTaskRetryCount = 0 },
                 userIdentity = new { autoUser = new { scope = "task", elevationLevel = "admin" } },
-                resourceFiles = new[]
-                {
-                    new { httpUrl = ReadUrl(artifacts.Artifact(runnerPrefix + "/batch-task.sh")), filePath = "batch-task.sh" },
-                    new { httpUrl = ReadUrl(artifacts.Artifact(runnerPrefix + "/runner.tar")), filePath = "runner.tar" },
-                    new { httpUrl = ReadUrl(source), filePath = "source" }
-                },
+                resourceFiles = files,
                 environmentSettings = environment.Select(pair => new { name = pair.Key, value = pair.Value }).ToArray()
             },
             poolInfo = new

@@ -59,6 +59,7 @@ public sealed class PortalFeature : IWebShellFeature
         project.MapGet("/operations/{id:guid}/logs", BuildEndpoints.LogsAsync);
         project.MapGet("/operations/{id:guid}/inputs", BuildEndpoints.InputsAsync);
         project.MapReleases();
+        project.MapAutomaticBuilds();
     }
 
     private static async ValueTask<object?> RequirePermission(EndpointFilterInvocationContext context, EndpointFilterDelegate next, bool publish)

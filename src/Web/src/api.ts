@@ -19,6 +19,8 @@ export interface StoredPackage { id: string; packageId: string; version: string;
 export type OperationStage = 'ResolvingPackages' | 'BuildingImage' | 'VerifyingImage' | 'SavingImage' | 'PublishingImage'
 export interface Operation {
   id: string
+  packageId: string
+  automaticBaselineId: string | null
   parentId: string | null
   kind: 'Plan' | 'Build' | 'Publish'
   status: 'Queued' | 'Submitted' | 'Running' | 'Succeeded' | 'Failed'
@@ -34,5 +36,7 @@ export interface Operation {
     digest?: string
     destination?: string
     projectRevision?: number
+    automaticReviewReason?: string
+    dependencyChanges?: { packageId: string; previousVersion: string | null; proposedVersion: string | null; archiveChanged: boolean }[]
   }
 }

@@ -95,11 +95,21 @@ public static partial class BuildEndpoints
     private static string? FeedAddress(ImageProject project, WorkspaceResource? resource, ConfiguredFeed feed) =>
         resource?.Address ?? (project is { BaseImageId: null, FeedId: null } ? feed.IndexUrl : null);
 
-    private static Task<WorkspaceResource?> AssignedFeedAsync(PortalDb db, ImageProject project, CancellationToken ct) =>
+    internal static Task<WorkspaceResource?> AssignedFeedAsync(PortalDb db, ImageProject project, CancellationToken ct) =>
         project.FeedId is { } id ? db.Resources.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == project.OrganizationId &&
             row.Id == id && row.Kind == ResourceKind.Feed, ct) : Task.FromResult<WorkspaceResource?>(null);
 
     internal sealed record FeedPackage(string? PackageId, string? Version);
+
+    internal static async Task<PackageVersion?> ImportWatchedAsync(ImageProject project, WorkspaceResource resource,
+        string id, string version, PortalDb db, ArtifactStore artifacts, ConfiguredFeed feed, CancellationToken ct)
+    {
+        var result = await RegisterPackageAsync(project, db, artifacts,
+            (stream, token) => feed.CopyPackageAsync(id, version, resource, stream, UploadLimit, token), ct,
+            (id, version), resource.Address);
+        return result is IStatusCodeHttpResult { StatusCode: 200 }
+            ? await FindVersionAsync(db, project, id, version, ct) : null;
+    }
 
     private static async Task<IResult> RegisterPackageAsync(ImageProject project, PortalDb db, ArtifactStore artifacts,
         Func<Stream, CancellationToken, Task<bool>> copy, CancellationToken ct,
@@ -214,6 +224,8 @@ public static partial class BuildEndpoints
         if (existing is not null) return Accepted(existing);
 
         var approved = PortalJson.Decode<OperationInput>(parent.InputJson);
+        if (next == OperationKind.Build && approved.Automatic is not null)
+            return Results.Conflict(new { error = "Review an explicit build to build this package manually." });
         if (next == OperationKind.Build && approved.ProjectRevision != Project(http).Revision)
             return Results.Conflict(new { error = "Project settings changed. Review a new plan before building." });
 
@@ -230,23 +242,30 @@ public static partial class BuildEndpoints
 
     private static async Task<IResult> EnqueueAsync(OperationInput input, HttpContext http, PortalDb db, CancellationToken ct)
     {
-        var operation = new Operation
-        {
-            OrganizationId = input.OrganizationId, ProjectId = input.ProjectId, Id = input.OperationId, Kind = input.Kind,
-            PackageId = input.PackageId, ParentId = input.ParentId, InputJson = PortalJson.Encode(input)
-        };
-        db.Operations.Add(operation);
         var outbox = http.Features.Get<PortalHostServices>()!.Provider.GetRequiredService<IDbContextOutbox>();
-        outbox.Enroll(db);
-        await outbox.PublishAsync(new DispatchOperation(input.OrganizationId, input.ProjectId, input.OperationId));
-        try { await outbox.SaveChangesAndFlushMessagesAsync(ct); }
+        try { return Accepted(await QueueAsync(input, db, outbox, ct)); }
         catch (DbUpdateException) when (input.ParentId.HasValue)
         {
             var existing = await FindChildAsync(db, input.OrganizationId, input.ProjectId, input.ParentId.Value, input.Kind, ct);
             if (existing is null) throw;
             return Accepted(existing);
         }
-        return Accepted(operation);
+    }
+
+    internal static async Task<Operation> QueueAsync(OperationInput input, PortalDb db, IDbContextOutbox outbox,
+        CancellationToken ct, string? automaticKey = null)
+    {
+        var operation = new Operation
+        {
+            OrganizationId = input.OrganizationId, ProjectId = input.ProjectId, Id = input.OperationId, Kind = input.Kind,
+            PackageId = input.PackageId, ParentId = input.ParentId, InputJson = PortalJson.Encode(input),
+            AutomaticBaselineId = input.Automatic?.BaselineBuildId, AutomaticPlanKey = automaticKey
+        };
+        db.Operations.Add(operation);
+        outbox.Enroll(db);
+        await outbox.PublishAsync(new DispatchOperation(input.OrganizationId, input.ProjectId, input.OperationId));
+        await outbox.SaveChangesAndFlushMessagesAsync(ct);
+        return operation;
     }
 
     public static async Task<IResult> GetAsync(Guid id, HttpContext http, PortalDb db, CancellationToken ct)

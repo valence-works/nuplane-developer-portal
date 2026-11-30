@@ -1,0 +1,190 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using NuGet.Versioning;
+using Nuplane.Portal.Persistence;
+using Wolverine.EntityFrameworkCore;
+
+namespace Nuplane.Portal;
+
+internal static class AutomaticBuildEndpoints
+{
+    internal static void MapAutomaticBuilds(this RouteGroupBuilder project)
+    {
+        project.MapGet("/automatic-builds", ReadAsync);
+        project.MapPut("/automatic-builds", SaveAsync);
+    }
+
+    private static async Task<IResult> ReadAsync(HttpContext http, PortalDb db, CancellationToken ct)
+    {
+        var project = BuildEndpoints.Project(http);
+        var watch = await db.PackageWatches.FindAsync([project.OrganizationId, project.Id], ct);
+        var baseline = await AutomaticBuildService.BaselineAsync(db, project, ct);
+        var snapshot = baseline is null ? null : PortalJson.Decode<OperationInput>(baseline.InputJson);
+        return Results.Ok(new
+        {
+            Watch = watch is null ? null : new { watch.Enabled, watch.PackageId, watch.VersionRange, watch.IncludePrerelease, watch.Revision },
+            HasAssignedFeed = project.FeedId is not null,
+            CanConfigure = await CanConfigureAsync(http, db, project, ct),
+            Baseline = snapshot is null ? null : new
+            {
+                BuildId = baseline!.Id, PackageId = snapshot.NuGetId, snapshot.Version,
+                MatchesProject = snapshot.ProjectRevision == project.Revision
+            }
+        });
+    }
+
+    private static async Task<IResult> SaveAsync(WatchChange request, HttpContext http, PortalDb db, CancellationToken ct)
+    {
+        var project = BuildEndpoints.Project(http);
+        if (!await CanConfigureAsync(http, db, project, ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        var id = request.PackageId?.Trim().ToLowerInvariant();
+        var range = request.VersionRange?.Trim();
+        if (id is null || !PackageIdentity.IsId(id) || range is not { Length: > 0 and <= 240 } ||
+            !VersionRange.TryParse(range, out var versions) || versions.IsFloating)
+            return Results.BadRequest(new { error = "Enter an exact package ID and a NuGet version range such as [1.0,2.0)." });
+        if (request.Enabled && project.FeedId is null)
+            return Results.Conflict(new { error = "Assign a source package feed to enable automatic builds." });
+        if (request.Enabled && await AutomaticBuildService.BaselineAsync(db, project, ct) is { } baseline &&
+            PortalJson.Decode<OperationInput>(baseline.InputJson).NuGetId != id)
+            return Results.Conflict(new { error = "Watch the package used by the latest verified explicit build." });
+
+        var watch = await db.PackageWatches.FindAsync([project.OrganizationId, project.Id], ct);
+        if ((watch?.Revision ?? 0) != request.Revision)
+            return Changed();
+        if (watch is null)
+        {
+            watch = new ProjectPackageWatch { OrganizationId = project.OrganizationId, ProjectId = project.Id, PackageId = id, VersionRange = range };
+            db.PackageWatches.Add(watch);
+        }
+        else if (watch.Enabled == request.Enabled && watch.PackageId == id &&
+            watch.VersionRange == range && watch.IncludePrerelease == request.IncludePrerelease)
+            return Results.Ok(new { watch.Revision });
+        watch.PackageId = id;
+        watch.VersionRange = range;
+        watch.Enabled = request.Enabled;
+        watch.IncludePrerelease = request.IncludePrerelease;
+        watch.Revision++;
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Changed(); }
+        catch (DbUpdateException error) when (error.InnerException is Microsoft.Data.SqlClient.SqlException { Number: 2601 or 2627 } or
+            Microsoft.Data.Sqlite.SqliteException { SqliteExtendedErrorCode: 1555 or 2067 }) { return Changed(); }
+        return Results.Ok(new { watch.Revision });
+    }
+
+    private static IResult Changed() => Results.Conflict(new { error = "The package watch changed. Refresh and retry." });
+
+    private static async Task<bool> CanConfigureAsync(HttpContext http, PortalDb db, ImageProject project, CancellationToken ct)
+    {
+        var member = (Membership)http.Items[typeof(Membership)]!;
+        return member.Role == MembershipRole.Owner || await db.ProjectMaintainers.AnyAsync(row =>
+            row.OrganizationId == project.OrganizationId && row.ProjectId == project.Id && row.MemberId == member.Id, ct);
+    }
+
+    private sealed record WatchChange(bool Enabled, string? PackageId, string? VersionRange, bool IncludePrerelease, int Revision);
+}
+
+internal sealed class AutomaticBuildService(IServiceScopeFactory scopes, IConfiguration configuration, IHostEnvironment environment,
+    ILogger<AutomaticBuildService> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var interval = environment.IsDevelopment() ? Math.Clamp(configuration.GetValue("AutomaticBuilds:PollSeconds", 30), 1, 120) : 30;
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(interval));
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            try { await ScanAsync(stoppingToken); }
+            catch (Exception error) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogWarning("Automatic build polling will retry ({ErrorType}).", error.GetType().Name);
+            }
+        }
+    }
+
+    private async Task ScanAsync(CancellationToken ct)
+    {
+        await using var scan = scopes.CreateAsyncScope();
+        var watches = await scan.ServiceProvider.GetRequiredService<PortalDb>().PackageWatches
+            .AsNoTracking().Where(watch => watch.Enabled).ToListAsync(ct);
+        foreach (var watch in watches)
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(60));
+            try { await PollAsync(scope.ServiceProvider, watch, timeout.Token); }
+            catch (Exception error) when (!ct.IsCancellationRequested)
+            {
+                logger.LogWarning("Automatic build polling for project {ProjectId} will retry ({ErrorType}).", watch.ProjectId, error.GetType().Name);
+            }
+        }
+    }
+
+    private static async Task PollAsync(IServiceProvider services, ProjectPackageWatch watch, CancellationToken ct)
+    {
+        var db = services.GetRequiredService<PortalDb>();
+        var project = await db.Projects.FindAsync([watch.OrganizationId, watch.ProjectId], ct);
+        if (project is null || await BaselineAsync(db, project, ct) is not { ParentId: { } planId } baseline) return;
+        var approved = PortalJson.Decode<OperationInput>(baseline.InputJson);
+        if (approved.ProjectRevision != project.Revision || approved.NuGetId != watch.PackageId ||
+            await BuildEndpoints.AssignedFeedAsync(db, project, ct) is not { } resource)
+            return;
+
+        var operations = BuildEndpoints.ProjectOperations(db, project);
+        if (await operations.AnyAsync(op => op.AutomaticBaselineId != null && op.Kind != OperationKind.Publish &&
+            op.Status != OperationStatus.Succeeded && op.Status != OperationStatus.Failed, ct)) return;
+
+        var pendingPlan = await operations.Where(op => op.Kind == OperationKind.Plan && op.AutomaticBaselineId == baseline.Id &&
+                op.Status == OperationStatus.Succeeded && !operations.Any(child => child.ParentId == op.Id && child.Kind == OperationKind.Build))
+            .OrderByDescending(op => op.CreatedUtc).ThenByDescending(op => op.Id).FirstOrDefaultAsync(ct);
+        if (pendingPlan is not null)
+        {
+            var input = PortalJson.Decode<OperationInput>(pendingPlan.InputJson);
+            var result = PortalJson.Decode<OperationResult>(pendingPlan.ResultJson!);
+            if (input.Automatic?.WatchRevision == watch.Revision && result is { Plan: not null, AutomaticReviewReason: null })
+            {
+                await BuildEndpoints.QueueAsync(input with
+                {
+                    OperationId = Guid.NewGuid(), ParentId = pendingPlan.Id, Kind = OperationKind.Build
+                }, db, services.GetRequiredService<IDbContextOutbox>(), ct);
+                return;
+            }
+        }
+
+        if (baseline.ResultJson is null || !NuGetVersion.TryParse(approved.Version, out var current) ||
+            !VersionRange.TryParse(watch.VersionRange, out var range)) return;
+        var baselinePlan = await operations.SingleOrDefaultAsync(op => op.Id == planId && op.Kind == OperationKind.Plan &&
+            op.Status == OperationStatus.Succeeded, ct);
+        if (baselinePlan?.ResultJson is null) return;
+        var plan = PortalJson.Decode<OperationResult>(baselinePlan.ResultJson).Plan;
+        if (plan is null || !plan.Value.TryGetProperty("baseImageDigest", out var image) || image.GetString() is not { } pinnedBase ||
+            !WorkspaceAddresses.IsBaseImage(pinnedBase) || !pinnedBase.Contains("@sha256:", StringComparison.Ordinal)) return;
+
+        var feed = services.GetRequiredService<ConfiguredFeed>();
+        var versions = await feed.ReadVersionsAsync(watch.PackageId, resource, ct);
+        if (versions is null) return;
+        var version = versions.Select(value => NuGetVersion.TryParse(value, out var parsed) ? parsed : null).OfType<NuGetVersion>()
+            .Where(value => value > current && (watch.IncludePrerelease || !value.IsPrerelease) && range.Satisfies(value))
+            .OrderByDescending(value => value, VersionComparer.VersionRelease)
+            .Select(value => value.ToNormalizedString().ToLowerInvariant()).FirstOrDefault(PackageIdentity.IsVersion);
+        if (version is null) return;
+        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{watch.OrganizationId:N}/{watch.ProjectId:N}/{baseline.Id:N}/{watch.Revision}/{watch.PackageId}/{version}")));
+        if (await operations.AnyAsync(op => op.AutomaticPlanKey == key, ct)) return;
+        var package = await BuildEndpoints.ImportWatchedAsync(project, resource, watch.PackageId, version, db,
+            services.GetRequiredService<ArtifactStore>(), feed, ct);
+        if (package is null) return;
+
+        var draft = approved with
+        {
+            OperationId = Guid.NewGuid(), ParentId = null, Kind = OperationKind.Plan, PackageId = package.Id,
+            Version = package.Version, Sha512 = package.Sha512, SourceFeed = resource.Address, BaseImage = pinnedBase,
+            DependencyFeedId = resource.Id, FeedAccess = null, Automatic = new(baseline.Id, planId, watch.Revision)
+        };
+        await BuildEndpoints.QueueAsync(draft, db, services.GetRequiredService<IDbContextOutbox>(), ct, key);
+    }
+
+    internal static Task<Operation?> BaselineAsync(PortalDb db, ImageProject project, CancellationToken ct) =>
+        BuildEndpoints.ProjectOperations(db, project)
+            .Where(op => op.Kind == OperationKind.Build && op.Status == OperationStatus.Succeeded && op.AutomaticBaselineId == null)
+            .OrderByDescending(op => op.CompletedUtc).ThenByDescending(op => op.CreatedUtc).ThenByDescending(op => op.Id)
+            .FirstOrDefaultAsync(ct);
+}

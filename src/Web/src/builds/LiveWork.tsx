@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Operation, OperationStage } from '../api'
 
 type WorkItem = Pick<Operation, 'id' | 'kind' | 'status' | 'stage'> & {
-  createdUtc: string; packageId: string; version: string
+  createdUtc: string; packageId: string; version: string; automatic: boolean; needsExplicitBuild: boolean
 }
 type Snapshot = { items: WorkItem[]; selected: Operation | null; log: { text: string; truncated: boolean } | null }
 type Connection = 'connecting' | 'live' | 'reconnecting' | 'unavailable'
@@ -69,12 +69,12 @@ export function LiveWork({ items, connection, selectedId, onSelect, onReconnect 
         <button type="button" aria-current={item.id === selectedId ? 'true' : undefined} onClick={() => onSelect(item.id)}
           className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-panel-hover aria-current:bg-selected">
           <span>
-            <strong className="block wrap-anywhere text-sm">{operationNames[item.kind]} · {item.packageId} {item.version}</strong>
+            <strong className="block wrap-anywhere text-sm">{item.automatic && item.kind !== 'Publish' ? 'Automatic ' : ''}{operationNames[item.kind]} · {item.packageId} {item.version}</strong>
             <time className="text-xs text-muted" dateTime={item.createdUtc}>{timeFormat.format(new Date(item.createdUtc))}</time>
           </span>
           <span className="flex flex-wrap items-center justify-end gap-2 text-xs text-muted">
             <QueueMessage status={item.status} />
-            <ProgressBadge status={item.status} stage={item.stage} />
+            {item.needsExplicitBuild ? <span className="work-badge">Needs explicit build</span> : <ProgressBadge status={item.status} stage={item.stage} />}
           </span>
         </button>
       </li>)}
