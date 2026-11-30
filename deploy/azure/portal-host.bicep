@@ -43,6 +43,20 @@ resource workerIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-1
 resource publisherIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30' existing = {
   name: publisherIdentityName
 }
+resource batch 'Microsoft.Batch/batchAccounts@2025-06-01' existing = {
+  name: split(split(batchEndpoint, '://')[1], '.')[0]
+}
+
+var batchReader = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '11076f67-66f6-4be0-8f6b-f0609fd05cc9')
+resource workerPoolReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (batchWaitForPlanPoolRelease) {
+  scope: batch
+  name: guid(batch.id, workerIdentity.id, batchReader)
+  properties: {
+    principalId: workerIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: batchReader
+  }
+}
 
 var registryReader = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b93aa761-3e63-49ed-ac28-beffa264f7ac')
 var workloadIdentityIds = [portalIdentity.id, workerIdentity.id]
@@ -154,7 +168,7 @@ resource worker 'Microsoft.App/containerApps@2025-01-01' = {
       }]
     }
   }
-  dependsOn: [imageReaders]
+  dependsOn: [imageReaders, workerPoolReader]
 }
 
 output portalUrl string = 'https://${portal.properties.configuration.ingress.fqdn}'
