@@ -38,7 +38,7 @@ internal sealed class ConfiguredFeed(HttpClient client, IConfiguration configura
         buffer.Position = 0;
         using var document = await JsonDocument.ParseAsync(buffer, cancellationToken: ct);
         return document.RootElement.GetProperty("versions").EnumerateArray().Select(entry => entry.GetString())
-            .Where(value => value is { Length: > 0 and <= 100 }).Select(value => value!).Reverse().Take(200).ToArray();
+            .Where(value => value is { Length: > 0 and <= 100 }).Select(value => value!).ToArray();
     }
 
     public async Task VerifyAsync(string address, WorkspaceCredentials.Credential? credential, CancellationToken ct) =>

@@ -158,6 +158,7 @@ resource worker 'Microsoft.App/containerApps@2025-01-01' = {
           { name: 'Azure__IdentityClientId', value: workerIdentity.properties.clientId }
           { name: 'Azure__PublisherIdentityClientId', value: publisherIdentity.properties.clientId }
           { name: 'Azure__BatchEndpoint', value: batchEndpoint }
+          { name: 'Runner__PortalEndpoint', value: 'https://${portal.properties.configuration.ingress.fqdn}/' }
           { name: 'Azure__BatchVmSize', value: batchVmSize }
           { name: 'Azure__WaitForPlanPoolRelease', value: string(batchWaitForPlanPoolRelease) }
           { name: 'Azure__RunnerBundlePrefix', value: runnerBundlePrefix }

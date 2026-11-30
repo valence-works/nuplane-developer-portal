@@ -9,14 +9,14 @@ public interface IRunnerClient
     Task<RunnerReply> GetAsync(Operation operation, CancellationToken ct);
 }
 
-public sealed class RunnerClient(HttpClient client) : IRunnerClient
+public sealed class RunnerClient(HttpClient client, PlanFeedGrants grants) : IRunnerClient
 {
     private static string Job(Guid org, Guid project, Guid op) => $"jobs/{org}/{project}/{op}";
 
     public async Task<RunnerReply> CreateOrGetAsync(OperationInput input, CancellationToken ct)
     {
         using var response = await client.PutAsJsonAsync(
-            Job(input.OrganizationId, input.ProjectId, input.OperationId), input, PortalJson.Options, ct);
+            Job(input.OrganizationId, input.ProjectId, input.OperationId), grants.Attach(input), PortalJson.Options, ct);
         response.EnsureSuccessStatusCode();
         return await ReadAsync(response, ct);
     }

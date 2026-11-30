@@ -1,15 +1,18 @@
+using System.Data;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Azure.Core;
 using Azure.Storage.Sas;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Worker;
 
 internal sealed class AzureBatchRunner(HttpClient http, TokenCredential credential, AzureArtifactStore artifacts,
-    IConfiguration configuration) : IRunnerClient
+    IConfiguration configuration, PortalDb db, PlanFeedGrants grants) : IRunnerClient
 {
     private const string Api = "?api-version=2025-06-01";
     private const string TaskId = "run";
@@ -20,17 +23,19 @@ internal sealed class AzureBatchRunner(HttpClient http, TokenCredential credenti
     private readonly string runnerSha = configuration["Azure:RunnerArchiveSha256"]
         ?? throw new InvalidOperationException("Set Azure:RunnerArchiveSha256.");
     private readonly string vmSize = configuration["Azure:BatchVmSize"] ?? "Standard_D4ds_v5";
-    private readonly bool waitForPlanPool = configuration.GetValue<bool>("Azure:WaitForPlanPoolRelease");
+    private readonly bool singlePool = configuration.GetValue<bool>("Azure:WaitForPlanPoolRelease");
 
-    public async Task<RunnerReply> CreateOrGetAsync(OperationInput input, CancellationToken ct)
+    public Task<RunnerReply> CreateOrGetAsync(OperationInput input, CancellationToken ct) =>
+        input.Kind == OperationKind.Publish || singlePool
+            ? Task.FromResult(new RunnerReply(input.OperationId.ToString("N"), "Accepted"))
+            : SubmitAsync(input, ct);
+
+    private async Task<RunnerReply> SubmitAsync(OperationInput input, CancellationToken ct)
     {
         var execution = input.OperationId.ToString("N");
-        if (input.Kind == OperationKind.Publish) return new RunnerReply(execution, "Accepted");
         using var present = await SendAsync(HttpMethod.Get, "jobs/" + execution, null, ct);
         if (present.IsSuccessStatusCode) return new RunnerReply(execution, "Accepted");
         if (present.StatusCode != HttpStatusCode.NotFound) Raise(present);
-        if (waitForPlanPool && input.Kind == OperationKind.Build && !await IsPlanPoolReleasedAsync(input.ParentId!.Value, ct))
-            return new RunnerReply(execution, "Accepted");
         if (input.Platform != "linux/amd64") throw new InvalidOperationException("The Azure runner uses linux/amd64.");
 
         var expiry = DateTimeOffset.UtcNow.AddHours(2);
@@ -44,7 +49,7 @@ internal sealed class AzureBatchRunner(HttpClient http, TokenCredential credenti
             artifacts.Delegate(artifacts.Job(org, project, operation, name), delegation, expiry, permissions).AbsoluteUri;
         var environment = new Dictionary<string, string>
         {
-            ["NU_JOB"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(PortalJson.Encode(input))),
+            ["NU_JOB"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(PortalJson.Encode(grants.Attach(input)))),
             ["NU_RUNNER_SHA"] = runnerSha,
             ["NU_CLAIM_URL"] = WriteUrl("started", BlobSasPermissions.Create),
             ["NU_STAGE_URL"] = WriteUrl("stage.json"),
@@ -134,9 +139,8 @@ internal sealed class AzureBatchRunner(HttpClient http, TokenCredential credenti
         using var job = await SendAsync(HttpMethod.Get, "jobs/" + execution, null, ct);
         if (job.StatusCode == HttpStatusCode.NotFound)
         {
-            // A submitted build may be waiting for its plan's pool to be released. Retry with the same job ID after a restart.
-            if (waitForPlanPool && operation.Kind == OperationKind.Build)
-                return await CreateOrGetAsync(PortalJson.Decode<OperationInput>(operation.InputJson), ct);
+            // A pending operation keeps its ID across worker restarts and retries.
+            if (singlePool) return await TryAdmitAsync(operation, ct);
             return Failed(execution);
         }
         if (!job.IsSuccessStatusCode) Raise(job);
@@ -149,21 +153,43 @@ internal sealed class AzureBatchRunner(HttpClient http, TokenCredential credenti
         return Failed(execution);
     }
 
-    private async Task<bool> IsPlanPoolReleasedAsync(Guid plan, CancellationToken ct)
+    private async Task<RunnerReply> TryAdmitAsync(Operation operation, CancellationToken ct)
     {
-        using var job = await SendAsync(HttpMethod.Get, "jobs/" + plan.ToString("N"), null, ct);
-        if (job.StatusCode == HttpStatusCode.NotFound) return true;
-        if (!job.IsSuccessStatusCode) Raise(job);
-        using var json = await JsonDocument.ParseAsync(await job.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
-        var root = json.RootElement;
-        if (!root.TryGetProperty("executionInfo", out var execution) || !execution.TryGetProperty("poolId", out var poolId) ||
-            poolId.GetString() is not { Length: > 0 } id)
-            return root.GetProperty("state").GetString() == "completed";
+        var execution = operation.Id.ToString("N");
+        // The lock spans the check and submission so overlapping worker revisions cannot reserve the same slot.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.Transaction = transaction.GetDbTransaction();
+        command.CommandText = """
+            DECLARE @result int;
+            EXEC @result = sp_getapplock @Resource = @scope, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 0;
+            SELECT @result;
+            """;
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = "@scope";
+        parameter.DbType = DbType.String;
+        parameter.Value = "nuplane/batch-admission/" + http.BaseAddress!.Host;
+        command.Parameters.Add(parameter);
+        var lockResult = (int)(await command.ExecuteScalarAsync(ct) ?? -1);
+        if (lockResult < 0 || await HasBatchItemsAsync("jobs", "&maxresults=1&$select=id&$filter=state%20ne%20%27completed%27", ct) ||
+            await HasBatchItemsAsync("pools", "&maxresults=1&$select=id", ct))
+            return new RunnerReply(execution, "Accepted");
 
-        using var pool = await SendAsync(HttpMethod.Get, "pools/" + Uri.EscapeDataString(id), null, ct);
-        if (pool.StatusCode == HttpStatusCode.NotFound) return true;
-        if (!pool.IsSuccessStatusCode) Raise(pool);
-        return false;
+        var input = PortalJson.Decode<OperationInput>(operation.InputJson);
+        if (input.OrganizationId != operation.OrganizationId || input.ProjectId != operation.ProjectId ||
+            input.OperationId != operation.Id || input.Kind != operation.Kind)
+            throw new InvalidDataException("Operation inputs do not match their tenant scope.");
+        var result = await SubmitAsync(input, ct);
+        await transaction.CommitAsync(ct);
+        return result;
+    }
+
+    private async Task<bool> HasBatchItemsAsync(string path, string query, CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Get, path, null, ct, query);
+        if (!response.IsSuccessStatusCode) Raise(response);
+        using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+        return body.RootElement.GetProperty("value").GetArrayLength() > 0;
     }
 
     private async Task<RunnerReply?> ReadResultAsync(Operation operation, CancellationToken ct)
@@ -174,9 +200,9 @@ internal sealed class AzureBatchRunner(HttpClient http, TokenCredential credenti
         return result?.ExecutionId == operation.Id.ToString("N") ? result : throw new InvalidDataException("Unexpected result identity.");
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body, CancellationToken ct, string query = "")
     {
-        using var request = new HttpRequestMessage(method, path + Api);
+        using var request = new HttpRequestMessage(method, path + Api + query);
         var token = await credential.GetTokenAsync(TokenScope, ct);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
         if (body is not null) request.Content = JsonContent.Create(body, BatchJson, PortalJson.Options);

@@ -85,6 +85,7 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok());
+app.MapRunnerFeed();
 app.MapGet("/auth/login", (string? returnQuery) =>
 {
     var query = returnQuery is { Length: > 1 and <= 1024 } && returnQuery[0] == '?' &&

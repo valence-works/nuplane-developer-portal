@@ -72,7 +72,7 @@ public sealed class WorkspaceCredentials(IConfiguration configuration)
         finally { CryptographicOperations.ZeroMemory(key); }
     }
 
-    private byte[]? ReadKey()
+    internal byte[]? ReadKey()
     {
         if (configuration["Workspace:CredentialKey"] is not { Length: 44 } encoded) return null;
         var key = new byte[32];
