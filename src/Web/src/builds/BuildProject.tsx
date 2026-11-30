@@ -2,9 +2,9 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { request, type Project, type StoredPackage } from '../api'
 import { LiveWork, ProgressBadge, QueueMessage, useLiveWork } from './LiveWork'
 
-export function BuildProject({ project, token, view, operationId: id, onSelect, packageAction, projectPicker }: {
+export function BuildProject({ project, token, view, operationId: id, onSelect, packageAction, projectPicker, canBuild, canPublish }: {
   project: Project; token: string; view: 'project' | 'packages'; operationId: string | null;
-  onSelect: (id: string) => void; packageAction: ReactNode; projectPicker: ReactNode
+  onSelect: (id: string) => void; packageAction: ReactNode; projectPicker: ReactNode; canBuild: boolean; canPublish: boolean
 }) {
   const [file, setFile] = useState<File>()
   const [error, setError] = useState('')
@@ -12,7 +12,7 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
   const [busy, setBusy] = useState(false)
   const base = `/api/orgs/${project.organizationId}/projects/${project.id}`
 
-  const [feedEnabled, setFeedEnabled] = useState(false)
+  const [feed, setFeed] = useState<{ enabled: boolean; name: string | null }>()
   const [packages, setPackages] = useState<StoredPackage[]>()
   const [libraryError, setLibraryError] = useState('')
   const [packageRevision, setPackageRevision] = useState(0)
@@ -22,8 +22,8 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
 
   useEffect(() => {
     const requestScope = new AbortController()
-    void request<{ enabled: boolean }>(`${base}/feed`, { signal: requestScope.signal })
-      .then(response => setFeedEnabled(response.enabled), () => undefined)
+    void request<{ enabled: boolean; name: string | null }>(`${base}/feed`, { signal: requestScope.signal })
+      .then(setFeed, () => undefined)
     return () => requestScope.abort()
   }, [base, project.revision])
 
@@ -94,7 +94,7 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
       <div><h1>Packages</h1><p className="mt-1 text-sm text-muted wrap-anywhere">{project.name}</p></div>
       {projectPicker}
     </header>
-    <div className="workspace-columns">
+    {canBuild && <div className="workspace-columns">
       <section className="panel min-w-0">
         <h2>Upload a NuGet package</h2>
         <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => {
@@ -111,8 +111,9 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
           <button className="primary" disabled={!file || busy}>Review build plan</button>
         </form>
       </section>
-      {feedEnabled && <section className="panel min-w-0">
+      {feed?.enabled && <section className="panel min-w-0">
         <h2>Use a package from the connected feed</h2>
+        <p className="mt-1 text-sm text-muted wrap-anywhere">{feed.name}</p>
         <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => {
           event.preventDefault()
           void run(async () => {
@@ -137,7 +138,7 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
           </select>
         </label> : <p className="mt-3 text-sm text-muted" role="status">This package has no published versions.</p>)}
       </section>}
-    </div>
+    </div>}
     {error && <p className="notice" role="alert">{error}</p>}
     <section className="panel min-w-0" aria-label="Package library">
       <h2>Package library</h2>
@@ -146,8 +147,8 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
           {packages.map(pkg => <li key={pkg.id} className="grid gap-2 py-3">
             <div className="flex flex-wrap items-center gap-2">
               <strong className="mr-auto wrap-anywhere">{pkg.packageId} <code>{pkg.version}</code></strong>
-              <button type="button" className="secondary" disabled={busy} onClick={() => void run(() => post(`/plans/${pkg.id}`))}
-                aria-label={`Plan from ${pkg.packageId} ${pkg.version}`}>Plan from package</button>
+              {canBuild && <button type="button" className="secondary" disabled={busy} onClick={() => void run(() => post(`/plans/${pkg.id}`))}
+                aria-label={`Plan from ${pkg.packageId} ${pkg.version}`}>Plan from package</button>}
             </div>
             <p className="wrap-anywhere text-sm text-muted">{pkg.sourceFeed || 'Uploaded archive'}</p>
             <code className="wrap-anywhere text-xs text-muted" aria-label="SHA-512 checksum">SHA-512 {pkg.sha512}</code>
@@ -159,7 +160,7 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
   return <div className="grid min-w-0 gap-5">
     <header className="flex flex-wrap items-start justify-between gap-4">
       <h1 className="min-w-0 wrap-anywhere">{project.name}</h1>
-      {packageAction}
+      {canBuild && packageAction}
     </header>
     {error && <p className="notice" role="alert">{error}</p>}
     <div className={id ? 'workspace-build workspace-build-selected' : 'workspace-build'}>
@@ -182,13 +183,13 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
           </ul>
           <div className="flex flex-wrap gap-3">
             <a className="secondary" href={`${base}/operations/${id}/inputs`}>Download build inputs</a>
-            <button className="primary" disabled={busy || stalePlan} onClick={() => void run(() => post(`/builds/${id}`))}>Build image</button>
+            {canBuild && <button className="primary" disabled={busy || stalePlan} onClick={() => void run(() => post(`/builds/${id}`))}>Build image</button>}
           </div>
         </>}
         {operation?.kind === 'Build' && operation.status === 'Succeeded' && <>
           <p className="text-success">Host started offline and configured shells activated.</p>
-          <button className="primary justify-self-start" disabled={busy}
-            onClick={() => void run(() => post(`/publications/${id}`))}>Publish candidate</button>
+          {canPublish && <button className="primary justify-self-start" disabled={busy}
+            onClick={() => void run(() => post(`/publications/${id}`))}>Publish candidate</button>}
         </>}
         {image && <div>
           <p className="mb-2 font-semibold">Run locally</p>

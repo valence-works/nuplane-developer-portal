@@ -96,9 +96,11 @@ function App() {
     project={project} route={route} navigate={navigate}>
     {view === 'access' ? <div className="grid max-w-3xl gap-5">
       <h1>Organization access</h1>
-      <OrganizationSetup key={organization?.id} session={session} organizations={organization ? [organization] : []} />
+      <OrganizationSetup key={organization?.id} session={session} organization={organization}
+        onMembershipChanged={() => setMembershipRevision(value => value + 1)} />
     </div> : !organization ? <p>Your account has no organization memberships.</p>
     : project && (view === 'project' || view === 'packages') ? <BuildProject key={project.id} project={project} token={session.csrfToken}
+      canBuild={organization.canBuild} canPublish={organization.canPublish}
       view={view} operationId={route.operation ?? null} onSelect={operation => navigate({ ...route, view: 'project', operation })}
       packageAction={<WorkspaceLink route={{ ...route, view: 'packages' }} navigate={navigate} className="primary">Build a new version</WorkspaceLink>}
       projectPicker={<ProjectPicker projects={organizationProjects} project={project}

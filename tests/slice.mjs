@@ -168,6 +168,8 @@ try {
       }))
     } else if (request.url === prefix + '/packages/acme.hello/index.json') {
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ versions: ['0.1.0'] }))
+    } else if (request.url === '/workspace/packages/elsa.activities.bpmn/index.json') {
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ versions: ['4.0.38-preview', '4.0.39-preview'] }))
     } else if (request.url === prefix + '/packages/acme.hello/0.1.0/acme.hello.0.1.0.nupkg') {
       response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': archive.length }).end(archive)
     } else response.writeHead(404).end()
@@ -319,7 +321,13 @@ try {
   const expiredInvite = await expiredResponse.json()
   await expireInvitation(expiredInvite.id)
   await owner.page.getByRole('link', { name: 'Organization access', exact: true }).click()
-  await owner.page.getByLabel('Developer email').fill('pilot-dev@example.invalid')
+  const pending = owner.page.getByRole('region', { name: 'Pending invitations' })
+  const unverifiedRow = pending.getByRole('listitem', { name: 'pilot-unverified@example.invalid' })
+  await unverifiedRow.getByRole('button', { name: 'Revoke', exact: true }).click()
+  await unverifiedRow.getByRole('button', { name: 'Revoke invitation', exact: true }).click()
+  await unverifiedRow.waitFor({ state: 'detached' })
+  assert.equal((await command(unverified, redeemPath, { token: unverifiedInvite.token })).status(), 410)
+  await owner.page.getByLabel('Invitee email').fill('pilot-dev@example.invalid')
   await owner.page.getByRole('button', { name: 'Create invitation' }).click()
   const developerLink = await owner.page.getByLabel('Invitation link').inputValue()
   const invitee = await login('pilot-dev', developerLink)
@@ -335,7 +343,7 @@ try {
   assert.equal((await command(developer, redeemPath, { token: developerToken })).status(), 410)
   assert.equal((await command(developer, invitePath, { email: orgBody.ownerEmail })).status(), 403)
   const memberships = await (await developer.context.request.get(portalUrl + '/api/organizations')).json()
-  assert.deepEqual(memberships, [{ id: developer.project.organizationId, name: orgBody.name, slug: 'pilot-eng', role: 'Developer' }])
+  assert.deepEqual(memberships, [{ id: developer.project.organizationId, name: orgBody.name, slug: 'pilot-eng', role: 'Developer', canBuild: true, canPublish: true }])
   console.log(`${provider}: operator, owner and developer onboarding passed, with expired, reused, wrong-account, and unverified links covered.`)
   const opId = page => new URL(page.url()).searchParams.get('operation')
   const waitStatus = (actor, id, status = 'Succeeded') => until(async () => {
@@ -510,6 +518,16 @@ try {
   const configuredRegistry = await saveFromBrowser(resourcePath, 'Test and add registry')
   assert.equal(configuredRegistry.address, repositoryHost)
   await resources.getByRole('link', { name: 'Projects', exact: true }).click()
+  const legacyVersions = developer.api + '/feed/versions?packageId=Elsa.Activities.Bpmn'
+  assert.equal((await developer.context.request.get(legacyVersions)).status(), 404)
+  const legacy = (await (await owner.context.request.get(portalUrl + managePath)).json()).projects.find(project => project.id === owner.project.id)
+  await admin.getByRole('button', { name: 'Configure hello-host', exact: true }).click()
+  await admin.getByLabel('Package feed', { exact: true }).selectOption(configuredFeed.id)
+  const assignedLegacy = await saveFromBrowser(projectsPath + '/' + legacy.id, 'Save project settings', 200)
+  assert.deepEqual([assignedLegacy.baseImageId, assignedLegacy.registryId, assignedLegacy.repository, assignedLegacy.shellSettings],
+    [legacy.baseImageId, legacy.registryId, legacy.repository, legacy.shellSettings])
+  assert.deepEqual(await (await developer.context.request.get(legacyVersions)).json(), ['4.0.39-preview', '4.0.38-preview'])
+  assert.deepEqual(await (await developer.context.request.get(developer.api + '/feed')).json(), { enabled: true, name: 'Private workspace feed' })
   await admin.getByRole('button', { name: 'New project' }).click()
   await admin.getByLabel('Project name').fill('managed-host')
   await admin.getByLabel('Base image', { exact: true }).selectOption(baseImage.id)
@@ -582,6 +600,62 @@ try {
     return response.ok && await response.text()
   }, 'The workspace image did not serve the sample endpoint'), 'Hello from the Nuplane developer portal.')
   console.log(`${provider}: owner setup, private feed selection, project isolation, stale plan rejection, and publication to the reviewed destination passed.`)
+
+  const accessPath = portalUrl + `/api/orgs/${owner.project.organizationId}/access`
+  const readAccess = async () => {
+    const response = await owner.context.request.get(accessPath)
+    assert.equal(response.status(), 200)
+    assert.equal(response.headers()['cache-control'], 'no-store')
+    return response.json()
+  }
+  await resources.getByRole('link', { name: 'Organization access', exact: true }).click()
+  const memberList = admin.getByRole('region', { name: 'Members', exact: true })
+  const member = memberList.getByRole('listitem', { name: 'pilot-dev', exact: true })
+  const membershipSnapshot = await readAccess()
+  const ownerMember = membershipSnapshot.members.find(row => row.id === membershipSnapshot.self)
+  const developerMember = membershipSnapshot.members.find(row => row.displayName === 'pilot-dev')
+  assert.ok(developerMember)
+  assert.ok(membershipSnapshot.invitations.every(row => !('token' in row) && !('tokenHash' in row)))
+  assert.equal((await developer.context.request.get(accessPath)).status(), 403)
+  assert.equal((await contoso.context.request.get(accessPath)).status(), 404)
+  const edit = (actor, target, role, access = true) => actor.context.request.put(`${accessPath}/members/${target.id}`, {
+    data: { role, revision: target.revision, canBuild: access, canPublish: access }, headers: { 'X-CSRF': actor.csrfToken },
+  })
+  assert.equal((await edit(owner, ownerMember, 'Developer')).status(), 409)
+  assert.equal((await edit(developer, developerMember, 'Owner')).status(), 403)
+  assert.equal((await owner.context.request.delete(`${accessPath}/members/${ownerMember.id}?revision=${ownerMember.revision}`,
+    { headers: { 'X-CSRF': owner.csrfToken } })).status(), 409)
+  await member.getByRole('button', { name: 'Edit access' }).click()
+  await member.getByLabel('Build images', { exact: true }).uncheck()
+  await member.getByLabel('Publish candidates', { exact: true }).uncheck()
+  await member.getByRole('button', { name: 'Save access', exact: true }).click()
+  await member.getByText('Read-only access', { exact: true }).waitFor()
+  assert.equal((await edit(owner, developerMember, 'Developer')).status(), 409)
+  const headers = { 'X-CSRF': developer.csrfToken }
+  for (const path of ['/packages', '/packages/from-feed', `/plans/${planInputForQueue.packageId}`, `/builds/${planId}`, `/publications/${buildId}`]) {
+    const response = await developer.context.request.post(developer.api + path, { headers,
+      data: path === '/packages/from-feed' ? { packageId: 'Acme.Hello', version: '0.1.0' } : undefined })
+    assert.equal(response.status(), 403, path)
+  }
+  await managed.page.reload()
+  await managed.page.getByRole('heading', { name: 'Published candidate' }).waitFor()
+  assert.equal(await managed.page.getByRole('link', { name: 'Build a new version' }).count(), 0)
+  await member.getByRole('button', { name: 'Edit access' }).click()
+  await member.getByLabel('Role', { exact: true }).selectOption('Owner')
+  await member.getByRole('button', { name: 'Save access', exact: true }).click()
+  await member.getByText('All permissions', { exact: true }).waitFor()
+  assert.equal((await developer.context.request.get(accessPath)).status(), 200)
+  const additionalOwnerInvite = await (await command(owner, invitePath, { email: 'pilot-dev@example.invalid', role: 'Owner' })).json()
+  assert.equal(additionalOwnerInvite.role, 'Owner')
+  assert.equal((await command(operator, replacePath, { email: orgBody.ownerEmail })).status(), 404)
+  await member.getByRole('button', { name: 'Remove', exact: true }).click()
+  await member.getByRole('button', { name: 'Remove member', exact: true }).click()
+  await member.waitFor({ state: 'detached' })
+  assert.equal((await developer.context.request.get(accessPath)).status(), 404)
+  assert.equal((await developer.context.request.get(developer.api + '/operations/' + publishId)).status(), 404)
+  assert.deepEqual(await (await developer.context.request.get(portalUrl + '/api/projects')).json(), [])
+  assert.equal((await command(developer, redeemPath, { token: additionalOwnerInvite.token })).status(), 410)
+  console.log(`${provider}: membership roles, build and publish permissions, invitation revocation, and tenant access removal passed.`)
 
   const runnerAssembly = resolve(root, 'src/Runner/bin/Debug/net10.0/Nuplane.Portal.Runner.dll')
   const nodeWorkspace = resolve(directory, 'batch-workspace')

@@ -145,6 +145,7 @@ function ProjectForm({ value, workspace, token, url, onSave, onCancel }: {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const resources = (kind: Kind) => workspace.resources.filter(resource => resource.kind === kind)
+  const canKeepDefaults = !!value && !value.baseImageId && !value.registryId
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -165,16 +166,16 @@ function ProjectForm({ value, workspace, token, url, onSave, onCancel }: {
     <h2>{value ? `Configure ${value.name}` : 'New project'}</h2>
     <label className="grid gap-1">Project name<input name="name" className="field" required maxLength={120} defaultValue={value?.name} /></label>
     <div className="grid gap-3 sm:grid-cols-2">
-      <div className="grid gap-1"><label htmlFor="workspace-base-image">Base image</label><select id="workspace-base-image" name="baseImageId" required defaultValue={value?.baseImageId ?? ''}>
-        <option value="">Select a base image</option>{resources('BaseImage').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+      <div className="grid gap-1"><label htmlFor="workspace-base-image">Base image</label><select id="workspace-base-image" name="baseImageId" required={!canKeepDefaults} defaultValue={value?.baseImageId ?? ''}>
+        <option value="">{canKeepDefaults ? 'Keep current base image' : 'Select a base image'}</option>{resources('BaseImage').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select></div>
       <div className="grid gap-1"><label htmlFor="workspace-package-feed">Package feed</label><select id="workspace-package-feed" name="feedId" defaultValue={value?.feedId ?? ''}>
-        <option value="">Use uploaded packages</option>{resources('Feed').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+        <option value="">{canKeepDefaults ? 'Use portal default feed' : 'Use uploaded packages'}</option>{resources('Feed').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select></div>
-      <div className="grid gap-1"><label htmlFor="workspace-registry">Destination registry</label><select id="workspace-registry" name="registryId" required defaultValue={value?.registryId ?? ''}>
-        <option value="">Select a registry</option>{resources('Registry').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+      <div className="grid gap-1"><label htmlFor="workspace-registry">Destination registry</label><select id="workspace-registry" name="registryId" required={!canKeepDefaults} defaultValue={value?.registryId ?? ''}>
+        <option value="">{canKeepDefaults ? 'Keep current registry' : 'Select a registry'}</option>{resources('Registry').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select></div>
-      <label className="grid gap-1">Destination repository<input name="repository" className="field" required maxLength={200}
+      <label className="grid gap-1">Destination repository<input name="repository" className="field" required={!canKeepDefaults} maxLength={200}
         defaultValue={value?.repository ?? undefined} placeholder="team/hello-host" /></label>
     </div>
     <label className="grid gap-1">CShells settings JSON<textarea className="field font-mono" rows={6} required maxLength={65536}

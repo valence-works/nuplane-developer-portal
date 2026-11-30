@@ -26,10 +26,12 @@ public static partial class BuildEndpoints
         }, ct);
     }
 
-    internal static IResult Feed(HttpContext http, ConfiguredFeed feed)
+    internal static async Task<IResult> Feed(HttpContext http, PortalDb db, ConfiguredFeed feed, CancellationToken ct)
     {
         var project = Project(http);
-        return Results.Ok(new { Enabled = project.BaseImageId.HasValue ? project.FeedId.HasValue : feed.IndexUrl is not null });
+        var assigned = await AssignedFeedAsync(db, project, ct);
+        var source = FeedAddress(project, assigned, feed);
+        return Results.Ok(new { Enabled = source is not null, Name = assigned?.Name ?? (source is null ? null : "Portal default feed") });
     }
 
     internal static async Task<IResult> PackagesAsync(HttpContext http, PortalDb db, CancellationToken ct)
@@ -46,7 +48,7 @@ public static partial class BuildEndpoints
     {
         var project = Project(http);
         var resource = await AssignedFeedAsync(db, project, ct);
-        var source = project.BaseImageId.HasValue ? resource?.Address : feed.IndexUrl;
+        var source = FeedAddress(project, resource, feed);
         if (source is null) return Results.NotFound();
         if (source.Length > 512) return Results.StatusCode(503);
         var id = request.PackageId?.Trim().ToLowerInvariant();
@@ -75,13 +77,13 @@ public static partial class BuildEndpoints
         if (id is null || !PackageIdPattern().IsMatch(id)) return Results.BadRequest(new { error = "Enter a valid NuGet package ID." });
         var project = Project(http);
         var resource = await AssignedFeedAsync(db, project, ct);
-        if ((project.BaseImageId.HasValue ? resource?.Address : feed.IndexUrl) is null) return Results.NotFound();
+        if (FeedAddress(project, resource, feed) is null) return Results.NotFound();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         try
         {
             var versions = await feed.ReadVersionsAsync(id, resource, timeout.Token);
-            return versions is null ? Results.NotFound(new { error = "The package was not found in the assigned feed." }) : Results.Ok(versions);
+            return versions is null ? Results.NotFound(new { error = $"The package was not found in {resource?.Name ?? "the portal default feed"}." }) : Results.Ok(versions);
         }
         catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or CryptographicException ||
             (error is OperationCanceledException && !ct.IsCancellationRequested))
@@ -89,6 +91,9 @@ public static partial class BuildEndpoints
             return Results.Json(new { error = "Could not read versions from the assigned feed." }, statusCode: 502);
         }
     }
+
+    private static string? FeedAddress(ImageProject project, WorkspaceResource? resource, ConfiguredFeed feed) =>
+        resource?.Address ?? (project is { BaseImageId: null, FeedId: null } ? feed.IndexUrl : null);
 
     private static Task<WorkspaceResource?> AssignedFeedAsync(PortalDb db, ImageProject project, CancellationToken ct) =>
         project.FeedId is { } id ? db.Resources.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == project.OrganizationId &&

@@ -8,6 +8,7 @@ public sealed class Organization
     public Guid Id { get; init; }
     public required string Slug { get; init; }
     public required string Name { get; init; }
+    public int AccessRevision { get; set; }
 }
 
 public enum MembershipRole { Developer, Owner }
@@ -17,7 +18,13 @@ public sealed class Membership
     public Guid OrganizationId { get; init; }
     public required string Issuer { get; init; }
     public required string Subject { get; init; }
-    public MembershipRole Role { get; init; }
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public string? DisplayName { get; set; }
+    public string? Email { get; init; }
+    public MembershipRole Role { get; set; }
+    public bool CanBuild { get; set; } = true;
+    public bool CanPublish { get; set; } = true;
+    public int Revision { get; set; }
 }
 
 public sealed class OrganizationInvitation
@@ -27,6 +34,7 @@ public sealed class OrganizationInvitation
     public required string Email { get; init; }
     public required string TokenHash { get; init; }
     public MembershipRole Role { get; init; }
+    public bool IsFirstOwner { get; init; }
     public required string InvitedByIssuer { get; init; }
     public required string InvitedBySubject { get; init; }
     public DateTime CreatedUtc { get; init; }
@@ -119,8 +127,13 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
         model.Entity<Membership>(entity =>
         {
             entity.HasKey(x => new { x.OrganizationId, x.Issuer, x.Subject });
+            entity.HasIndex(x => new { x.OrganizationId, x.Id }).IsUnique();
             entity.Property(x => x.Issuer).HasMaxLength(250);
             entity.Property(x => x.Subject).HasMaxLength(120);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.DisplayName).HasMaxLength(160);
+            entity.Property(x => x.Email).HasMaxLength(254);
+            entity.Property(x => x.Revision).IsConcurrencyToken();
             if (Database.IsSqlServer())
             {
                 entity.Property(x => x.Issuer).UseCollation("Latin1_General_100_BIN2");
