@@ -112,25 +112,31 @@ internal sealed class AzureBatchRunner(HttpClient http, TokenCredential credenti
 
         using var task = await SendAsync(HttpMethod.Get, $"jobs/{execution}/tasks/{TaskId}", null, ct);
         if (task.StatusCode == HttpStatusCode.NotFound)
-        {
-            using var job = await SendAsync(HttpMethod.Get, "jobs/" + execution, null, ct);
-            if (job.StatusCode == HttpStatusCode.NotFound) return Failed(execution);
-            if (!job.IsSuccessStatusCode) Raise(job);
-            using var stateJson = await JsonDocument.ParseAsync(await job.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
-            var jobState = stateJson.RootElement;
-            if (jobState.GetProperty("state").GetString() != "completed") return new RunnerReply(execution, "Accepted");
-            if (jobState.TryGetProperty("executionInfo", out var info) && info.TryGetProperty("schedulingError", out var error))
-                return Failure(execution, ErrorCode(error));
-            return Failed(execution);
-        }
+            return await GetJobStateAsync(execution, taskCompleted: false, ct);
         if (!task.IsSuccessStatusCode) Raise(task);
         var state = await StateAsync(task, ct);
         // The task writes its result after the artifact transfer and before it exits.
-        if (state == "completed") return await ReadResultAsync(operation, ct) ?? Failed(execution);
-        if (state != "running") return new RunnerReply(execution, "Accepted");
+        if (state == "completed")
+            return await ReadResultAsync(operation, ct) ?? await GetJobStateAsync(execution, taskCompleted: true, ct);
+        // A failed auto pool can leave its manager task active even after the job completes.
+        if (state != "running") return await GetJobStateAsync(execution, taskCompleted: false, ct);
         await using var stage = await artifacts.OpenAsync(operation.OrganizationId, operation.ProjectId, operation.Id, "stage.json", ct);
         return new RunnerReply(execution, "Running", Stage: stage is null ? null
             : await JsonSerializer.DeserializeAsync<ExecutionStage>(stage, PortalJson.Options, ct));
+    }
+
+    private async Task<RunnerReply> GetJobStateAsync(string execution, bool taskCompleted, CancellationToken ct)
+    {
+        using var job = await SendAsync(HttpMethod.Get, "jobs/" + execution, null, ct);
+        if (job.StatusCode == HttpStatusCode.NotFound) return Failed(execution);
+        if (!job.IsSuccessStatusCode) Raise(job);
+        using var json = await JsonDocument.ParseAsync(await job.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+        var state = json.RootElement;
+        if (state.GetProperty("state").GetString() != "completed")
+            return taskCompleted ? Failed(execution) : new RunnerReply(execution, "Accepted");
+        if (state.TryGetProperty("executionInfo", out var info) && info.TryGetProperty("schedulingError", out var error))
+            return Failure(execution, ErrorCode(error));
+        return Failed(execution);
     }
 
     private async Task<RunnerReply?> ReadResultAsync(Operation operation, CancellationToken ct)
