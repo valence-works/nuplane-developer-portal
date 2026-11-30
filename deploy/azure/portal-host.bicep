@@ -27,6 +27,8 @@ param workerDatabase string
 param identityClientSecret string
 @secure()
 param feedReadToken string = ''
+@secure()
+param workspaceCredentialKey string = ''
 
 resource registry 'Microsoft.ContainerRegistry/registries@2025-11-01' existing = {
   name: registryName
@@ -68,6 +70,8 @@ var contentHosts = [for (host, index) in feedContentHosts: {
   name: 'Feed__AllowedContentHosts__${index}'
   value: host
 }]
+var workspaceSecrets = empty(workspaceCredentialKey) ? [] : [{ name: 'workspace-key', value: workspaceCredentialKey }]
+var workspaceKeyEnv = empty(workspaceCredentialKey) ? [] : [{ name: 'Workspace__CredentialKey', secretRef: 'workspace-key' }]
 resource portal 'Microsoft.App/containerApps@2025-01-01' = {
   name: '${environmentName}-portal'
   location: location
@@ -84,7 +88,7 @@ resource portal 'Microsoft.App/containerApps@2025-01-01' = {
       secrets: concat([
         { name: 'database', value: portalDatabase }
         { name: 'identity', value: identityClientSecret }
-      ], empty(feedReadToken) ? [] : [{ name: 'feed', value: feedReadToken }])
+      ], empty(feedReadToken) ? [] : [{ name: 'feed', value: feedReadToken }], workspaceSecrets)
     }
     template: {
       scale: { minReplicas: 1, maxReplicas: 1 }
@@ -104,7 +108,8 @@ resource portal 'Microsoft.App/containerApps@2025-01-01' = {
           { name: 'Feed__ServiceIndex', value: feedServiceIndex }
           { name: 'Feed__UseBlobIdentity', value: string(feedUsesBlobIdentity) }
           { name: 'Portal__Platform', value: 'linux/amd64' }
-        ], empty(feedReadToken) ? [] : [{ name: 'Feed__ReadToken', secretRef: 'feed' }], contentHosts)
+          { name: 'Workspace__AzureRegistries', value: string(!empty(workspaceCredentialKey)) }
+        ], empty(feedReadToken) ? [] : [{ name: 'Feed__ReadToken', secretRef: 'feed' }], contentHosts, workspaceKeyEnv)
       }]
     }
   }
@@ -125,7 +130,7 @@ resource worker 'Microsoft.App/containerApps@2025-01-01' = {
     configuration: {
       activeRevisionsMode: 'Single'
       registries: [{ server: registry.properties.loginServer, identity: workerIdentity.id }]
-      secrets: [{ name: 'database', value: workerDatabase }]
+      secrets: concat([{ name: 'database', value: workerDatabase }], workspaceSecrets)
     }
     template: {
       scale: { minReplicas: 1, maxReplicas: 1 }
@@ -143,7 +148,7 @@ resource worker 'Microsoft.App/containerApps@2025-01-01' = {
           { name: 'Azure__RunnerArchiveSha256', value: runnerArchiveSha256 }
           { name: 'Azure__RegistryHost', value: registry.properties.loginServer }
           { name: 'Azure__TenantId', value: tenant().tenantId }
-        ])
+        ], workspaceKeyEnv)
       }]
     }
   }

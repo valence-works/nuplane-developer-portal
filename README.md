@@ -17,7 +17,7 @@
 
 ![Nuplane portal in dark mode showing the published Acme.Hello candidate, its digest-pinned Docker commands, and live work history](docs/images/portal-candidate.png)
 
-The local preview runs the complete workflow with two sample organizations and a local registry. The Azure pilot uses private Blob Storage and Azure Container Registry, with an isolated Linux runner per Batch job. Staging operators configure the feed and registry.
+The local preview runs the complete workflow with two sample organizations and a local registry. The Azure pilot uses private Blob Storage and Azure Container Registry, with an isolated Linux runner per Batch job.
 
 ## Run locally
 
@@ -32,6 +32,17 @@ dotnet run --project src/AppHost
 Open `http://localhost:5315` and sign in as `acme-dev` or `contoso-dev` with password `nuplane-local-only`. These are local development fixtures. Each account sees its own organization's `hello-host` project. Use **Appearance** to choose Light, Dark, or follow your system setting. The realm disables public registration.
 
 Upload `.artifacts/packages/Acme.Hello.0.1.0.nupkg`, review the plan, choose **Build image**, then choose **Publish candidate**. Copy the Docker run command from the published candidate, then open `http://127.0.0.1:8080/demo/hello`.
+
+## Configure a project workspace
+
+After accepting an owner invitation, open **Manage organization**.
+
+1. Add a public CShells-compatible base image by tag or digest. The stock CShells image is suggested for the sample package.
+2. Add a NuGet v3 service index if the project will import from a feed. Private feeds use a username and read token. The package endpoint must be on the same origin as the index.
+3. Add the local development registry or a public Azure Container Registry with a repository-scoped token in Azure. Then create a project, assign its resources, choose the destination repository, and enter CShells settings. Use the `hello-host` sample settings with `Acme.Hello`.
+4. Open the project as a developer. Upload an archive or find an exact version on the assigned feed. Use **Package library** to inspect checksums and reuse stored versions. Review the plan, verify the image, and publish the candidate.
+
+Project changes require a fresh plan for the next build. An existing build keeps its reviewed inputs and publishing destination.
 
 Aspire runs the React and Tailwind UI, the ASP.NET Core and CShells API, the Wolverine worker, and the image runner. Keycloak handles sign-in. EF Core uses SQLite by default, and local data and build artifacts live under `.artifacts/dev`. The local registry is unauthenticated and listens on loopback. The local runner shares your Docker daemon and is intended for trusted development inputs.
 

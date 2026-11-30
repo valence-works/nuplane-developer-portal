@@ -2,16 +2,16 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Azure.Core;
+using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Worker;
 
-internal sealed partial class AzurePublisher(HttpClient http, AzureArtifactStore artifacts, IConfiguration configuration)
+internal sealed partial class AzurePublisher(HttpClient http, AzureArtifactStore artifacts, IConfiguration configuration,
+    PortalDb db, WorkspaceCredentials credentials)
 {
     private static readonly TokenRequestContext RegistryScope = new(["https://containerregistry.azure.net/.default"]);
     private readonly TokenCredential credential = AzureArtifactStore.ManagedIdentity(configuration, "Azure:PublisherIdentityClientId");
-    private readonly string registry = ValidHost(configuration["Azure:RegistryHost"]);
-    private readonly string tenant = configuration["Azure:TenantId"] ?? throw new InvalidOperationException("Set Azure:TenantId.");
     private const string EntraUser = "00000000-0000-0000-0000-000000000000";
 
     public async Task<RunnerReply> PublishAsync(OperationInput input, CancellationToken ct)
@@ -32,10 +32,10 @@ internal sealed partial class AzurePublisher(HttpClient http, AzureArtifactStore
             deadline.CancelAfter(TimeSpan.FromMinutes(12));
             var token = deadline.Token;
             var authFile = Path.Combine(directory.FullName, "auth.json");
-            var refresh = await RegistryTokenAsync(token);
-            await RequireSkopeoAsync(["login", "--authfile", authFile, "--username", EntraUser, "--password-stdin", registry], refresh, token);
+            var (registry, repository, account) = await TargetAsync(input, token);
+            await RequireSkopeoAsync(["login", "--authfile", authFile, "--username=" + account.Username,
+                "--password-stdin", registry], account.Password, token);
             var build = input.ParentId!.Value;
-            var repository = $"{registry}/nuplane/builds/{input.OrganizationId:N}/{input.ProjectId:N}";
             var tag = $"docker://{repository}:candidate-{build:N}";
             // A replay adopts the immutable candidate tag if a previous publisher completed the registry push.
             var (inspected, output) = await SkopeoAsync(["inspect", "--authfile", authFile, "--format", "{{.Digest}}", tag], null, token);
@@ -57,9 +57,28 @@ internal sealed partial class AzurePublisher(HttpClient http, AzureArtifactStore
         finally { directory.Delete(recursive: true); }
     }
 
-    private async Task<string> RegistryTokenAsync(CancellationToken ct)
+    private async Task<(string Host, string Repository, WorkspaceCredentials.Credential Account)> TargetAsync(OperationInput input, CancellationToken ct)
+    {
+        if (input.Destination is not { } destination)
+        {
+            var host = configuration["Azure:RegistryHost"];
+            if (host is null || !WorkspaceAddresses.IsRegistry(host)) throw new InvalidOperationException("Set Azure:RegistryHost.");
+            var refresh = await RegistryTokenAsync(host, ct);
+            return (host, $"{host}/nuplane/builds/{input.OrganizationId:N}/{input.ProjectId:N}", new(EntraUser, refresh));
+        }
+
+        if (!WorkspaceAddresses.IsRegistry(destination.Host) || !WorkspaceAddresses.IsRepository(destination.Repository))
+            throw new InvalidDataException("The planned registry destination is invalid.");
+        var resource = await db.Resources.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == input.OrganizationId &&
+            row.Id == destination.RegistryId && row.Kind == ResourceKind.Registry && row.Address == destination.Host, ct);
+        if (resource?.Credential is null) throw new InvalidDataException("The planned registry credentials are unavailable.");
+        return (destination.Host, $"{destination.Host}/{destination.Repository}", credentials.Read(resource));
+    }
+
+    private async Task<string> RegistryTokenAsync(string registry, CancellationToken ct)
     {
         var token = await credential.GetTokenAsync(RegistryScope, ct);
+        var tenant = configuration["Azure:TenantId"] ?? throw new InvalidOperationException("Set Azure:TenantId.");
         using var form = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = "access_token", ["service"] = registry, ["tenant"] = tenant, ["access_token"] = token.Token
@@ -102,11 +121,6 @@ internal sealed partial class AzurePublisher(HttpClient http, AzureArtifactStore
         return (process.ExitCode, await output);
     }
 
-    private static string ValidHost(string? host) => host is not null && HostPattern().IsMatch(host)
-        ? host : throw new InvalidOperationException("Set Azure:RegistryHost to an Azure Container Registry hostname.");
-
-    [GeneratedRegex(@"\A[a-z0-9]{5,50}\.azurecr\.io\z")]
-    private static partial Regex HostPattern();
     [GeneratedRegex(@"\Asha256:[a-f0-9]{64}\z")]
     private static partial Regex DigestPattern();
 }

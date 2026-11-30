@@ -13,7 +13,8 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
 
 export interface Session { name: string; csrfToken: string; canProvisionOrganizations: boolean }
 export interface Organization { id: string; name: string; slug: string; role: 'Owner' | 'Developer' }
-export interface Project { id: string; organizationId: string; organization: string; name: string }
+export interface Project { id: string; organizationId: string; organization: string; name: string; revision: number }
+export interface StoredPackage { id: string; packageId: string; version: string; sha512: string; sourceFeed?: string }
 export type OperationStage = 'ResolvingPackages' | 'BuildingImage' | 'VerifyingImage' | 'SavingImage' | 'PublishingImage'
 export interface Operation {
   id: string
@@ -30,5 +31,7 @@ export interface Operation {
     }
     image?: string
     digest?: string
+    destination?: string
+    projectRevision?: number
   }
 }

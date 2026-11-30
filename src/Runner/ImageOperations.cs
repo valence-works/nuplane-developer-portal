@@ -63,7 +63,9 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
             await using var source = zip.CreateEntry("package-source.json").Open();
             await JsonSerializer.SerializeAsync(source, new { input.SourceFeed, input.NuGetId, input.Version, input.Sha512 }, PortalJson.Options, ct);
         }
-        return new OperationResult(Plan: JsonSerializer.SerializeToElement(plan, PortalJson.Options));
+        var target = input.Destination;
+        return new OperationResult(Plan: JsonSerializer.SerializeToElement(plan, PortalJson.Options),
+            Destination: target is null ? null : $"{target.Host}/{target.Repository}", ProjectRevision: input.ProjectRevision);
     }
 
     private async Task<OperationResult> BuildAsync(OperationInput input, string directory,
@@ -99,6 +101,13 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         var archive = Path.Combine(Parent(input), "verified-image.tar");
         await DockerAsync(directory, ["load", "--input", archive], ct);
         var repository = registryHost + "/nuplane/" + input.OrganizationId.ToString("N") + "/" + input.ProjectId.ToString("N");
+        if (input.Destination is { } destination)
+        {
+            if (!string.Equals(destination.Host, registryHost, StringComparison.OrdinalIgnoreCase) ||
+                !WorkspaceAddresses.IsRepository(destination.Repository))
+                throw new InvalidDataException("The destination is outside the configured development registry.");
+            repository = $"{registryHost}/{destination.Repository}";
+        }
         var tag = repository + ":candidate-" + buildId.ToString("N");
         await DockerAsync(directory, ["tag", LocalTag(buildId), tag], ct);
         var output = await DockerAsync(directory, ["push", tag], ct);

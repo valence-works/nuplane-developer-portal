@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { request, type Project } from '../api'
+import { request, type Project, type StoredPackage } from '../api'
 import { LiveWork, ProgressBadge, QueueMessage, useLiveWork } from './LiveWork'
 
 export function BuildProject({ project, token }: { project: Project; token: string }) {
@@ -14,13 +14,30 @@ export function BuildProject({ project, token }: { project: Project; token: stri
   const base = `/api/orgs/${project.organizationId}/projects/${project.id}`
 
   const [feedEnabled, setFeedEnabled] = useState(false)
+  const [libraryOpen, setLibraryOpen] = useState(false)
+  const [packages, setPackages] = useState<StoredPackage[]>()
+  const [libraryError, setLibraryError] = useState('')
+  const [packageRevision, setPackageRevision] = useState(0)
+  const [feedPackage, setFeedPackage] = useState('')
+  const [feedVersion, setFeedVersion] = useState('')
+  const [versions, setVersions] = useState<string[]>()
 
   useEffect(() => {
     const requestScope = new AbortController()
     void request<{ enabled: boolean }>(`${base}/feed`, { signal: requestScope.signal })
       .then(response => setFeedEnabled(response.enabled), () => undefined)
     return () => requestScope.abort()
-  }, [base])
+  }, [base, project.revision])
+
+  useEffect(() => {
+    if (!libraryOpen) return
+    const abort = new AbortController()
+    request<StoredPackage[]>(`${base}/packages`, { signal: abort.signal }).then(values => {
+      setLibraryError('')
+      setPackages(values)
+    }, reason => { if (!abort.signal.aborted) setLibraryError(reason instanceof Error ? reason.message : 'Could not load packages.') })
+    return () => abort.abort()
+  }, [base, libraryOpen, packageRevision])
 
   const { snapshot, selectedId: receivedId, connection, reconnect } = useLiveWork(base, id, logsOpen)
   const operation = snapshot?.selected?.id === id ? snapshot?.selected : undefined
@@ -55,7 +72,20 @@ export function BuildProject({ project, token }: { project: Project; token: stri
     finally { setBusy(false) }
   }
 
+  async function findVersions() {
+    setBusy(true)
+    setError('')
+    setVersions(undefined)
+    try {
+      const available = await request<string[]>(`${base}/feed/versions?${new URLSearchParams({ packageId: feedPackage })}`)
+      setVersions(available)
+      if (available.length) setFeedVersion(available[0])
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not read package versions.') }
+    finally { setBusy(false) }
+  }
+
   const plan = operation?.result?.plan
+  const stalePlan = plan && (operation?.result?.projectRevision ?? 0) !== project.revision
   const image = operation?.kind === 'Publish' ? operation.result?.image : undefined
   const registry = image?.split('/')[0]
   const registryLogin = registry?.endsWith('.azurecr.io') ? `az acr login --name ${registry.split('.')[0]}\n` : ''
@@ -70,6 +100,7 @@ export function BuildProject({ project, token }: { project: Project; token: stri
         event.preventDefault()
         if (file) void run(async () => {
           const packageVersion = await post('/packages', file)
+          setPackageRevision(count => count + 1)
           return post(`/plans/${packageVersion.id}`)
         })
       }}>
@@ -83,20 +114,43 @@ export function BuildProject({ project, token }: { project: Project; token: stri
       <h2>Use a package from the connected feed</h2>
       <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => {
         event.preventDefault()
-        const values = new FormData(event.currentTarget)
         void run(async () => {
           const pkg = await request<{ id: string }>(`${base}/packages/from-feed`, {
             method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': token },
-            body: JSON.stringify({ packageId: values.get('packageId'), version: values.get('version') }),
+            body: JSON.stringify({ packageId: feedPackage, version: feedVersion }),
           })
+          setPackageRevision(count => count + 1)
           return post(`/plans/${pkg.id}`)
         })
       }}>
-        <label className="grid gap-1">Package ID<input className="field" name="packageId" maxLength={100} required /></label>
-        <label className="grid gap-1">Version<input className="field" name="version" maxLength={100} required /></label>
+        <label className="grid gap-1">Package ID<input className="field" name="packageId" maxLength={100} required value={feedPackage}
+          onChange={event => { setFeedPackage(event.target.value); setVersions(undefined) }} /></label>
+        <button className="secondary" type="button" disabled={busy || !feedPackage.trim()} onClick={() => void findVersions()}>Find versions</button>
+        <label className="grid gap-1">Version<input className="field" name="version" maxLength={100} required value={feedVersion}
+          onChange={event => setFeedVersion(event.target.value)} /></label>
         <button className="primary" disabled={busy}>Review feed build plan</button>
       </form>
+      {versions && (versions.length > 0 ? <label className="mt-3 grid max-w-xs gap-1">Available versions
+        <select value={versions.includes(feedVersion) ? feedVersion : ''} onChange={event => setFeedVersion(event.target.value)}>
+          <option value="" disabled>Select a version</option>{versions.map(value => <option key={value}>{value}</option>)}
+        </select>
+      </label> : <p className="mt-3 text-sm text-muted" role="status">This package has no published versions.</p>)}
     </section>}
+    <details className="panel" onToggle={event => setLibraryOpen(event.currentTarget.open)}>
+      <summary>Package library</summary>
+      {libraryError ? <p className="notice mt-3" role="alert">{libraryError}</p> : packages ?
+        packages.length > 0 ? <ul className="mt-2 divide-y divide-line">
+          {packages.map(pkg => <li key={pkg.id} className="grid gap-2 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <strong className="mr-auto wrap-anywhere">{pkg.packageId} <code>{pkg.version}</code></strong>
+              <button type="button" className="secondary" disabled={busy} onClick={() => void run(() => post(`/plans/${pkg.id}`))}
+                aria-label={`Plan from ${pkg.packageId} ${pkg.version}`}>Plan from package</button>
+            </div>
+            <p className="wrap-anywhere text-sm text-muted">{pkg.sourceFeed || 'Uploaded archive'}</p>
+            <code className="wrap-anywhere text-xs text-muted" aria-label="SHA-512 checksum">SHA-512 {pkg.sha512}</code>
+          </li>)}
+        </ul> : <p className="mt-2">No packages in this project yet.</p> : <p className="mt-2" role="status">Loading packages…</p>}
+    </details>
     {error && <p className="notice" role="alert">{error}</p>}
     <LiveWork items={snapshot?.items} connection={connection} selectedId={id} onSelect={select} onReconnect={reconnect} />
     {id && <section className="panel grid grid-cols-1 gap-3">
@@ -111,12 +165,14 @@ export function BuildProject({ project, token }: { project: Project; token: stri
       {plan && <>
         <p>Platform <code>{plan.platform}</code></p>
         <p>Base digest <code className="wrap-anywhere">{plan.baseImageDigest}</code></p>
+        {operation?.result?.destination && <p>Destination <code className="wrap-anywhere">{operation.result.destination}</code></p>}
+        {stalePlan && <p className="notice">Project settings changed. Review a new plan before building.</p>}
         <ul className="divide-y divide-line">
           {plan.packages.map(pkg => <li key={pkg.id} className="wrap-anywhere py-2"><strong>{pkg.id}</strong> <code>{pkg.version}</code></li>)}
         </ul>
         <div className="flex flex-wrap gap-3">
           <a className="secondary" href={`${base}/operations/${id}/inputs`}>Download build inputs</a>
-          <button className="primary" disabled={busy} onClick={() => void run(() => post(`/builds/${id}`))}>Build image</button>
+          <button className="primary" disabled={busy || stalePlan} onClick={() => void run(() => post(`/builds/${id}`))}>Build image</button>
         </div>
       </>}
       {operation?.kind === 'Build' && operation.status === 'Succeeded' && <>

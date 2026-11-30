@@ -22,6 +22,7 @@ public sealed class PortalFeature : IWebShellFeature
         api.MapEndpointGroup().MapEndpointsFrom(typeof(PortalFeature).Assembly);
         api.MapGet("/projects", ProjectsAsync);
         api.MapOnboarding();
+        api.MapWorkspace();
 
         var project = api.MapGroup("/orgs/{org:guid}/projects/{project:guid}");
         project.AddEndpointFilter(async (context, next) =>
@@ -40,7 +41,9 @@ public sealed class PortalFeature : IWebShellFeature
             return await next(context);
         });
         project.MapPost("/packages", BuildEndpoints.UploadAsync);
+        project.MapGet("/packages", BuildEndpoints.PackagesAsync);
         project.MapGet("/feed", BuildEndpoints.Feed);
+        project.MapGet("/feed/versions", BuildEndpoints.FeedVersionsAsync);
         project.MapPost("/packages/from-feed", BuildEndpoints.ImportAsync);
         project.MapPost("/plans/{package:guid}", BuildEndpoints.PlanAsync);
         project.MapPost("/builds/{plan:guid}", BuildEndpoints.BuildAsync);
@@ -62,7 +65,7 @@ public sealed class PortalFeature : IWebShellFeature
     private static async Task<IResult> ProjectsAsync(PortalDb db, ClaimsPrincipal user, CancellationToken ct) =>
         Results.Ok(await (from project in VisibleProjects(db, user)
             join org in db.Organizations on project.OrganizationId equals org.Id
-            select new { project.Id, project.OrganizationId, Organization = org.Name, project.Name }).ToListAsync(ct));
+            select new { project.Id, project.OrganizationId, Organization = org.Name, project.Name, project.Revision }).ToListAsync(ct));
 }
 
 public sealed record PortalSession(string Name, string CsrfToken, bool CanProvisionOrganizations);

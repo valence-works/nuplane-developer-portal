@@ -13,7 +13,9 @@ Use an approved subscription and resource group. Start with these Bicep template
 5. Stage the `runner` target and `batch-task.sh` in the `build-artifacts` container under a versioned prefix. Pass the prefix and SHA-256 of the runner archive to `portal-host.bicep`. Give the deployment principal Blob Data Contributor on the containers used for bootstrap uploads.
 6. Deploy `portal-host.bicep` with the SQL connection strings, Keycloak settings, feed URL, and outputs from `build-services.bicep`. Include `Command Timeout=180` in the portal and worker SQL connection strings to allow time for Wolverine's initial schema inspection. For a standard NuGet v3 feed, provide a read-only token if required. For a private Azure Blob feed, use the portal's managed identity and a service index under the `packages` container. The pilot resolves the selected root package from this feed and public dependencies from NuGet.org.
 
-Keep deployment parameter files containing credentials outside version control. The templates accept secure parameters for the SQL, Keycloak and optional NuGet credentials. Connection ownership, secret rotation and revocation are pilot follow-ups before customer onboarding.
+Keep deployment parameter files containing credentials outside version control. The templates accept secure parameters for the SQL, Keycloak and optional NuGet credentials.
+
+Set the secure `workspaceCredentialKey` parameter to a Base64-encoded 32-byte random key to enable organization-owned private connections. Keep the same key across portal and worker redeployments. Both services need it to read previously stored credentials. Owners can register a NuGet feed using a read token and a public Azure Container Registry using a repository-scoped token. Grant that token `content/read` and `content/write` for the destination repository. Deploy the current runner bundle so reviewed plans include workspace revision and destination information. [ACR repository-scoped tokens](https://learn.microsoft.com/azure/container-registry/container-registry-token-based-repository-permissions)
 
 ## Package the runner
 
@@ -33,4 +35,4 @@ Upload `runner.tar` and `batch-task.sh` beneath the same versioned prefix. The t
 - Build and verify the plan, publish the candidate, and pull the recorded digest from ACR. Assign the user read access to the exact project repository. Confirm that another identity with no assignment cannot pull it. [ACR repository permissions](https://learn.microsoft.com/azure/container-registry/container-registry-rbac-abac-repository-permissions)
 - Kill the worker after Batch accepts a build. On restart, check that it adopts the same Batch job and only one execution writes a verified result.
 
-The organization UI currently handles invitation issuance and redemption. The first staging feed and registry are operator-configured. Per-organization connection management and member removal are separate product work.
+Previously provisioned sample projects continue to use the deployment's feed and registry unless an owner configures workspace resources for them.

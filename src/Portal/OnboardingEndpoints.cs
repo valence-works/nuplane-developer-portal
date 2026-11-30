@@ -27,7 +27,7 @@ internal static partial class OnboardingEndpoints
         commands.MapPost("/invitations/redeem", RedeemAsync);
     }
 
-    private static async ValueTask<object?> ValidateRequestAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    internal static async ValueTask<object?> ValidateRequestAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         var http = context.HttpContext;
         http.Response.Headers.CacheControl = "no-store";
@@ -37,7 +37,7 @@ internal static partial class OnboardingEndpoints
             : Results.BadRequest(new { error = "Invalid request verification token." });
     }
 
-    private static IQueryable<Membership> MembershipsFor(PortalDb db, ClaimsPrincipal user)
+    internal static IQueryable<Membership> MembershipsFor(PortalDb db, ClaimsPrincipal user)
     {
         var issuer = user.FindFirstValue(PortalFeature.IssuerClaim);
         var subject = user.FindFirstValue("sub");
