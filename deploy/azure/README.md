@@ -17,6 +17,8 @@ Keep deployment parameter files containing credentials outside version control. 
 
 Set the secure `workspaceCredentialKey` parameter to a Base64-encoded 32-byte random key to enable organization-owned private connections. Keep the same key across portal and worker redeployments. Both services need it to read previously stored credentials. Owners can register a NuGet feed using a read token and a public Azure Container Registry using a repository-scoped token. Grant that token `content/read` and `content/write` for the destination repository. Deploy the current runner bundle so reviewed plans include workspace revision and destination information. [ACR repository-scoped tokens](https://learn.microsoft.com/azure/container-registry/container-registry-token-based-repository-permissions)
 
+Set `batchWaitForPlanPoolRelease` for a pilot with one Azure Batch pool slot. The build remains queued in the portal until Azure releases the auto pool used by its plan.
+
 ## Package the runner
 
 ```sh

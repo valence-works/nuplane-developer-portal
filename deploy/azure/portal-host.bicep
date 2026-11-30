@@ -13,6 +13,7 @@ param batchEndpoint string
 param runnerBundlePrefix string
 param runnerArchiveSha256 string
 param batchVmSize string = 'Standard_D4ds_v5'
+param batchWaitForPlanPoolRelease bool = false
 param identityAuthority string
 param identityClientId string = 'nuplane-portal'
 param operatorSubject string
@@ -144,6 +145,7 @@ resource worker 'Microsoft.App/containerApps@2025-01-01' = {
           { name: 'Azure__PublisherIdentityClientId', value: publisherIdentity.properties.clientId }
           { name: 'Azure__BatchEndpoint', value: batchEndpoint }
           { name: 'Azure__BatchVmSize', value: batchVmSize }
+          { name: 'Azure__WaitForPlanPoolRelease', value: string(batchWaitForPlanPoolRelease) }
           { name: 'Azure__RunnerBundlePrefix', value: runnerBundlePrefix }
           { name: 'Azure__RunnerArchiveSha256', value: runnerArchiveSha256 }
           { name: 'Azure__RegistryHost', value: registry.properties.loginServer }
