@@ -13,6 +13,7 @@ internal sealed class AzureBatchRunner(HttpClient http, TokenCredential credenti
 {
     private const string Api = "?api-version=2025-06-01";
     private const string TaskId = "run";
+    private static readonly MediaTypeHeaderValue BatchJson = MediaTypeHeaderValue.Parse("application/json; odata=minimalmetadata");
     private static readonly TokenRequestContext TokenScope = new(["https://batch.core.windows.net//.default"]);
     private readonly string runnerPrefix = configuration["Azure:RunnerBundlePrefix"]
         ?? throw new InvalidOperationException("Set Azure:RunnerBundlePrefix to the staged runner version.");
@@ -145,7 +146,7 @@ internal sealed class AzureBatchRunner(HttpClient http, TokenCredential credenti
         using var request = new HttpRequestMessage(method, path + Api);
         var token = await credential.GetTokenAsync(TokenScope, ct);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
-        if (body is not null) request.Content = JsonContent.Create(body, options: PortalJson.Options);
+        if (body is not null) request.Content = JsonContent.Create(body, BatchJson, PortalJson.Options);
         return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
     }
 
