@@ -48,8 +48,8 @@ export function WorkspaceShell({ session, organization, organizations, projects,
   session: Session; organization?: Organization; organizations: Organization[]; projects: Project[]; project?: Project;
   route: WorkspaceLocation; navigate: (next: WorkspaceLocation) => void; children: ReactNode
 }) {
-  const activeSection = route.view === 'project' ? 'projects' : route.view
-  const label = sections.find(item => item.view === activeSection)?.label ?? 'Organization access'
+  const activeSection = route.view === 'project' || route.view === 'releases' ? 'projects' : route.view
+  const label = route.view === 'releases' ? 'Releases' : sections.find(item => item.view === activeSection)?.label ?? 'Organization access'
   const canManageAccess = session.canProvisionOrganizations || organization?.role === 'Owner'
   function sectionRoute(view: WorkspaceView): WorkspaceLocation { return { ...route, view } }
 
@@ -69,9 +69,9 @@ export function WorkspaceShell({ session, organization, organizations, projects,
       </nav>
       {projects.length > 0 && <nav aria-label="Project shortcuts" className="workspace-projects">
         {projects.map(item => <WorkspaceLink key={item.id} className="workspace-project-link" navigate={navigate}
-          current={item.id === project?.id && route.view === 'project'}
+          current={item.id === project?.id && (route.view === 'project' || route.view === 'releases')}
           route={{ view: 'project', organization: item.organizationId, project: item.id,
-            operation: item.id === project?.id ? route.operation : undefined }}>{item.name}</WorkspaceLink>)}
+            operation: route.view === 'project' && item.id === project?.id ? route.operation : undefined }}>{item.name}</WorkspaceLink>)}
       </nav>}
     </aside>
     <div className="workspace-body">

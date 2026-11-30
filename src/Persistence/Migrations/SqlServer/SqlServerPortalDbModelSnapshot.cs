@@ -112,9 +112,6 @@ namespace Persistence.Migrations.SqlServer
 
                     b.HasKey("OrganizationId", "Issuer", "Subject");
 
-                    b.HasIndex("OrganizationId", "Id")
-                        .IsUnique();
-
                     b.ToTable("Memberships");
                 });
 
@@ -312,6 +309,95 @@ namespace Persistence.Migrations.SqlServer
                     b.ToTable("Packages");
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ProjectMaintainer", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("OrganizationId", "ProjectId", "MemberId");
+
+                    b.HasIndex("OrganizationId", "MemberId");
+
+                    b.ToTable("ProjectMaintainers");
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.StablePromotion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActorName")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<DateTime?>("CompletedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Destination")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(300)");
+
+                    b.Property<string>("Digest")
+                        .IsRequired()
+                        .HasMaxLength(71)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(71)");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PreviousDigest")
+                        .HasMaxLength(71)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(71)");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PublicationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("RegistryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("RequestedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("WriteStartedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Destination")
+                        .IsUnique()
+                        .HasFilter("[CompletedUtc] IS NULL");
+
+                    b.HasIndex("CompletedUtc", "RequestedUtc");
+
+                    b.HasIndex("OrganizationId", "ProjectId", "PublicationId");
+
+                    b.HasIndex("OrganizationId", "ProjectId", "Destination", "RequestedUtc");
+
+                    b.ToTable("StablePromotions");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.WorkspaceResource", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -410,6 +496,31 @@ namespace Persistence.Migrations.SqlServer
                     b.HasOne("Nuplane.Portal.Persistence.ImageProject", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId", "ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ProjectMaintainer", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Membership", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "MemberId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Nuplane.Portal.Persistence.ImageProject", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.StablePromotion", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Operation", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "ProjectId", "PublicationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

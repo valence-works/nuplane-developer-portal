@@ -5,6 +5,10 @@ using Nuplane.Portal.Worker;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddPortalInfrastructure(typeof(DispatchOperationHandler).Assembly);
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddHttpClient<ContainerRegistryReleases>(client => client.Timeout = TimeSpan.FromSeconds(15))
+    .RedactLoggedHeaders(_ => true)
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 if (builder.Configuration["Azure:BatchEndpoint"] is { Length: > 0 } batch)
 {
     if (builder.Configuration.GetValue<bool>("Azure:WaitForPlanPoolRelease") &&
@@ -41,6 +45,7 @@ else
 builder.Services.AddSingleton(new DispatchFailpoint(builder.Environment.IsDevelopment()
     ? builder.Configuration["Testing:PauseDispatchFile"] : null));
 builder.Services.AddHostedService<RunnerReconciliation>();
+builder.Services.AddHostedService<StablePromotionService>();
 
 var app = builder.Build();
 app.MapGet("/health", (PortalDb db, CancellationToken ct) =>

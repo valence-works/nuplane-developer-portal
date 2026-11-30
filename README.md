@@ -46,6 +46,8 @@ Project changes require a fresh plan for the next build. An existing build keeps
 
 Plans resolve each dependency from the assigned project feed when it provides that package ID, with NuGet.org used for other package IDs. The downloadable inputs include the locked graph, package archives, and source and checksum for each archive. The build restores from those reviewed archives.
 
+Open **Releases** to compare any published candidate in the current repository with `stable`. The comparison shows package versions, base image digests, CShells settings, and build verification logs. Organization owners can assign **Project maintainers**. Owners and assigned maintainers can promote a candidate, including a previous digest, after reviewing both digests. Promotion history records the actor, previous digest, proposed digest, and result.
+
 Aspire runs the React and Tailwind UI, the ASP.NET Core and CShells API, the Wolverine worker, and the image runner. Keycloak handles sign-in. EF Core uses SQLite by default, and local data and build artifacts live under `.artifacts/dev`. The local registry is unauthenticated and listens on loopback. The local runner shares your Docker daemon and is intended for trusted development inputs.
 
 ## Manage organization access

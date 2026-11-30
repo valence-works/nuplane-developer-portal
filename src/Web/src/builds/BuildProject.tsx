@@ -2,9 +2,10 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { request, type Project, type StoredPackage } from '../api'
 import { LiveWork, ProgressBadge, QueueMessage, useLiveWork } from './LiveWork'
 
-export function BuildProject({ project, token, view, operationId: id, onSelect, packageAction, projectPicker, canBuild, canPublish }: {
+export function BuildProject({ project, token, view, operationId: id, onSelect, packageAction, releaseAction, projectPicker, canBuild, canPublish }: {
   project: Project; token: string; view: 'project' | 'packages'; operationId: string | null;
-  onSelect: (id: string) => void; packageAction: ReactNode; projectPicker: ReactNode; canBuild: boolean; canPublish: boolean
+  onSelect: (id: string) => void; packageAction: ReactNode; releaseAction: (id?: string) => ReactNode
+  projectPicker: ReactNode; canBuild: boolean; canPublish: boolean
 }) {
   const [file, setFile] = useState<File>()
   const [error, setError] = useState('')
@@ -160,7 +161,7 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
   return <div className="grid min-w-0 gap-5">
     <header className="flex flex-wrap items-start justify-between gap-4">
       <h1 className="min-w-0 wrap-anywhere">{project.name}</h1>
-      {canBuild && packageAction}
+      <div className="flex flex-wrap gap-2">{releaseAction()}{canBuild && packageAction}</div>
     </header>
     {error && <p className="notice" role="alert">{error}</p>}
     <div className={id ? 'workspace-build workspace-build-selected' : 'workspace-build'}>
@@ -192,6 +193,7 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
             onClick={() => void run(() => post(`/publications/${id}`))}>Publish candidate</button>}
         </>}
         {image && <div>
+          <div className="mb-3">{releaseAction(operation?.id)}</div>
           <p className="mb-2 font-semibold">Run locally</p>
           <pre data-testid="candidate-commands">{`${registryLogin}docker pull ${image}\ndocker run --rm -p 127.0.0.1:8080:8080 ${image}`}</pre>
           <a className="secondary mt-3 inline-block" href="http://127.0.0.1:8080/demo/hello" target="_blank" rel="noreferrer">

@@ -72,6 +72,18 @@ resource imageReaders 'Microsoft.Authorization/roleAssignments@2022-04-01' = [fo
   }
 }]
 
+resource publishedImageReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: registry
+  name: guid(registry.id, portalIdentity.id, registryReader, 'published-images')
+  properties: {
+    principalId: portalIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: registryReader
+    conditionVersion: '2.0'
+    condition: '@Resource[Microsoft.ContainerRegistry/registries/repositories:name] StringLike \'nuplane/builds/*\''
+  }
+}
+
 resource environment 'Microsoft.App/managedEnvironments@2025-01-01' existing = {
   name: environmentName
 }
@@ -120,6 +132,8 @@ resource portal 'Microsoft.App/containerApps@2025-01-01' = {
           { name: 'Identity__ClientId', value: identityClientId }
           { name: 'Identity__OperatorSubjects__0', value: operatorSubject }
           { name: 'Azure__IdentityClientId', value: portalIdentity.properties.clientId }
+          { name: 'Azure__RegistryHost', value: registry.properties.loginServer }
+          { name: 'Azure__TenantId', value: tenant().tenantId }
           { name: 'Feed__ServiceIndex', value: feedServiceIndex }
           { name: 'Feed__UseBlobIdentity', value: string(feedUsesBlobIdentity) }
           { name: 'Portal__Platform', value: 'linux/amd64' }
@@ -128,7 +142,7 @@ resource portal 'Microsoft.App/containerApps@2025-01-01' = {
       }]
     }
   }
-  dependsOn: [imageReaders]
+  dependsOn: [imageReaders, publishedImageReader]
 }
 resource worker 'Microsoft.App/containerApps@2025-01-01' = {
   name: '${environmentName}-worker'
