@@ -16,6 +16,13 @@ resource server 'Microsoft.Sql/servers@2023-08-01-preview' = {
   }
 }
 
+// Route Container Apps connections through the SQL gateway on port 1433.
+resource connectionPolicy 'Microsoft.Sql/servers/connectionPolicies@2025-01-01' = {
+  parent: server
+  name: 'Default'
+  properties: { connectionType: 'Proxy' }
+}
+
 // The staging apps reach this server over Azure's network with their own database credentials.
 resource azureServices 'Microsoft.Sql/servers/firewallRules@2023-08-01-preview' = {
   parent: server
