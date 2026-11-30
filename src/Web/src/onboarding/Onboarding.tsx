@@ -155,7 +155,10 @@ export function OrganizationSetup({ session, organization, onMembershipChanged }
         return invite
       }}>
         <label className="grid gap-1">Invitee email<input className="field" type="email" name="email" maxLength={254} required /></label>
-        <label className="grid gap-1">Invitation role<select name="role"><option>Developer</option><option>Owner</option></select></label>
+        <div className="grid gap-1">
+          <label htmlFor="invitation-role">Invitation role</label>
+          <select name="role" id="invitation-role"><option>Developer</option><option>Owner</option></select>
+        </div>
       </InviteForm>
     </>}
   </>

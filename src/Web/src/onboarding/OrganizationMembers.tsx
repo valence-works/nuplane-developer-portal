@@ -103,10 +103,12 @@ export function OrganizationMembers({ organization, token, invitationsRevision, 
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-md bg-inset px-2 py-1 text-sm font-medium">{member.role}</span>
               <button type="button" className="secondary" disabled={busy} onClick={() => {
-                setConfirmation(undefined); setEditing(editing === member.id ? undefined : member.id)
+                setConfirmation(undefined)
+                setEditing(editing === member.id ? undefined : member.id)
               }}>Edit access</button>
               {!isLastOwner(member) && <button type="button" className="secondary" disabled={busy} onClick={() => {
-                setEditing(undefined); setConfirmation({ kind: 'member', id: member.id })
+                setEditing(undefined)
+                setConfirmation({ kind: 'member', id: member.id })
               }}>Remove</button>}
             </div>
           </div>
@@ -133,7 +135,8 @@ export function OrganizationMembers({ organization, token, invitationsRevision, 
               <p className="text-sm text-muted">{invite.role} · Expires <time dateTime={invite.expiresUtc}>{new Date(invite.expiresUtc).toLocaleDateString()}</time></p>
             </div>
             <button type="button" className="secondary" disabled={busy} onClick={() => {
-              setEditing(undefined); setConfirmation({ kind: 'invitation', id: invite.id })
+              setEditing(undefined)
+              setConfirmation({ kind: 'invitation', id: invite.id })
             }}>Revoke</button>
           </div>
           {confirmation?.kind === 'invitation' && confirmation.id === invite.id && <Confirm label="Revoke invitation" busy={busy}
@@ -172,11 +175,12 @@ function MemberEditor({ member, lastOwner, busy, onSave, onCancel }: {
   }
 
   return <form className="grid gap-3 rounded-md border border-line bg-canvas p-3" onSubmit={submit}>
-    <label className="grid max-w-48 gap-1">Role
-      <select value={role} disabled={busy || lastOwner} onChange={event => setRole(event.target.value as MembershipRole)}>
+    <div className="grid max-w-48 gap-1">
+      <label htmlFor={`member-role-${member.id}`}>Role</label>
+      <select id={`member-role-${member.id}`} value={role} disabled={busy || lastOwner} onChange={event => setRole(event.target.value as MembershipRole)}>
         <option>Developer</option><option>Owner</option>
       </select>
-    </label>
+    </div>
     {role === 'Developer' && <fieldset className="grid gap-2" disabled={busy}>
       <legend className="mb-1 text-sm font-semibold">Permissions</legend>
       <label className="flex items-center gap-2">
