@@ -1,30 +1,36 @@
-# Azure build services
+# Azure staging
 
-The Bicep template defines an Entra-only Azure Batch account, private Blob Storage containers for packages and build artifacts, and an Azure Container Registry with anonymous pull disabled. It creates separate managed identities for the portal, worker, and trusted publisher. The storage containers and registry require credentials even when reached over public endpoints. The template creates no Batch pool or compute nodes.
+The portal and worker run as separate Container Apps. Keycloak handles sign-in and Azure SQL holds the portal queue and identity data in separate databases. Azure Batch runs each plan or build in its own one-node Linux pool. The worker publishes verified archives to a private ACR repository using a separate managed identity. The build node receives scoped Blob URLs for its inputs and outputs.
 
-Compile the template locally from the repository root.
+## Provision staging
 
-```sh
-az bicep build --file deploy/azure/build-services.bicep --stdout > /tmp/nuplane-build-services.json
-```
+Use an approved subscription and resource group. Start with these Bicep templates in order, compiling each with `az bicep build --file <file>` before deployment.
 
-Use an approved pilot resource group and region for Azure validation. The deployment principal needs permission to create the resources and their role assignments. Check the Batch dedicated-core quota and intended Linux VM SKU in the target region before scheduling any build. [`Azure Batch quotas`](https://learn.microsoft.com/azure/batch/batch-quota-limit)
+1. Deploy `build-services.bicep` for private Blob containers, ACR, Batch, and workload identities. In the new Batch account, check the pool quota and dedicated-core capacity in the intended region. One successful account deployment does not guarantee a pool allocation. [Azure Batch quotas](https://learn.microsoft.com/azure/batch/batch-quota-limit)
+2. Deploy `portal-data.bicep` for the Azure SQL logical server and the `portal` and `keycloak` databases. Create contained users `nuplane_portal`, `nuplane_worker`, and `nuplane_keycloak` in their respective databases. Portal and Keycloak run their schema migrations at startup. Use unique generated credentials through secure deployment parameters. The template allows Azure service traffic to SQL for this staging topology.
+3. Deploy `identity-host.bicep`. In Keycloak, configure the invite-only realm with the portal's HTTPS callback and logout callback. Record its OIDC authority, confidential client secret, and the subject of the initial portal operator. Use a PKCE-enabled client with an exact callback URL.
+4. Build and publish the `portal` and `worker` Dockerfile targets to `nuplane/system/portal` and `nuplane/system/worker` in the staging registry. Give the deployment principal write access to that namespace. Pass image references pinned to registry digests to `portal-host.bicep`.
+5. Stage the `runner` target and `batch-task.sh` in the `build-artifacts` container under a versioned prefix. Pass the prefix and SHA-256 of the runner archive to `portal-host.bicep`. Give the deployment principal Blob Data Contributor on the containers used for bootstrap uploads.
+6. Deploy `portal-host.bicep` with the SQL connection strings, Keycloak settings, feed URL, and outputs from `build-services.bicep`. Include `Command Timeout=180` in the portal and worker SQL connection strings to allow time for Wolverine's initial schema inspection. For a standard NuGet v3 feed, provide a read-only token if required. For a private Azure Blob feed, use the portal's managed identity and a service index under the `packages` container. The pilot resolves the selected root package from this feed and public dependencies from NuGet.org.
 
-## One build per Azure Batch job
+Keep deployment parameter files containing credentials outside version control. The templates accept secure parameters for the SQL, Keycloak and optional NuGet credentials. Connection ownership, secret rotation and revocation are pilot follow-ups before customer onboarding.
 
-- The worker uses the operation ID as the stable external job ID and a fixed task ID inside that job. It adopts existing jobs and tasks after an ambiguous response or process crash. Azure should use a job-lifetime auto-pool with one dedicated Linux Docker-capable VM and one task slot. Batch deletes the pool when the job completes. [Azure Batch jobs](https://learn.microsoft.com/rest/api/batchservice/jobs/create-job) · [Docker-capable nodes](https://learn.microsoft.com/azure/batch/batch-docker-container-workloads)
-- The build node runs the one-shot runner below. The worker supplies read URLs for the operation's own package or approved build inputs and write URLs limited to its result blobs. Use short-lived user-delegation SAS URLs and keep them out of task output and application logs. Keep the portal, worker, and publisher identities off the compute node. [Blob delegation](https://learn.microsoft.com/azure/storage/blobs/storage-blob-user-delegation-sas-create-dotnet)
-- The dispatch adapter must use a conditional Blob Storage create as the start marker before image execution. This prevents a Batch system-level restart on a fresh node from executing the same attempt again. A new attempt takes a new operation ID. Treat a Batch task as successful only when its scoped, complete result is present.
-- A separate trusted process publishes the verified image and records its digest. Its managed identity can push within the `nuplane/` repository namespace. Before exposing Docker pull, verify that the user belongs to the organization and issue pull-only credentials for the project's repository. Validate both the allowed pull and a cross-organization denial against the real registry. [ACR repository permissions](https://learn.microsoft.com/azure/container-registry/container-registry-rbac-abac-repository-permissions) · [ACR scoped credentials](https://learn.microsoft.com/azure/container-registry/container-registry-token-based-repository-permissions)
-
-## Runner entry point
-
-On a dedicated node with Docker, Buildx, and .NET 10, invoke the runner with the serialized `OperationInput` and an operation workspace.
+## Package the runner
 
 ```sh
-dotnet Nuplane.Portal.Runner.dll --execute-job "$workspace" "$input_file"
+docker buildx build --platform linux/amd64 --target runner --load \
+  -f deploy/azure/Dockerfile -t nuplane-azure-runner:staging .
+docker save nuplane-azure-runner:staging -o runner.tar
+shasum -a 256 runner.tar
 ```
 
-Stage the package at `<org>/<project>/packages/<package>.nupkg` for planning, or unpack the approved plan's `inputs.zip` under `<org>/<project>/jobs/<parent>` for building. Path IDs are hyphenless GUIDs. The task writes `result.json` under `<org>/<project>/jobs/<operation>` together with its `inputs.zip` or `verified-image.tar` on success. Copy any `build.log` along with the result. Running the command again against the same completed workspace returns the recorded result. Publication credentials belong to the trusted publisher.
+Upload `runner.tar` and `batch-task.sh` beneath the same versioned prefix. The task checks the runner archive digest and uses a conditional Blob create before execution. The worker adopts the Batch job ID after ambiguous dispatch. The task uploads `result.json` after the verified archive or plan inputs, so the worker can distinguish completed work from interrupted artifact transfer.
 
-The Bicep deployment and runner mode are independent of local Aspire. Wiring the worker to Azure Batch, moving the portal's local artifacts to Blob Storage, and implementing ACR publication and pull authorization remain necessary for a staging deployment.
+## Verify with a real build
+
+- Sign in as the staging operator, create an organization, and use the owner invite. Add a developer and verify that another organization cannot see that project's plans or logs.
+- In the developer session, select **Use a package from the connected feed**, enter a package ID and exact version, and review the pinned plan. Confirm the archive includes its package source and digest without feed credentials.
+- Build and verify the plan, publish the candidate, and pull the recorded digest from ACR. Assign the user read access to the exact project repository. Confirm that another identity with no assignment cannot pull it. [ACR repository permissions](https://learn.microsoft.com/azure/container-registry/container-registry-rbac-abac-repository-permissions)
+- Kill the worker after Batch accepts a build. On restart, check that it adopts the same Batch job and only one execution writes a verified result.
+
+The organization UI currently handles invitation issuance and redemption. The first staging feed and registry are operator-configured. Per-organization connection management and member removal are separate product work.

@@ -1,3 +1,5 @@
+using Azure.Core;
+using Azure.Storage.Blobs;
 using JasperFx.CodeGeneration.Model;
 using JasperFx.Resources;
 using Microsoft.EntityFrameworkCore;
@@ -31,8 +33,22 @@ public static class Infrastructure
         }
         else throw new InvalidOperationException("Portal:Database must be Sqlite or SqlServer.");
 
-        host.Services.AddSingleton(new ArtifactPaths(config["Portal:Artifacts"]
-            ?? throw new InvalidOperationException("Set Portal:Artifacts.")));
+        if (config["Azure:BlobServiceEndpoint"] is { Length: > 0 } blobEndpoint)
+        {
+            if (!Uri.TryCreate(blobEndpoint, UriKind.Absolute, out var endpoint) || endpoint.Scheme != Uri.UriSchemeHttps ||
+                endpoint.UserInfo.Length > 0 || endpoint.Query.Length > 0 || endpoint.Fragment.Length > 0)
+                throw new InvalidOperationException("Set Azure:BlobServiceEndpoint to an HTTPS Blob service endpoint.");
+            var credential = AzureArtifactStore.ManagedIdentity(config);
+            host.Services.AddSingleton<TokenCredential>(credential);
+            host.Services.AddSingleton(new AzureArtifactStore(new BlobServiceClient(endpoint, credential)));
+            host.Services.AddSingleton<ArtifactStore>(sp => sp.GetRequiredService<AzureArtifactStore>());
+        }
+        else
+        {
+            var paths = new ArtifactPaths(config["Portal:Artifacts"]
+                ?? throw new InvalidOperationException("Set Portal:Artifacts."));
+            host.Services.AddSingleton<ArtifactStore>(new FileArtifactStore(paths));
+        }
 
         host.UseWolverine(options =>
         {

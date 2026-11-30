@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using NuGet.Packaging;
+using NuGet.Versioning;
 using Nuplane.Portal.Persistence;
 using Wolverine.EntityFrameworkCore;
 
@@ -13,48 +14,94 @@ public static partial class BuildEndpoints
 {
     internal const int UploadLimit = 32 * 1024 * 1024;
 
-    public static async Task<IResult> UploadAsync(HttpContext http, PortalDb db, ArtifactPaths paths, CancellationToken ct)
+    public static Task<IResult> UploadAsync(HttpContext http, PortalDb db, ArtifactStore artifacts, CancellationToken ct)
     {
         if (http.Request.ContentLength is not (> 0 and <= UploadLimit) ||
             http.Request.ContentType != "application/octet-stream")
-            return Results.BadRequest(new { error = "Upload a .nupkg using application/octet-stream (32 MiB maximum)." });
+            return Task.FromResult(Results.BadRequest(new { error = "Upload a .nupkg using application/octet-stream (32 MiB maximum)." }));
+        return RegisterPackageAsync(Project(http), db, artifacts, async (stream, token) =>
+        {
+            await http.Request.Body.CopyToAsync(stream, token);
+            return true;
+        }, ct);
+    }
 
-        var project = Project(http);
+    internal static IResult Feed(ConfiguredFeed feed) => Results.Ok(new { Enabled = feed.IndexUrl is not null });
+
+    internal static async Task<IResult> ImportAsync(FeedPackage request, HttpContext http, PortalDb db,
+        ArtifactStore artifacts, ConfiguredFeed feed, CancellationToken ct)
+    {
+        if (feed.IndexUrl is null) return Results.NotFound();
+        if (feed.IndexUrl.Length > 512) return Results.StatusCode(503);
+        var id = request.PackageId?.Trim().ToLowerInvariant();
+        if (id is null || !PackageIdPattern().IsMatch(id) || !NuGetVersion.TryParse(request.Version, out var version))
+            return Results.BadRequest(new { error = "Enter a valid NuGet package ID and exact version." });
+        var normalized = version.ToNormalizedString().ToLowerInvariant();
+        if (normalized.Length > 100) return Results.BadRequest(new { error = "The package version is too long." });
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(45));
+        try
+        {
+            return await RegisterPackageAsync(Project(http), db, artifacts,
+                (stream, token) => feed.CopyPackageAsync(id, normalized, stream, token), deadline.Token,
+                (id, normalized), feed.IndexUrl);
+        }
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException ||
+            (error is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return Results.Json(new { error = "The configured feed did not return the package in time." }, statusCode: 502);
+        }
+    }
+
+    internal sealed record FeedPackage(string? PackageId, string? Version);
+
+    private static async Task<IResult> RegisterPackageAsync(ImageProject project, PortalDb db, ArtifactStore artifacts,
+        Func<Stream, CancellationToken, Task<bool>> copy, CancellationToken ct,
+        (string Id, string Version)? expected = null, string? sourceFeed = null)
+    {
         var id = Guid.NewGuid();
-        var file = paths.Upload(project.OrganizationId, project.Id, id);
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await using var file = new FileStream(Path.Combine(Path.GetTempPath(), $"nuplane-{id:N}.nupkg"),
+            FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 8192, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+        if (!await copy(file, ct)) return Results.NotFound(new { error = "The package version was not found in the configured feed." });
+        string packageId;
+        string version;
+        string digest;
+        try
+        {
+            file.Position = 0;
+            digest = Convert.ToBase64String(await SHA512.HashDataAsync(file, ct));
+            file.Position = 0;
+            using var archive = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);
+            var nuspec = archive.Entries.SingleOrDefault(x =>
+                !x.FullName.Contains('/') && x.Name.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
+            if (nuspec is null || nuspec.Length > 256 * 1024)
+                return Results.BadRequest(new { error = "The package requires one valid NuGet manifest." });
+            using var reader = new PackageArchiveReader(archive);
+            var identity = await reader.GetIdentityAsync(ct);
+            packageId = identity.Id.ToLowerInvariant();
+            version = identity.Version.ToNormalizedString().ToLowerInvariant();
+            if (!PackageIdPattern().IsMatch(packageId) || version.Length > 100 ||
+                (expected is { } identityFromFeed && identityFromFeed != (packageId, version)))
+                return Results.BadRequest(new { error = "The package identity is invalid or differs from the requested version." });
+        }
+        catch (Exception error) when (error is InvalidDataException or ArgumentException or InvalidOperationException or
+            System.Xml.XmlException or NuGet.Packaging.Core.PackagingException)
+        {
+            return Results.BadRequest(new { error = "The archive is not a valid NuGet package." });
+        }
+
+        var current = await FindVersionAsync(db, project, packageId, version, ct);
+        if (current is not null) return ExistingPackage(current, digest);
+        var package = new PackageVersion
+        {
+            Id = id, OrganizationId = project.OrganizationId, ProjectId = project.Id, PackageId = packageId,
+            Version = version, Sha512 = digest, SourceFeed = sourceFeed
+        };
         var committed = false;
         try
         {
-            string packageId;
-            string version;
-            string digest;
-            await using (var output = new FileStream(file, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
-            {
-                await http.Request.Body.CopyToAsync(output, ct);
-                output.Position = 0;
-                digest = Convert.ToBase64String(await SHA512.HashDataAsync(output, ct));
-                output.Position = 0;
-                using var archive = new ZipArchive(output, ZipArchiveMode.Read, leaveOpen: true);
-                var nuspec = archive.Entries.SingleOrDefault(x =>
-                    !x.FullName.Contains('/') && x.Name.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
-                if (nuspec is null || nuspec.Length > 256 * 1024)
-                    return Results.BadRequest(new { error = "The package requires one valid NuGet manifest." });
-                using var reader = new PackageArchiveReader(archive);
-                var identity = await reader.GetIdentityAsync(ct);
-                packageId = identity.Id.ToLowerInvariant();
-                version = identity.Version.ToNormalizedString().ToLowerInvariant();
-                if (!PackageIdPattern().IsMatch(packageId) || version.Length > 100)
-                    return Results.BadRequest(new { error = "The package identity is invalid." });
-            }
-
-            var current = await FindVersionAsync(db, project, packageId, version, ct);
-            if (current is not null) return ExistingPackage(current, digest);
-            var package = new PackageVersion
-            {
-                Id = id, OrganizationId = project.OrganizationId, ProjectId = project.Id,
-                PackageId = packageId, Version = version, Sha512 = digest
-            };
+            file.Position = 0;
+            await artifacts.PutPackageAsync(project.OrganizationId, project.Id, id, file, ct);
             db.Packages.Add(package);
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateException)
@@ -67,14 +114,9 @@ public static partial class BuildEndpoints
             committed = true;
             return Results.Ok(new { package.Id, package.PackageId, package.Version });
         }
-        catch (Exception exception) when (exception is InvalidDataException or ArgumentException or InvalidOperationException or
-            System.Xml.XmlException or NuGet.Packaging.Core.PackagingException)
-        {
-            return Results.BadRequest(new { error = "The upload is not a valid NuGet package." });
-        }
         finally
         {
-            if (!committed) File.Delete(file);
+            if (!committed) await artifacts.DeletePackageAsync(project.OrganizationId, project.Id, id, CancellationToken.None);
         }
     }
 
@@ -94,7 +136,7 @@ public static partial class BuildEndpoints
         if (upload is null) return Results.NotFound();
         var platform = config["Portal:Platform"] ?? (RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "linux/arm64" : "linux/amd64");
         var input = new OperationInput(project.OrganizationId, project.Id, Guid.NewGuid(), upload.Id, OperationKind.Plan,
-            null, upload.PackageId, upload.Version, upload.Sha512, project.BaseImage, project.ShellSettings, platform);
+            null, upload.PackageId, upload.Version, upload.Sha512, project.BaseImage, project.ShellSettings, platform, upload.SourceFeed);
         return await EnqueueAsync(input, http, db, ct);
     }
 
@@ -153,30 +195,26 @@ public static partial class BuildEndpoints
         return operation is null ? Results.NotFound() : Results.Ok(OperationDetails.From(operation));
     }
 
-    public static async Task<IResult> LogsAsync(Guid id, HttpContext http, PortalDb db, ArtifactPaths paths, CancellationToken ct)
+    public static async Task<IResult> LogsAsync(Guid id, HttpContext http, PortalDb db, ArtifactStore artifacts, CancellationToken ct)
     {
         var operation = await FindAsync(id, http, db, ct);
         if (operation is null) return Results.NotFound();
-        var file = LogPath(paths, operation);
-        if (!File.Exists(file)) return Results.Text("", "text/plain");
-        return Results.Stream(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite), "text/plain");
+        var log = await artifacts.OpenAsync(operation.OrganizationId, operation.ProjectId, id, "build.log", ct);
+        return log is null ? Results.Text("", "text/plain") : Results.Stream(log, "text/plain");
     }
 
-    public static async Task<IResult> InputsAsync(Guid id, HttpContext http, PortalDb db, ArtifactPaths paths, CancellationToken ct)
+    public static async Task<IResult> InputsAsync(Guid id, HttpContext http, PortalDb db, ArtifactStore artifacts, CancellationToken ct)
     {
         var operation = await FindAsync(id, http, db, ct);
         if (operation is not { Kind: OperationKind.Plan, Status: OperationStatus.Succeeded }) return Results.NotFound();
-        var dir = paths.Job(operation.OrganizationId, operation.ProjectId, id);
-        return Results.File(Path.Combine(dir, "inputs.zip"), "application/zip", "nuplane-build-inputs.zip");
+        var input = await artifacts.OpenAsync(operation.OrganizationId, operation.ProjectId, id, "inputs.zip", ct);
+        return input is null ? Results.NotFound() : Results.Stream(input, "application/zip", "nuplane-build-inputs.zip");
     }
 
     private static IResult Accepted(Operation op) =>
         Results.Accepted($"/api/orgs/{op.OrganizationId}/projects/{op.ProjectId}/operations/{op.Id}", new { op.Id });
 
     internal static ImageProject Project(HttpContext http) => (ImageProject)http.Items[typeof(ImageProject)]!;
-
-    internal static string LogPath(ArtifactPaths paths, Operation operation) =>
-        Path.Combine(paths.Job(operation.OrganizationId, operation.ProjectId, operation.Id), "build.log");
 
     internal static IQueryable<Operation> ProjectOperations(PortalDb db, ImageProject project) =>
         db.Operations.AsNoTracking().Where(x => x.OrganizationId == project.OrganizationId && x.ProjectId == project.Id);

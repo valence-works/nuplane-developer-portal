@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { request, type Project } from '../api'
 import { LiveWork, ProgressBadge, QueueMessage, useLiveWork } from './LiveWork'
 
@@ -12,6 +12,15 @@ export function BuildProject({ project, token }: { project: Project; token: stri
     return query.get('project') === project.id ? query.get('operation')?.toLowerCase() ?? null : null
   })
   const base = `/api/orgs/${project.organizationId}/projects/${project.id}`
+
+  const [feedEnabled, setFeedEnabled] = useState(false)
+
+  useEffect(() => {
+    const requestScope = new AbortController()
+    void request<{ enabled: boolean }>(`${base}/feed`, { signal: requestScope.signal })
+      .then(response => setFeedEnabled(response.enabled), () => undefined)
+    return () => requestScope.abort()
+  }, [base])
 
   const { snapshot, selectedId: receivedId, connection, reconnect } = useLiveWork(base, id, logsOpen)
   const operation = snapshot?.selected?.id === id ? snapshot?.selected : undefined
@@ -48,9 +57,11 @@ export function BuildProject({ project, token }: { project: Project; token: stri
 
   const plan = operation?.result?.plan
   const image = operation?.kind === 'Publish' ? operation.result?.image : undefined
+  const registry = image?.split('/')[0]
+  const registryLogin = registry?.endsWith('.azurecr.io') ? `az acr login --name ${registry.split('.')[0]}\n` : ''
   return <div className="grid grid-cols-1 gap-5">
     <div>
-      <p className="mb-1 text-sm font-semibold text-indigo-700">{project.organization} / Image projects</p>
+      <p className="mb-1 text-sm font-semibold text-brand">{project.organization} / Image projects</p>
       <h1>{project.name}</h1>
     </div>
     <section className="panel">
@@ -68,6 +79,24 @@ export function BuildProject({ project, token }: { project: Project; token: stri
         <button className="primary" disabled={!file || busy}>Review build plan</button>
       </form>
     </section>
+    {feedEnabled && <section className="panel">
+      <h2>Use a package from the connected feed</h2>
+      <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => {
+        event.preventDefault()
+        const values = new FormData(event.currentTarget)
+        void run(async () => {
+          const pkg = await request<{ id: string }>(`${base}/packages/from-feed`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': token },
+            body: JSON.stringify({ packageId: values.get('packageId'), version: values.get('version') }),
+          })
+          return post(`/plans/${pkg.id}`)
+        })
+      }}>
+        <label className="grid gap-1">Package ID<input className="field" name="packageId" maxLength={100} required /></label>
+        <label className="grid gap-1">Version<input className="field" name="version" maxLength={100} required /></label>
+        <button className="primary" disabled={busy}>Review feed build plan</button>
+      </form>
+    </section>}
     {error && <p className="notice" role="alert">{error}</p>}
     <LiveWork items={snapshot?.items} connection={connection} selectedId={id} onSelect={select} onReconnect={reconnect} />
     {id && <section className="panel grid grid-cols-1 gap-3">
@@ -77,12 +106,12 @@ export function BuildProject({ project, token }: { project: Project; token: stri
           {operation ? <ProgressBadge status={operation.status} stage={operation.stage} /> : operationUnavailable ? 'Operation unavailable' : 'Loading…'}
         </span>
       </div>
-      {operation && <div className="text-sm text-slate-600 empty:hidden"><QueueMessage status={operation.status} /></div>}
+      {operation && <div className="text-sm text-muted empty:hidden"><QueueMessage status={operation.status} /></div>}
       {operation?.error && <p className="notice" role="alert">{operation.error}</p>}
       {plan && <>
         <p>Platform <code>{plan.platform}</code></p>
         <p>Base digest <code className="wrap-anywhere">{plan.baseImageDigest}</code></p>
-        <ul className="divide-y divide-slate-200">
+        <ul className="divide-y divide-line">
           {plan.packages.map(pkg => <li key={pkg.id} className="wrap-anywhere py-2"><strong>{pkg.id}</strong> <code>{pkg.version}</code></li>)}
         </ul>
         <div className="flex flex-wrap gap-3">
@@ -91,13 +120,13 @@ export function BuildProject({ project, token }: { project: Project; token: stri
         </div>
       </>}
       {operation?.kind === 'Build' && operation.status === 'Succeeded' && <>
-        <p className="text-emerald-800">Host started offline and configured shells activated.</p>
+        <p className="text-success">Host started offline and configured shells activated.</p>
         <button className="primary justify-self-start" disabled={busy}
           onClick={() => void run(() => post(`/publications/${id}`))}>Publish candidate</button>
       </>}
       {image && <div>
         <p className="mb-2 font-semibold">Run locally</p>
-        <pre data-testid="candidate-commands">{`docker pull ${image}\ndocker run --rm -p 127.0.0.1:8080:8080 ${image}`}</pre>
+        <pre data-testid="candidate-commands">{`${registryLogin}docker pull ${image}\ndocker run --rm -p 127.0.0.1:8080:8080 ${image}`}</pre>
         <a className="secondary mt-3 inline-block" href="http://127.0.0.1:8080/demo/hello" target="_blank" rel="noreferrer">
           Open sample endpoint
         </a>
@@ -106,7 +135,7 @@ export function BuildProject({ project, token }: { project: Project; token: stri
         <summary>View operation logs</summary>
         <div className="mt-2 grid grid-cols-1 gap-2">
           <pre aria-label="Live operation log" className="max-h-72 overflow-auto">{log ? log.text || logPlaceholder : 'Loading log…'}</pre>
-          <a className="justify-self-start text-sm font-semibold text-indigo-700" href={`${base}/operations/${id}/logs`} target="_blank" rel="noreferrer">
+          <a className="justify-self-start text-sm font-semibold text-brand" href={`${base}/operations/${id}/logs`} target="_blank" rel="noreferrer">
             {log?.truncated ? 'Showing the latest output. Open full log' : 'Open full log'}
           </a>
         </div>

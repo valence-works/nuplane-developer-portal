@@ -22,7 +22,7 @@ public sealed class RunnerReconciliation(IServiceScopeFactory scopes, ILogger<Ru
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
-        var runner = scope.ServiceProvider.GetRequiredService<RunnerClient>();
+        var runner = scope.ServiceProvider.GetRequiredService<IRunnerClient>();
         var jobs = await db.Operations.AsNoTracking()
             .Where(x => x.Status == OperationStatus.Submitted || x.Status == OperationStatus.Running)
             .OrderBy(x => x.CreatedUtc).ToListAsync(ct);
@@ -31,7 +31,7 @@ public sealed class RunnerReconciliation(IServiceScopeFactory scopes, ILogger<Ru
         {
             RunnerReply reply;
             try { reply = await runner.GetAsync(job, ct); }
-            catch (Exception exception) when (exception is HttpRequestException ||
+            catch (Exception exception) when (exception is HttpRequestException or Azure.RequestFailedException ||
                 (exception is OperationCanceledException && !ct.IsCancellationRequested))
             {
                 logger.LogWarning(exception, "Runner unavailable for operation {OperationId}.", job.Id);

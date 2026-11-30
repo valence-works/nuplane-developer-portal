@@ -40,6 +40,8 @@ public sealed class PortalFeature : IWebShellFeature
             return await next(context);
         });
         project.MapPost("/packages", BuildEndpoints.UploadAsync);
+        project.MapGet("/feed", BuildEndpoints.Feed);
+        project.MapPost("/packages/from-feed", BuildEndpoints.ImportAsync);
         project.MapPost("/plans/{package:guid}", BuildEndpoints.PlanAsync);
         project.MapPost("/builds/{plan:guid}", BuildEndpoints.BuildAsync);
         project.MapPost("/publications/{build:guid}", BuildEndpoints.PublishAsync);

@@ -153,7 +153,7 @@ resource publisherRegistryAccess 'Microsoft.Authorization/roleAssignments@2022-0
     principalType: 'ServicePrincipal'
     roleDefinitionId: registryWriterRole
     conditionVersion: '2.0'
-    condition: '@Resource[Microsoft.ContainerRegistry/registries/repositories:name] StringLike \'nuplane/*\''
+    condition: '@Resource[Microsoft.ContainerRegistry/registries/repositories:name] StringLike \'nuplane/builds/*\''
   }
 }
 

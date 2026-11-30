@@ -14,16 +14,16 @@ internal static class OperationProgress
     private static readonly TimeSpan KeepAliveInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ConnectionLifetime = TimeSpan.FromMinutes(2);
 
-    internal static IResult Watch(HttpContext http, PortalDb db, ArtifactPaths paths, TimeProvider clock,
+    internal static IResult Watch(HttpContext http, PortalDb db, ArtifactStore artifacts, TimeProvider clock,
         string? operation, bool? log, CancellationToken ct)
     {
         var project = BuildEndpoints.Project(http);
         var selectedId = Guid.TryParse(operation, out var id) ? id : (Guid?)null;
         http.Response.Headers["X-Accel-Buffering"] = "no";
-        return TypedResults.ServerSentEvents(WatchAsync(db, paths, clock, http.User, project, selectedId, log == true, ct));
+        return TypedResults.ServerSentEvents(WatchAsync(db, artifacts, clock, http.User, project, selectedId, log == true, ct));
     }
 
-    private static async IAsyncEnumerable<SseItem<string>> WatchAsync(PortalDb db, ArtifactPaths paths,
+    private static async IAsyncEnumerable<SseItem<string>> WatchAsync(PortalDb db, ArtifactStore artifacts,
         TimeProvider clock, ClaimsPrincipal user, ImageProject project, Guid? selectedId, bool includeLog,
         [EnumeratorCancellation] CancellationToken ct)
     {
@@ -37,7 +37,7 @@ internal static class OperationProgress
                 !await PortalFeature.VisibleProjects(db, user).AnyAsync(
                     x => x.OrganizationId == project.OrganizationId && x.Id == project.Id, ct)) yield break;
 
-            var payload = PortalJson.Encode(await ReadAsync(db, paths, project, selectedId, includeLog, ct));
+            var payload = PortalJson.Encode(await ReadAsync(db, artifacts, project, selectedId, includeLog, ct));
             if (payload != previous)
             {
                 previous = payload;
@@ -52,7 +52,7 @@ internal static class OperationProgress
         } while (await timer.WaitForNextTickAsync(ct));
     }
 
-    private static async Task<WorkSnapshot> ReadAsync(PortalDb db, ArtifactPaths paths, ImageProject project,
+    private static async Task<WorkSnapshot> ReadAsync(PortalDb db, ArtifactStore artifacts, ImageProject project,
         Guid? selectedId, bool includeLog, CancellationToken ct)
     {
         var operations = BuildEndpoints.ProjectOperations(db, project);
@@ -69,27 +69,22 @@ internal static class OperationProgress
             x.Status.ToString(), x.Stage?.ToString(), Utc(x.CreatedUtc), x.PackageId, x.Version)).ToArray();
         var selected = selectedId is { } id ? await operations.SingleOrDefaultAsync(x => x.Id == id, ct) : null;
         var log = includeLog && selected is not null
-            ? await ReadLogAsync(BuildEndpoints.LogPath(paths, selected), ct) : null;
+            ? await ReadLogAsync(artifacts, selected, ct) : null;
         return new WorkSnapshot(summaries, selected is null ? null : OperationDetails.From(selected), log);
     }
 
     private static DateTime Utc(DateTime time) => DateTime.SpecifyKind(time, DateTimeKind.Utc);
 
-    private static async Task<LogTail> ReadLogAsync(string file, CancellationToken ct)
+    private static async Task<LogTail> ReadLogAsync(ArtifactStore artifacts, Operation operation, CancellationToken ct)
     {
-        try
-        {
-            await using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
-                bufferSize: 4096, useAsync: true);
-            var length = stream.Length;
-            var size = (int)Math.Min(length, LogTailLimit);
-            stream.Position = length - size;
-            var buffer = new byte[size];
-            var read = await stream.ReadAtLeastAsync(buffer, size, false, ct);
-            return new LogTail(Encoding.UTF8.GetString(buffer.AsSpan(0, read)), length > size);
-        }
-        catch (FileNotFoundException) { return new LogTail("", false); }
-        catch (DirectoryNotFoundException) { return new LogTail("", false); }
+        await using var stream = await artifacts.OpenAsync(operation.OrganizationId, operation.ProjectId, operation.Id, "build.log", ct);
+        if (stream is null) return new LogTail("", false);
+        var length = stream.Length;
+        var size = (int)Math.Min(length, LogTailLimit);
+        stream.Position = length - size;
+        var buffer = new byte[size];
+        var read = await stream.ReadAtLeastAsync(buffer, size, false, ct);
+        return new LogTail(Encoding.UTF8.GetString(buffer.AsSpan(0, read)), length > size);
     }
 
     private sealed record WorkSnapshot(WorkItem[] Items, OperationDetails? Selected, LogTail? Log);

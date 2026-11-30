@@ -54,6 +54,7 @@ public sealed class PackageVersion
     public required string PackageId { get; init; }
     public required string Version { get; init; }
     public required string Sha512 { get; init; }
+    public string? SourceFeed { get; init; }
 }
 
 public enum OperationKind { Plan, Build, Publish }
@@ -136,6 +137,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
             entity.HasKey(x => new { x.OrganizationId, x.ProjectId, x.Id });
             entity.Property(x => x.PackageId).HasMaxLength(100);
             entity.Property(x => x.Version).HasMaxLength(100);
+            entity.Property(x => x.SourceFeed).HasMaxLength(512);
             entity.HasIndex(x => new { x.OrganizationId, x.ProjectId, x.PackageId, x.Version }).IsUnique();
             entity.HasOne<ImageProject>().WithMany().HasForeignKey(x => new { x.OrganizationId, x.ProjectId })
                 .OnDelete(DeleteBehavior.Restrict);
