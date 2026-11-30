@@ -7,10 +7,14 @@ public record DispatchOperation(Guid OrganizationId, Guid ProjectId, Guid Operat
 public sealed record OperationInput(
     Guid OrganizationId, Guid ProjectId, Guid OperationId, Guid PackageId, OperationKind Kind,
     Guid? ParentId, string NuGetId, string Version, string Sha512,
-    string BaseImage, string ShellSettings, string Platform, string? SourceFeed = null);
+    string BaseImage, string ShellSettings, string Platform, string? SourceFeed = null,
+    int ProjectRevision = 0, PublicationTarget? Destination = null);
+
+public sealed record PublicationTarget(Guid RegistryId, string Host, string Repository);
 
 public sealed record RunnerReply(string ExecutionId, string State, OperationResult? Result = null, string? Error = null, ExecutionStage? Stage = null);
-public sealed record OperationResult(JsonElement? Plan = null, string? Image = null, string? Digest = null);
+public sealed record OperationResult(JsonElement? Plan = null, string? Image = null, string? Digest = null, string? Destination = null,
+    int? ProjectRevision = null);
 
 public static class PortalJson
 {

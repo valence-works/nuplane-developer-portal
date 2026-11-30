@@ -22,6 +22,8 @@ builder.Services.AddCShellsAspNetCore(shells => shells
     .WithWebRouting(options => options.EnablePathRouting = true));
 builder.Services.AddMinimalEndpoints();
 builder.Services.AddHttpClient<ConfiguredFeed>().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient(WorkspaceNetwork.Client).RedactLoggedHeaders(_ => true).ConfigurePrimaryHttpMessageHandler(services =>
+    WorkspaceNetwork.CreateHandler(services.GetRequiredService<IWebHostEnvironment>(), services.GetRequiredService<IConfiguration>()));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF");
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -83,8 +85,13 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok());
-app.MapGet("/auth/login", () => Results.Challenge(
-    new AuthenticationProperties { RedirectUri = "/" }, [OpenIdConnectDefaults.AuthenticationScheme]));
+app.MapGet("/auth/login", (string? returnQuery) =>
+{
+    var query = returnQuery is { Length: > 1 and <= 1024 } && returnQuery[0] == '?' &&
+        !returnQuery.Contains('#') && !returnQuery.Any(char.IsControl) ? returnQuery : "";
+    return Results.Challenge(new AuthenticationProperties { RedirectUri = "/" + query },
+        [OpenIdConnectDefaults.AuthenticationScheme]);
+});
 app.MapPost("/auth/logout", async (HttpContext context, IAntiforgery antiforgery) =>
 {
     if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest();

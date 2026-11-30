@@ -4,7 +4,7 @@
 
 ![Hand-drawn assembly line carrying a NuGet package through a blueprint, a verification machine, and a registry shelf](docs/images/nuplane-workflow.jpg)
 
-[Run locally](#run-locally) · [Invite a developer](#invite-someone-to-an-organization) · [Azure staging](deploy/azure/README.md)
+[Run locally](#run-locally) · [Manage organization access](#manage-organization-access) · [Azure staging](deploy/azure/README.md)
 
 ## From package to running image
 
@@ -17,7 +17,7 @@
 
 ![Nuplane portal in dark mode showing the published Acme.Hello candidate, its digest-pinned Docker commands, and live work history](docs/images/portal-candidate.png)
 
-The local preview runs the complete workflow with two sample organizations and a local registry. The Azure pilot uses private Blob Storage and Azure Container Registry, with an isolated Linux runner per Batch job. Staging operators configure the feed and registry.
+The local preview runs the complete workflow with two sample organizations and a local registry. The Azure pilot uses private Blob Storage and Azure Container Registry, with an isolated Linux runner per Batch job.
 
 ## Run locally
 
@@ -33,13 +33,26 @@ Open `http://localhost:5315` and sign in as `acme-dev` or `contoso-dev` with pas
 
 Upload `.artifacts/packages/Acme.Hello.0.1.0.nupkg`, review the plan, choose **Build image**, then choose **Publish candidate**. Copy the Docker run command from the published candidate, then open `http://127.0.0.1:8080/demo/hello`.
 
+## Configure a project workspace
+
+After accepting an owner invitation, use **Base images**, **Package feeds**, **Container registries**, and **Projects** in the sidebar.
+
+1. Add a public CShells-compatible base image by tag or digest. The stock CShells image is suggested for the sample package.
+2. Add a NuGet v3 service index if the project will import from a feed. Private feeds use a username and read token. The package endpoint must be on the same origin as the index.
+3. Add the local development registry or a public Azure Container Registry with a repository-scoped token in Azure. Then create a project, assign its resources, choose the destination repository, and enter CShells settings. Use the `hello-host` sample settings with `Acme.Hello`.
+4. Open the project as a developer. Upload an archive or find an exact version on the assigned feed. Use **Package library** to inspect checksums and reuse stored versions. Review the plan, verify the image, and publish the candidate.
+
+Project changes require a fresh plan for the next build. An existing build keeps its reviewed inputs and publishing destination.
+
 Aspire runs the React and Tailwind UI, the ASP.NET Core and CShells API, the Wolverine worker, and the image runner. Keycloak handles sign-in. EF Core uses SQLite by default, and local data and build artifacts live under `.artifacts/dev`. The local registry is unauthenticated and listens on loopback. The local runner shares your Docker daemon and is intended for trusted development inputs.
 
-## Invite someone to an organization
+## Manage organization access
 
 1. Sign in as the local `portal-operator` account. Use **Create an organization** to provision the organization's `hello-host` starter project and create its first owner's invite. Use `pilot-owner@example.invalid` for the local owner.
 2. Copy the invitation link and open it in a separate browser profile. Sign in as `pilot-owner` and accept the invitation.
-3. As the owner, use **Invite a developer** with `pilot-dev@example.invalid`. Open that invite as `pilot-dev` and accept it to get access to the project. The local accounts use the password `nuplane-local-only`.
+3. As the owner, open **Organization access** and use **Invite a member** with `pilot-dev@example.invalid`. Open that invite as `pilot-dev` and accept it to get access to the project. The local accounts use the password `nuplane-local-only`.
+
+Owners can review members and pending invitations, revoke links, switch members between Owner and Developer, and remove memberships. Developers have **Build images** and **Publish candidates** permissions by default. Owners can change each permission independently. The final owner keeps their role and membership.
 
 For a pilot, configure the Keycloak users or federated identities, turn on email verification, and set `Identity:OperatorSubjects` to the approved Keycloak subject IDs. Invite issuers copy links and share them privately. Recipients must sign in with the verified email on the link. An invitation expires after seven days and can be accepted once. An operator can replace a pending first-owner invitation before it is used, which invalidates the old link.
 

@@ -13,6 +13,7 @@ param batchEndpoint string
 param runnerBundlePrefix string
 param runnerArchiveSha256 string
 param batchVmSize string = 'Standard_D4ds_v5'
+param batchWaitForPlanPoolRelease bool = false
 param identityAuthority string
 param identityClientId string = 'nuplane-portal'
 param operatorSubject string
@@ -27,6 +28,8 @@ param workerDatabase string
 param identityClientSecret string
 @secure()
 param feedReadToken string = ''
+@secure()
+param workspaceCredentialKey string = ''
 
 resource registry 'Microsoft.ContainerRegistry/registries@2025-11-01' existing = {
   name: registryName
@@ -39,6 +42,20 @@ resource workerIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-1
 }
 resource publisherIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30' existing = {
   name: publisherIdentityName
+}
+resource batch 'Microsoft.Batch/batchAccounts@2025-06-01' existing = {
+  name: split(split(batchEndpoint, '://')[1], '.')[0]
+}
+
+var batchReader = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '11076f67-66f6-4be0-8f6b-f0609fd05cc9')
+resource workerPoolReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (batchWaitForPlanPoolRelease) {
+  scope: batch
+  name: guid(batch.id, workerIdentity.id, batchReader)
+  properties: {
+    principalId: workerIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: batchReader
+  }
 }
 
 var registryReader = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b93aa761-3e63-49ed-ac28-beffa264f7ac')
@@ -68,6 +85,8 @@ var contentHosts = [for (host, index) in feedContentHosts: {
   name: 'Feed__AllowedContentHosts__${index}'
   value: host
 }]
+var workspaceSecrets = empty(workspaceCredentialKey) ? [] : [{ name: 'workspace-key', value: workspaceCredentialKey }]
+var workspaceKeyEnv = empty(workspaceCredentialKey) ? [] : [{ name: 'Workspace__CredentialKey', secretRef: 'workspace-key' }]
 resource portal 'Microsoft.App/containerApps@2025-01-01' = {
   name: '${environmentName}-portal'
   location: location
@@ -84,7 +103,7 @@ resource portal 'Microsoft.App/containerApps@2025-01-01' = {
       secrets: concat([
         { name: 'database', value: portalDatabase }
         { name: 'identity', value: identityClientSecret }
-      ], empty(feedReadToken) ? [] : [{ name: 'feed', value: feedReadToken }])
+      ], empty(feedReadToken) ? [] : [{ name: 'feed', value: feedReadToken }], workspaceSecrets)
     }
     template: {
       scale: { minReplicas: 1, maxReplicas: 1 }
@@ -104,7 +123,8 @@ resource portal 'Microsoft.App/containerApps@2025-01-01' = {
           { name: 'Feed__ServiceIndex', value: feedServiceIndex }
           { name: 'Feed__UseBlobIdentity', value: string(feedUsesBlobIdentity) }
           { name: 'Portal__Platform', value: 'linux/amd64' }
-        ], empty(feedReadToken) ? [] : [{ name: 'Feed__ReadToken', secretRef: 'feed' }], contentHosts)
+          { name: 'Workspace__AzureRegistries', value: string(!empty(workspaceCredentialKey)) }
+        ], empty(feedReadToken) ? [] : [{ name: 'Feed__ReadToken', secretRef: 'feed' }], contentHosts, workspaceKeyEnv)
       }]
     }
   }
@@ -125,7 +145,7 @@ resource worker 'Microsoft.App/containerApps@2025-01-01' = {
     configuration: {
       activeRevisionsMode: 'Single'
       registries: [{ server: registry.properties.loginServer, identity: workerIdentity.id }]
-      secrets: [{ name: 'database', value: workerDatabase }]
+      secrets: concat([{ name: 'database', value: workerDatabase }], workspaceSecrets)
     }
     template: {
       scale: { minReplicas: 1, maxReplicas: 1 }
@@ -139,15 +159,16 @@ resource worker 'Microsoft.App/containerApps@2025-01-01' = {
           { name: 'Azure__PublisherIdentityClientId', value: publisherIdentity.properties.clientId }
           { name: 'Azure__BatchEndpoint', value: batchEndpoint }
           { name: 'Azure__BatchVmSize', value: batchVmSize }
+          { name: 'Azure__WaitForPlanPoolRelease', value: string(batchWaitForPlanPoolRelease) }
           { name: 'Azure__RunnerBundlePrefix', value: runnerBundlePrefix }
           { name: 'Azure__RunnerArchiveSha256', value: runnerArchiveSha256 }
           { name: 'Azure__RegistryHost', value: registry.properties.loginServer }
           { name: 'Azure__TenantId', value: tenant().tenantId }
-        ])
+        ], workspaceKeyEnv)
       }]
     }
   }
-  dependsOn: [imageReaders]
+  dependsOn: [imageReaders, workerPoolReader]
 }
 
 output portalUrl string = 'https://${portal.properties.configuration.ingress.fqdn}'

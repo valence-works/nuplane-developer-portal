@@ -26,13 +26,31 @@ public static partial class BuildEndpoints
         }, ct);
     }
 
-    internal static IResult Feed(ConfiguredFeed feed) => Results.Ok(new { Enabled = feed.IndexUrl is not null });
+    internal static async Task<IResult> Feed(HttpContext http, PortalDb db, ConfiguredFeed feed, CancellationToken ct)
+    {
+        var project = Project(http);
+        var assigned = await AssignedFeedAsync(db, project, ct);
+        var source = FeedAddress(project, assigned, feed);
+        return Results.Ok(new { Enabled = source is not null, Name = assigned?.Name ?? (source is null ? null : "Portal default feed") });
+    }
+
+    internal static async Task<IResult> PackagesAsync(HttpContext http, PortalDb db, CancellationToken ct)
+    {
+        var project = Project(http);
+        return Results.Ok(await db.Packages.AsNoTracking()
+            .Where(item => item.OrganizationId == project.OrganizationId && item.ProjectId == project.Id)
+            .OrderBy(item => item.PackageId).ThenByDescending(item => item.Version)
+            .Select(item => new { item.Id, item.PackageId, item.Version, item.Sha512, item.SourceFeed }).ToListAsync(ct));
+    }
 
     internal static async Task<IResult> ImportAsync(FeedPackage request, HttpContext http, PortalDb db,
         ArtifactStore artifacts, ConfiguredFeed feed, CancellationToken ct)
     {
-        if (feed.IndexUrl is null) return Results.NotFound();
-        if (feed.IndexUrl.Length > 512) return Results.StatusCode(503);
+        var project = Project(http);
+        var resource = await AssignedFeedAsync(db, project, ct);
+        var source = FeedAddress(project, resource, feed);
+        if (source is null) return Results.NotFound();
+        if (source.Length > 512) return Results.StatusCode(503);
         var id = request.PackageId?.Trim().ToLowerInvariant();
         if (id is null || !PackageIdPattern().IsMatch(id) || !NuGetVersion.TryParse(request.Version, out var version))
             return Results.BadRequest(new { error = "Enter a valid NuGet package ID and exact version." });
@@ -42,16 +60,44 @@ public static partial class BuildEndpoints
         deadline.CancelAfter(TimeSpan.FromSeconds(45));
         try
         {
-            return await RegisterPackageAsync(Project(http), db, artifacts,
-                (stream, token) => feed.CopyPackageAsync(id, normalized, stream, token), deadline.Token,
-                (id, normalized), feed.IndexUrl);
+            return await RegisterPackageAsync(project, db, artifacts,
+                (stream, token) => feed.CopyPackageAsync(id, normalized, resource, stream, token), deadline.Token,
+                (id, normalized), source);
         }
-        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException ||
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or CryptographicException ||
             (error is OperationCanceledException && !ct.IsCancellationRequested))
         {
-            return Results.Json(new { error = "The configured feed did not return the package in time." }, statusCode: 502);
+            return Results.Json(new { error = "The configured feed could not return the package. Check the connection or try again." }, statusCode: 502);
         }
     }
+
+    internal static async Task<IResult> FeedVersionsAsync(string? packageId, HttpContext http, PortalDb db, ConfiguredFeed feed, CancellationToken ct)
+    {
+        var id = packageId?.Trim().ToLowerInvariant();
+        if (id is null || !PackageIdPattern().IsMatch(id)) return Results.BadRequest(new { error = "Enter a valid NuGet package ID." });
+        var project = Project(http);
+        var resource = await AssignedFeedAsync(db, project, ct);
+        if (FeedAddress(project, resource, feed) is null) return Results.NotFound();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            var versions = await feed.ReadVersionsAsync(id, resource, timeout.Token);
+            return versions is null ? Results.NotFound(new { error = $"The package was not found in {resource?.Name ?? "the portal default feed"}." }) : Results.Ok(versions);
+        }
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or CryptographicException ||
+            (error is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return Results.Json(new { error = "Could not read versions from the assigned feed." }, statusCode: 502);
+        }
+    }
+
+    private static string? FeedAddress(ImageProject project, WorkspaceResource? resource, ConfiguredFeed feed) =>
+        resource?.Address ?? (project is { BaseImageId: null, FeedId: null } ? feed.IndexUrl : null);
+
+    private static Task<WorkspaceResource?> AssignedFeedAsync(PortalDb db, ImageProject project, CancellationToken ct) =>
+        project.FeedId is { } id ? db.Resources.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == project.OrganizationId &&
+            row.Id == id && row.Kind == ResourceKind.Feed, ct) : Task.FromResult<WorkspaceResource?>(null);
 
     internal sealed record FeedPackage(string? PackageId, string? Version);
 
@@ -134,9 +180,19 @@ public static partial class BuildEndpoints
         var project = Project(http);
         var upload = await db.Packages.FindAsync([project.OrganizationId, project.Id, package], ct);
         if (upload is null) return Results.NotFound();
+        PublicationTarget? destination = null;
+        if (project.BaseImageId.HasValue)
+        {
+            var registry = await db.Resources.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == project.OrganizationId &&
+                row.Id == project.RegistryId && row.Kind == ResourceKind.Registry, ct);
+            if (registry is null || project.Repository is null)
+                return Results.Conflict(new { error = "Configure a destination registry before reviewing the plan." });
+            destination = new PublicationTarget(registry.Id, registry.Address, project.Repository);
+        }
         var platform = config["Portal:Platform"] ?? (RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "linux/arm64" : "linux/amd64");
         var input = new OperationInput(project.OrganizationId, project.Id, Guid.NewGuid(), upload.Id, OperationKind.Plan,
-            null, upload.PackageId, upload.Version, upload.Sha512, project.BaseImage, project.ShellSettings, platform, upload.SourceFeed);
+            null, upload.PackageId, upload.Version, upload.Sha512, project.BaseImage, project.ShellSettings, platform, upload.SourceFeed,
+            project.Revision, destination);
         return await EnqueueAsync(input, http, db, ct);
     }
 
@@ -157,7 +213,11 @@ public static partial class BuildEndpoints
         var existing = await FindChildAsync(db, parent.OrganizationId, parent.ProjectId, id, next, ct);
         if (existing is not null) return Accepted(existing);
 
-        var input = PortalJson.Decode<OperationInput>(parent.InputJson) with
+        var approved = PortalJson.Decode<OperationInput>(parent.InputJson);
+        if (next == OperationKind.Build && approved.ProjectRevision != Project(http).Revision)
+            return Results.Conflict(new { error = "Project settings changed. Review a new plan before building." });
+
+        var input = approved with
         {
             OperationId = Guid.NewGuid(), ParentId = parent.Id, Kind = next
         };

@@ -22,6 +22,8 @@ public sealed class PortalFeature : IWebShellFeature
         api.MapEndpointGroup().MapEndpointsFrom(typeof(PortalFeature).Assembly);
         api.MapGet("/projects", ProjectsAsync);
         api.MapOnboarding();
+        api.MapOrganizationAccess();
+        api.MapWorkspace();
 
         var project = api.MapGroup("/orgs/{org:guid}/projects/{project:guid}");
         project.AddEndpointFilter(async (context, next) =>
@@ -30,25 +32,39 @@ public sealed class PortalFeature : IWebShellFeature
             var orgId = Guid.Parse((string)http.Request.RouteValues["org"]!);
             var projectId = Guid.Parse((string)http.Request.RouteValues["project"]!);
             var db = http.RequestServices.GetRequiredService<PortalDb>();
-            var model = await VisibleProjects(db, http.User)
-                .SingleOrDefaultAsync(p => p.OrganizationId == orgId && p.Id == projectId, http.RequestAborted);
+            var membership = await OnboardingEndpoints.MembershipsFor(db, http.User).AsNoTracking()
+                .SingleOrDefaultAsync(row => row.OrganizationId == orgId, http.RequestAborted);
+            if (membership is null) return Results.NotFound();
+            var model = await db.Projects.AsNoTracking().SingleOrDefaultAsync(p => p.OrganizationId == orgId && p.Id == projectId, http.RequestAborted);
             if (model is null) return Results.NotFound();
             if (!HttpMethods.IsGet(http.Request.Method) &&
                 !await http.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(http))
                 return Results.BadRequest(new { error = "Invalid request verification token." });
             http.Items[typeof(ImageProject)] = model;
+            http.Items[typeof(Membership)] = membership;
             return await next(context);
         });
-        project.MapPost("/packages", BuildEndpoints.UploadAsync);
+        var build = project.MapGroup("").AddEndpointFilter((context, next) => RequirePermission(context, next, publish: false));
+        build.MapPost("/packages", BuildEndpoints.UploadAsync);
+        build.MapPost("/packages/from-feed", BuildEndpoints.ImportAsync);
+        build.MapPost("/plans/{package:guid}", BuildEndpoints.PlanAsync);
+        build.MapPost("/builds/{plan:guid}", BuildEndpoints.BuildAsync);
+        project.MapPost("/publications/{build:guid}", BuildEndpoints.PublishAsync)
+            .AddEndpointFilter((context, next) => RequirePermission(context, next, publish: true));
+        project.MapGet("/packages", BuildEndpoints.PackagesAsync);
         project.MapGet("/feed", BuildEndpoints.Feed);
-        project.MapPost("/packages/from-feed", BuildEndpoints.ImportAsync);
-        project.MapPost("/plans/{package:guid}", BuildEndpoints.PlanAsync);
-        project.MapPost("/builds/{plan:guid}", BuildEndpoints.BuildAsync);
-        project.MapPost("/publications/{build:guid}", BuildEndpoints.PublishAsync);
+        project.MapGet("/feed/versions", BuildEndpoints.FeedVersionsAsync);
         project.MapGet("/operations/live", OperationProgress.Watch);
         project.MapGet("/operations/{id:guid}", BuildEndpoints.GetAsync);
         project.MapGet("/operations/{id:guid}/logs", BuildEndpoints.LogsAsync);
         project.MapGet("/operations/{id:guid}/inputs", BuildEndpoints.InputsAsync);
+    }
+
+    private static async ValueTask<object?> RequirePermission(EndpointFilterInvocationContext context, EndpointFilterDelegate next, bool publish)
+    {
+        var membership = (Membership)context.HttpContext.Items[typeof(Membership)]!;
+        return membership.Role == MembershipRole.Owner || (publish ? membership.CanPublish : membership.CanBuild)
+            ? await next(context) : Results.StatusCode(StatusCodes.Status403Forbidden);
     }
 
     internal static IQueryable<ImageProject> VisibleProjects(PortalDb db, ClaimsPrincipal user)
@@ -62,20 +78,24 @@ public sealed class PortalFeature : IWebShellFeature
     private static async Task<IResult> ProjectsAsync(PortalDb db, ClaimsPrincipal user, CancellationToken ct) =>
         Results.Ok(await (from project in VisibleProjects(db, user)
             join org in db.Organizations on project.OrganizationId equals org.Id
-            select new { project.Id, project.OrganizationId, Organization = org.Name, project.Name }).ToListAsync(ct));
+            select new { project.Id, project.OrganizationId, Organization = org.Name, project.Name, project.Revision }).ToListAsync(ct));
 }
 
 public sealed record PortalSession(string Name, string CsrfToken, bool CanProvisionOrganizations);
 
 [Get("session")]
-public sealed class SessionEndpoint(IAntiforgery antiforgery) : ApiEndpointWithoutRequest<PortalSession>
+public sealed class SessionEndpoint(IAntiforgery antiforgery, PortalDb db) : ApiEndpointWithoutRequest<PortalSession>
 {
     public override async Task<PortalSession> HandleAsync(CancellationToken ct)
     {
         var token = antiforgery.GetAndStoreTokens(HttpContext).RequestToken!;
         var user = HttpContext.User;
+        var name = OrganizationAccess.DisplayName(user);
+        if (name is not null)
+            await OnboardingEndpoints.MembershipsFor(db, user).Where(row => row.DisplayName != name)
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.DisplayName, name), ct);
         var host = HttpContext.Features.Get<PortalHostServices>()!.Provider;
         var canProvision = await host.GetRequiredService<IAuthorizationService>().AuthorizeAsync(user, OnboardingEndpoints.OperatorPolicy);
-        return new PortalSession(user.FindFirstValue("preferred_username") ?? "Developer", token, canProvision.Succeeded);
+        return new PortalSession(name ?? "Developer", token, canProvision.Succeeded);
     }
 }

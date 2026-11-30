@@ -8,6 +8,7 @@ public sealed class Organization
     public Guid Id { get; init; }
     public required string Slug { get; init; }
     public required string Name { get; init; }
+    public int AccessRevision { get; set; }
 }
 
 public enum MembershipRole { Developer, Owner }
@@ -17,7 +18,13 @@ public sealed class Membership
     public Guid OrganizationId { get; init; }
     public required string Issuer { get; init; }
     public required string Subject { get; init; }
-    public MembershipRole Role { get; init; }
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public string? DisplayName { get; set; }
+    public string? Email { get; init; }
+    public MembershipRole Role { get; set; }
+    public bool CanBuild { get; set; } = true;
+    public bool CanPublish { get; set; } = true;
+    public int Revision { get; set; }
 }
 
 public sealed class OrganizationInvitation
@@ -27,6 +34,7 @@ public sealed class OrganizationInvitation
     public required string Email { get; init; }
     public required string TokenHash { get; init; }
     public MembershipRole Role { get; init; }
+    public bool IsFirstOwner { get; init; }
     public required string InvitedByIssuer { get; init; }
     public required string InvitedBySubject { get; init; }
     public DateTime CreatedUtc { get; init; }
@@ -41,9 +49,27 @@ public sealed class ImageProject
 {
     public Guid OrganizationId { get; init; }
     public Guid Id { get; init; }
+    public required string Name { get; set; }
+    public required string BaseImage { get; set; }
+    public required string ShellSettings { get; set; }
+    public Guid? BaseImageId { get; set; }
+    public Guid? FeedId { get; set; }
+    public Guid? RegistryId { get; set; }
+    public string? Repository { get; set; }
+    public int Revision { get; set; }
+}
+
+public enum ResourceKind { BaseImage, Feed, Registry }
+
+public sealed class WorkspaceResource
+{
+    public Guid OrganizationId { get; init; }
+    public Guid Id { get; init; }
+    public ResourceKind Kind { get; init; }
     public required string Name { get; init; }
-    public required string BaseImage { get; init; }
-    public required string ShellSettings { get; init; }
+    public required string NameKey { get; init; }
+    public required string Address { get; init; }
+    public string? Credential { get; init; }
 }
 
 public sealed class PackageVersion
@@ -85,6 +111,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<OrganizationInvitation> Invitations => Set<OrganizationInvitation>();
     public DbSet<ImageProject> Projects => Set<ImageProject>();
+    public DbSet<WorkspaceResource> Resources => Set<WorkspaceResource>();
     public DbSet<PackageVersion> Packages => Set<PackageVersion>();
     public DbSet<Operation> Operations => Set<Operation>();
 
@@ -100,8 +127,13 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
         model.Entity<Membership>(entity =>
         {
             entity.HasKey(x => new { x.OrganizationId, x.Issuer, x.Subject });
+            entity.HasIndex(x => new { x.OrganizationId, x.Id }).IsUnique();
             entity.Property(x => x.Issuer).HasMaxLength(250);
             entity.Property(x => x.Subject).HasMaxLength(120);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.DisplayName).HasMaxLength(160);
+            entity.Property(x => x.Email).HasMaxLength(254);
+            entity.Property(x => x.Revision).IsConcurrencyToken();
             if (Database.IsSqlServer())
             {
                 entity.Property(x => x.Issuer).UseCollation("Latin1_General_100_BIN2");
@@ -129,6 +161,24 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
         {
             entity.HasKey(x => new { x.OrganizationId, x.Id });
             entity.Property(x => x.Name).HasMaxLength(120);
+            entity.Property(x => x.Repository).HasMaxLength(200);
+            entity.Property(x => x.Revision).IsConcurrencyToken();
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<WorkspaceResource>().WithMany().HasForeignKey(x => new { x.OrganizationId, Id = x.BaseImageId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<WorkspaceResource>().WithMany().HasForeignKey(x => new { x.OrganizationId, Id = x.FeedId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<WorkspaceResource>().WithMany().HasForeignKey(x => new { x.OrganizationId, Id = x.RegistryId })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<WorkspaceResource>(entity =>
+        {
+            entity.HasKey(x => new { x.OrganizationId, x.Id });
+            entity.HasIndex(x => new { x.OrganizationId, x.Kind, x.NameKey }).IsUnique();
+            entity.Property(x => x.Name).HasMaxLength(100);
+            entity.Property(x => x.NameKey).HasMaxLength(100);
+            entity.Property(x => x.Address).HasMaxLength(512);
             entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId)
                 .OnDelete(DeleteBehavior.Restrict);
         });

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { HttpError, request, type Organization, type Session } from '../api'
+import { OrganizationMembers } from './OrganizationMembers'
 
 const inviteKey = 'nuplane.organization-invite'
 
@@ -119,8 +120,10 @@ function InviteForm({ title, button, submit, children }: {
   </section>
 }
 
-export function OrganizationSetup({ session, organizations }: { session: Session; organizations: Organization[] }) {
-  const owners = organizations.filter(org => org.role === 'Owner')
+export function OrganizationSetup({ session, organization, onMembershipChanged }: {
+  session: Session; organization?: Organization; onMembershipChanged: () => void
+}) {
+  const [invitationsRevision, setInvitationsRevision] = useState(0)
   return <>
     {session.canProvisionOrganizations && <InviteForm title="Create an organization" button="Create and invite owner"
       submit={form => post<Invite>('/api/operator/organizations', session.csrfToken, {
@@ -141,14 +144,22 @@ export function OrganizationSetup({ session, organizations }: { session: Session
         </InviteForm>
       </div>
     </details>}
-    {owners.length > 0 && <InviteForm title="Invite a developer" button="Create invitation"
-      submit={form => post<Invite>(`/api/orgs/${form.get('organization')}/invitations`, session.csrfToken, { email: form.get('email') })}>
-      <label className="grid gap-1">Organization
-        <select className="field" name="organization" required>
-          {owners.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}
-        </select>
-      </label>
-      <label className="grid gap-1">Developer email<input className="field" type="email" name="email" maxLength={254} required /></label>
-    </InviteForm>}
+    {organization?.role === 'Owner' && <>
+      <OrganizationMembers organization={organization} token={session.csrfToken} invitationsRevision={invitationsRevision}
+        onMembershipChanged={onMembershipChanged} />
+      <InviteForm title="Invite a member" button="Create invitation" submit={async form => {
+        const invite = await post<Invite>(`/api/orgs/${organization.id}/invitations`, session.csrfToken, {
+          email: form.get('email'), role: form.get('role'),
+        })
+        setInvitationsRevision(value => value + 1)
+        return invite
+      }}>
+        <label className="grid gap-1">Invitee email<input className="field" type="email" name="email" maxLength={254} required /></label>
+        <div className="grid gap-1">
+          <label htmlFor="invitation-role">Invitation role</label>
+          <select name="role" id="invitation-role"><option>Developer</option><option>Owner</option></select>
+        </div>
+      </InviteForm>
+    </>}
   </>
 }

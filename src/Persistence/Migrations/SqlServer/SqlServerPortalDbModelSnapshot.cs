@@ -34,16 +34,39 @@ namespace Persistence.Migrations.SqlServer
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<Guid?>("BaseImageId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("FeedId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
+
+                    b.Property<Guid?>("RegistryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Repository")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
 
                     b.Property<string>("ShellSettings")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
                     b.HasKey("OrganizationId", "Id");
+
+                    b.HasIndex("OrganizationId", "BaseImageId");
+
+                    b.HasIndex("OrganizationId", "FeedId");
+
+                    b.HasIndex("OrganizationId", "RegistryId");
 
                     b.ToTable("Projects");
                 });
@@ -63,10 +86,34 @@ namespace Persistence.Migrations.SqlServer
                         .HasColumnType("nvarchar(120)")
                         .UseCollation("Latin1_General_100_BIN2");
 
+                    b.Property<bool>("CanBuild")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("CanPublish")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
                     b.Property<int>("Role")
                         .HasColumnType("int");
 
                     b.HasKey("OrganizationId", "Issuer", "Subject");
+
+                    b.HasIndex("OrganizationId", "Id")
+                        .IsUnique();
 
                     b.ToTable("Memberships");
                 });
@@ -139,6 +186,9 @@ namespace Persistence.Migrations.SqlServer
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("AccessRevision")
+                        .HasColumnType("int");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(160)
@@ -183,6 +233,9 @@ namespace Persistence.Migrations.SqlServer
                         .IsRequired()
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
+
+                    b.Property<bool>("IsFirstOwner")
+                        .HasColumnType("bit");
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uniqueidentifier");
@@ -259,6 +312,43 @@ namespace Persistence.Migrations.SqlServer
                     b.ToTable("Packages");
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.WorkspaceResource", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
+                    b.Property<string>("Credential")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("OrganizationId", "Id");
+
+                    b.HasIndex("OrganizationId", "Kind", "NameKey")
+                        .IsUnique();
+
+                    b.ToTable("Resources");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.ImageProject", b =>
                 {
                     b.HasOne("Nuplane.Portal.Persistence.Organization", null)
@@ -266,6 +356,21 @@ namespace Persistence.Migrations.SqlServer
                         .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Nuplane.Portal.Persistence.WorkspaceResource", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "BaseImageId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Nuplane.Portal.Persistence.WorkspaceResource", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "FeedId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Nuplane.Portal.Persistence.WorkspaceResource", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "RegistryId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Nuplane.Portal.Persistence.Membership", b =>
@@ -305,6 +410,15 @@ namespace Persistence.Migrations.SqlServer
                     b.HasOne("Nuplane.Portal.Persistence.ImageProject", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId", "ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.WorkspaceResource", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

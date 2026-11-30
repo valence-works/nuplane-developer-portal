@@ -32,6 +32,7 @@ public static class Infrastructure
             host.Services.AddScoped<PortalDb>(sp => sp.GetRequiredService<SqlServerPortalDb>());
         }
         else throw new InvalidOperationException("Portal:Database must be Sqlite or SqlServer.");
+        host.Services.AddSingleton<WorkspaceCredentials>();
 
         if (config["Azure:BlobServiceEndpoint"] is { Length: > 0 } blobEndpoint)
         {

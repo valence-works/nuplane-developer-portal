@@ -6,6 +6,15 @@ var root = Path.GetFullPath(Path.Combine(app.AppHostDirectory, "../../.artifacts
 Directory.CreateDirectory(root);
 var connection = $"Data Source={Path.Combine(root, "portal.db")};Foreign Keys=True";
 var token = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
+var keyPath = Path.Combine(root, "workspace.key");
+if (!File.Exists(keyPath))
+{
+    var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+    if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+    using var writer = new StreamWriter(new FileStream(keyPath, options));
+    writer.Write(Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)));
+}
+var workspaceKey = File.ReadAllText(keyPath);
 
 var keycloak = app.AddContainer("keycloak", "quay.io/keycloak/keycloak", "26.5.6")
     .WithBindMount(Path.Combine(app.AppHostDirectory, "Realms"), "/opt/keycloak/data/import", isReadOnly: true)
@@ -28,6 +37,8 @@ var portal = app.AddProject<Projects.Portal>("portal")
     .WithEnvironment("ConnectionStrings__Portal", connection)
     .WithEnvironment("Portal__Artifacts", root)
     .WithEnvironment("Portal__Seed", "true")
+    .WithEnvironment("Workspace__CredentialKey", workspaceKey)
+    .WithEnvironment("Workspace__DevelopmentRegistry", "localhost:5318")
     .WithEnvironment("Identity__Authority", "http://localhost:5319/realms/nuplane")
     .WithEnvironment("Identity__ClientSecret", "nuplane-local-development")
     .WithEnvironment("Identity__OperatorSubjects__0", "33333333-3333-4333-8333-333333333333")

@@ -154,16 +154,23 @@ try {
   run(['dotnet', 'pack', 'src/HelloFeature', '-o', directory, '--nologo'])
   const archive = await readFile(resolve(directory, 'Acme.Hello.0.1.0.nupkg'))
   const feedToken = randomBytes(24).toString('hex')
+  const workspaceToken = randomBytes(24).toString('hex')
   const feedAuth = 'Basic ' + Buffer.from('nuplane:' + feedToken).toString('base64')
+  const workspaceAuth = 'Basic ' + Buffer.from('workspace-test:' + workspaceToken).toString('base64')
   let feedOrigin
   feed = createServer((request, response) => {
-    if (request.headers.authorization !== feedAuth) {
+    const prefix = request.url.startsWith('/workspace/') ? '/workspace' : ''
+    if (request.headers.authorization !== (prefix ? workspaceAuth : feedAuth)) {
       response.writeHead(401).end()
-    } else if (request.url === '/v3/index.json') {
+    } else if (request.url === prefix + '/v3/index.json') {
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
-        resources: [{ '@type': 'PackageBaseAddress/3.0.0', '@id': feedOrigin + '/packages/' }],
+        resources: [{ '@type': 'PackageBaseAddress/3.0.0', '@id': feedOrigin + prefix + '/packages/' }],
       }))
-    } else if (request.url === '/packages/acme.hello/0.1.0/acme.hello.0.1.0.nupkg') {
+    } else if (request.url === prefix + '/packages/acme.hello/index.json') {
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ versions: ['0.1.0'] }))
+    } else if (request.url === '/workspace/packages/elsa.activities.bpmn/index.json') {
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ versions: ['4.0.38-preview', '4.0.39-preview'] }))
+    } else if (request.url === prefix + '/packages/acme.hello/0.1.0/acme.hello.0.1.0.nupkg') {
       response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': archive.length }).end(archive)
     } else response.writeHead(404).end()
   })
@@ -176,6 +183,7 @@ try {
   start('Portal', portalPort, {
     ...common, Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development',
     Feed__ServiceIndex: feedOrigin + '/v3/index.json', Feed__ReadToken: feedToken, Feed__AllowLoopback: 'true',
+    Workspace__CredentialKey: randomBytes(32).toString('base64'), Workspace__DevelopmentRegistry: repositoryHost,
     Portal__Seed: 'true', Identity__OperatorSubjects__0: '33333333-3333-4333-8333-333333333333', ASPNETCORE_WEBROOT: resolve(root, 'src/Web/dist'),
   })
   await checkHttp(portalUrl + '/health')
@@ -312,7 +320,14 @@ try {
   assert.equal(expiredResponse.status(), 201)
   const expiredInvite = await expiredResponse.json()
   await expireInvitation(expiredInvite.id)
-  await owner.page.getByLabel('Developer email').fill('pilot-dev@example.invalid')
+  await owner.page.getByRole('link', { name: 'Organization access', exact: true }).click()
+  const pending = owner.page.getByRole('region', { name: 'Pending invitations' })
+  const unverifiedRow = pending.getByRole('listitem', { name: 'pilot-unverified@example.invalid' })
+  await unverifiedRow.getByRole('button', { name: 'Revoke', exact: true }).click()
+  await unverifiedRow.getByRole('button', { name: 'Revoke invitation', exact: true }).click()
+  await unverifiedRow.waitFor({ state: 'detached' })
+  assert.equal((await command(unverified, redeemPath, { token: unverifiedInvite.token })).status(), 410)
+  await owner.page.getByLabel('Invitee email').fill('pilot-dev@example.invalid')
   await owner.page.getByRole('button', { name: 'Create invitation' }).click()
   const developerLink = await owner.page.getByLabel('Invitation link').inputValue()
   const invitee = await login('pilot-dev', developerLink)
@@ -328,7 +343,7 @@ try {
   assert.equal((await command(developer, redeemPath, { token: developerToken })).status(), 410)
   assert.equal((await command(developer, invitePath, { email: orgBody.ownerEmail })).status(), 403)
   const memberships = await (await developer.context.request.get(portalUrl + '/api/organizations')).json()
-  assert.deepEqual(memberships, [{ id: developer.project.organizationId, name: orgBody.name, slug: 'pilot-eng', role: 'Developer' }])
+  assert.deepEqual(memberships, [{ id: developer.project.organizationId, name: orgBody.name, slug: 'pilot-eng', role: 'Developer', canBuild: true, canPublish: true }])
   console.log(`${provider}: operator, owner and developer onboarding passed, with expired, reused, wrong-account, and unverified links covered.`)
   const opId = page => new URL(page.url()).searchParams.get('operation')
   const waitStatus = (actor, id, status = 'Succeeded') => until(async () => {
@@ -345,6 +360,10 @@ try {
     headers: { 'X-CSRF': developer.csrfToken }, data: { packageId: 'Acme.Hello', version: '0.2.0' },
   })
   assert.equal(unknown.status(), 404)
+  const projectNav = developer.page.getByRole('navigation', { name: 'Workspace', exact: true })
+  assert.deepEqual(await projectNav.getByRole('link').allTextContents(), ['Projects', 'Base images', 'Packages', 'Package feeds', 'Container registries'])
+  await developer.page.getByRole('link', { name: 'Build a new version' }).click()
+  await developer.page.getByRole('heading', { name: 'Packages', exact: true }).waitFor()
   await developer.page.getByLabel('Package ID').fill('Acme.Hello')
   await developer.page.getByLabel('Version', { exact: true }).fill('0.1.0')
   await developer.page.getByRole('button', { name: 'Review feed build plan' }).click()
@@ -450,6 +469,11 @@ try {
     .evaluate(badge => getComputedStyle(badge).backgroundColor)
   assert.equal(badgeTheme, 'rgb(24, 60, 53)')
   assert.equal(await developer.page.getByRole('link', { name: 'Open sample endpoint' }).getAttribute('href'), 'http://127.0.0.1:8080/demo/hello')
+  const signedOutDeepLink = await login('pilot-dev', `${portalUrl}?project=${developer.project.id}&operation=${publishId}`)
+  try {
+    await signedOutDeepLink.page.getByRole('heading', { name: 'Published candidate' }).waitFor()
+    assert.match(await signedOutDeepLink.page.getByTestId('candidate-commands').innerText(), new RegExp(image.split('@')[1]))
+  } finally { await signedOutDeepLink.context.close() }
   assert.ok((await developer.page.getByTestId('candidate-commands').textContent()).includes(image))
 
   docker('pull', image)
@@ -461,6 +485,177 @@ try {
   }, 'The published digest did not serve its sample HTTP route')
   assert.equal(output, 'Hello from the Nuplane developer portal.')
   console.log(`${provider}: live queue, execution stages and logs, tenant isolation, worker recovery, and digest-pinned HTTP response passed.`)
+
+  const managePath = `/api/orgs/${owner.project.organizationId}/workspace`
+  const resourcePath = managePath + '/resources'
+  const projectsPath = managePath + '/projects'
+  const admin = owner.page
+  const resources = admin.getByRole('navigation', { name: 'Workspace', exact: true })
+  async function saveFromBrowser(path, button, status = 201) {
+    const registered = admin.waitForResponse(response => new URL(response.url()).pathname === path && response.request().method() !== 'GET')
+    await admin.getByRole('button', { name: button, exact: true }).click()
+    const response = await registered
+    const body = await response.text()
+    assert.equal(response.status(), status, body)
+    assert.ok(!body.includes(workspaceToken))
+    return JSON.parse(body)
+  }
+  await resources.getByRole('link', { name: 'Base images', exact: true }).click()
+  await admin.getByLabel('Resource name').fill('Stock CShells Host')
+  const baseImage = await saveFromBrowser(resourcePath, 'Add base image')
+  await admin.getByText('Stock CShells Host', { exact: true }).waitFor()
+  await admin.getByLabel('Resource name').fill('Unassigned base image')
+  await saveFromBrowser(resourcePath, 'Add base image')
+  await resources.getByRole('link', { name: 'Package feeds', exact: true }).click()
+  await admin.getByLabel('Resource name').fill('Private workspace feed')
+  await admin.getByLabel('NuGet v3 service index').fill(feedOrigin + '/workspace/v3/index.json')
+  await admin.getByLabel('Feed username').fill('workspace-test')
+  await admin.getByLabel('Feed password or token').fill(workspaceToken)
+  const configuredFeed = await saveFromBrowser(resourcePath, 'Test and add feed')
+  assert.deepEqual(Object.keys(configuredFeed).sort(), ['address', 'id', 'kind', 'name'])
+  await resources.getByRole('link', { name: 'Container registries', exact: true }).click()
+  await admin.getByLabel('Resource name').fill('Workspace registry')
+  const configuredRegistry = await saveFromBrowser(resourcePath, 'Test and add registry')
+  assert.equal(configuredRegistry.address, repositoryHost)
+  await resources.getByRole('link', { name: 'Projects', exact: true }).click()
+  const legacyVersions = developer.api + '/feed/versions?packageId=Elsa.Activities.Bpmn'
+  assert.equal((await developer.context.request.get(legacyVersions)).status(), 404)
+  const legacy = (await (await owner.context.request.get(portalUrl + managePath)).json()).projects.find(project => project.id === owner.project.id)
+  await admin.getByRole('button', { name: 'Configure hello-host', exact: true }).click()
+  await admin.getByLabel('Package feed', { exact: true }).selectOption(configuredFeed.id)
+  const assignedLegacy = await saveFromBrowser(projectsPath + '/' + legacy.id, 'Save project settings', 200)
+  assert.deepEqual([assignedLegacy.baseImageId, assignedLegacy.registryId, assignedLegacy.repository, assignedLegacy.shellSettings],
+    [legacy.baseImageId, legacy.registryId, legacy.repository, legacy.shellSettings])
+  assert.deepEqual(await (await developer.context.request.get(legacyVersions)).json(), ['4.0.39-preview', '4.0.38-preview'])
+  assert.deepEqual(await (await developer.context.request.get(developer.api + '/feed')).json(), { enabled: true, name: 'Private workspace feed' })
+  await admin.getByRole('button', { name: 'New project' }).click()
+  await admin.getByLabel('Project name').fill('managed-host')
+  await admin.getByLabel('Base image', { exact: true }).selectOption(baseImage.id)
+  await admin.getByLabel('Package feed', { exact: true }).selectOption(configuredFeed.id)
+  await admin.getByLabel('Destination registry').selectOption(configuredRegistry.id)
+  await admin.getByLabel('Destination repository').fill('workspace/initial')
+  await admin.getByRole('button', { name: 'Use hello-host sample settings' }).click()
+  const configured = await saveFromBrowser(projectsPath, 'Create project')
+
+  assert.equal((await developer.context.request.get(portalUrl + managePath)).status(), 403)
+  assert.equal((await contoso.context.request.get(portalUrl + managePath)).status(), 404)
+  assert.equal((await contoso.context.request.get(portalUrl + resourcePath)).status(), 404)
+  const assignedResources = await (await developer.context.request.get(portalUrl + resourcePath)).json()
+  assert.deepEqual(assignedResources.map(resource => resource.id).sort(), [baseImage.id, configuredFeed.id, configuredRegistry.id].sort())
+  assert.ok(assignedResources.every(resource => Object.keys(resource).sort().join(',') === 'address,id,kind,name'))
+  assert.equal((await command(developer, projectsPath, configured)).status(), 403)
+  assert.equal((await command(contoso, resourcePath, { name: 'Foreign feed', kind: 'Feed', address: configuredFeed.address })).status(), 404)
+  const managed = { ...developer, api: `${portalUrl}/api/orgs/${owner.project.organizationId}/projects/${configured.id}` }
+  await managed.page.goto(portalUrl + '?project=' + configured.id)
+  await managed.page.getByRole('heading', { name: 'managed-host' }).waitFor()
+  const electedNav = managed.page.getByRole('navigation', { name: 'Workspace', exact: true })
+  await electedNav.getByRole('link', { name: 'Base images', exact: true }).click()
+  await managed.page.getByText('Stock CShells Host', { exact: true }).waitFor()
+  assert.equal(await managed.page.getByRole('button', { name: 'Add base image' }).count(), 0)
+  await electedNav.getByRole('link', { name: 'Package feeds', exact: true }).click()
+  await managed.page.getByText('Private workspace feed', { exact: true }).waitFor()
+  await managed.page.goBack()
+  await electedNav.getByRole('link', { name: 'Base images', exact: true }).and(managed.page.locator('[aria-current="page"]')).waitFor()
+  await electedNav.getByRole('link', { name: 'Container registries', exact: true }).click()
+  await managed.page.getByText('Workspace registry', { exact: true }).waitFor()
+  await electedNav.getByRole('link', { name: 'Packages', exact: true }).click()
+  await managed.page.getByLabel('Package ID').fill('Acme.Hello')
+  await managed.page.getByRole('button', { name: 'Find versions' }).click()
+  await managed.page.getByLabel('Available versions').waitFor()
+  assert.equal(await managed.page.getByLabel('Version', { exact: true }).inputValue(), '0.1.0')
+  await managed.page.getByRole('button', { name: 'Review feed build plan' }).click()
+  const stale = await waitNewOperation(managed, null)
+  await waitStatus(managed, stale)
+  await managed.page.getByText(repositoryHost + '/workspace/initial', { exact: true }).waitFor()
+
+  async function setDestination(repository) {
+    await admin.getByRole('button', { name: 'Configure managed-host' }).click()
+    await admin.getByLabel('Destination repository').fill(repository)
+    return saveFromBrowser(projectsPath + '/' + configured.id, 'Save project settings', 200)
+  }
+  await setDestination('workspace/reviewed')
+  assert.equal((await command(developer, `/api/orgs/${owner.project.organizationId}/projects/${configured.id}/builds/${stale}`)).status(), 409)
+  await managed.page.reload()
+  await managed.page.getByText('Project settings changed. Review a new plan before building.').waitFor()
+  assert.ok(await managed.page.getByRole('button', { name: 'Build image' }).isDisabled())
+  await electedNav.getByRole('link', { name: 'Packages', exact: true }).click()
+  await managed.page.getByLabel('SHA-512 checksum').waitFor()
+  await managed.page.getByRole('button', { name: 'Plan from acme.hello 0.1.0' }).click()
+  const reviewed = await waitNewOperation(managed, stale)
+  await waitStatus(managed, reviewed)
+  await managed.page.getByRole('button', { name: 'Build image' }).click()
+  const managedBuild = await waitNewOperation(managed, reviewed)
+  await waitStatus(managed, managedBuild)
+  await setDestination('workspace/future')
+  await managed.page.getByRole('button', { name: 'Publish candidate' }).click()
+  const managedPublish = await waitNewOperation(managed, managedBuild)
+  const managedImage = (await waitStatus(managed, managedPublish)).result.image
+  assert.ok(managedImage.startsWith(repositoryHost + '/workspace/reviewed@sha256:'))
+  localImages.push(managedImage, managedImage.split('@')[0] + ':candidate-' + id(managedBuild), 'nuplane-local/candidate:' + id(managedBuild))
+  docker('pull', managedImage)
+  const managedSample = container('-p', '127.0.0.1::8080', managedImage)
+  const managedEndpoint = `http://127.0.0.1:${publishedPort(managedSample, 8080)}/demo/hello`
+  assert.equal(await until(async () => {
+    const response = await fetch(managedEndpoint)
+    return response.ok && await response.text()
+  }, 'The workspace image did not serve the sample endpoint'), 'Hello from the Nuplane developer portal.')
+  console.log(`${provider}: owner setup, private feed selection, project isolation, stale plan rejection, and publication to the reviewed destination passed.`)
+
+  const accessPath = portalUrl + `/api/orgs/${owner.project.organizationId}/access`
+  const readAccess = async () => {
+    const response = await owner.context.request.get(accessPath)
+    assert.equal(response.status(), 200)
+    assert.equal(response.headers()['cache-control'], 'no-store')
+    return response.json()
+  }
+  await resources.getByRole('link', { name: 'Organization access', exact: true }).click()
+  const memberList = admin.getByRole('region', { name: 'Members', exact: true })
+  const member = memberList.getByRole('listitem', { name: 'pilot-dev', exact: true })
+  const membershipSnapshot = await readAccess()
+  const ownerMember = membershipSnapshot.members.find(row => row.id === membershipSnapshot.self)
+  const developerMember = membershipSnapshot.members.find(row => row.displayName === 'pilot-dev')
+  assert.ok(developerMember)
+  assert.ok(membershipSnapshot.invitations.every(row => !('token' in row) && !('tokenHash' in row)))
+  assert.equal((await developer.context.request.get(accessPath)).status(), 403)
+  assert.equal((await contoso.context.request.get(accessPath)).status(), 404)
+  const edit = (actor, target, role, access = true) => actor.context.request.put(`${accessPath}/members/${target.id}`, {
+    data: { role, revision: target.revision, canBuild: access, canPublish: access }, headers: { 'X-CSRF': actor.csrfToken },
+  })
+  assert.equal((await edit(owner, ownerMember, 'Developer')).status(), 409)
+  assert.equal((await edit(developer, developerMember, 'Owner')).status(), 403)
+  assert.equal((await owner.context.request.delete(`${accessPath}/members/${ownerMember.id}?revision=${ownerMember.revision}`,
+    { headers: { 'X-CSRF': owner.csrfToken } })).status(), 409)
+  await member.getByRole('button', { name: 'Edit access' }).click()
+  await member.getByLabel('Build images', { exact: true }).uncheck()
+  await member.getByLabel('Publish candidates', { exact: true }).uncheck()
+  await member.getByRole('button', { name: 'Save access', exact: true }).click()
+  await member.getByText('Read-only access', { exact: true }).waitFor()
+  assert.equal((await edit(owner, developerMember, 'Developer')).status(), 409)
+  const headers = { 'X-CSRF': developer.csrfToken }
+  for (const path of ['/packages', '/packages/from-feed', `/plans/${planInputForQueue.packageId}`, `/builds/${planId}`, `/publications/${buildId}`]) {
+    const response = await developer.context.request.post(developer.api + path, { headers,
+      data: path === '/packages/from-feed' ? { packageId: 'Acme.Hello', version: '0.1.0' } : undefined })
+    assert.equal(response.status(), 403, path)
+  }
+  await managed.page.reload()
+  await managed.page.getByRole('heading', { name: 'Published candidate' }).waitFor()
+  assert.equal(await managed.page.getByRole('link', { name: 'Build a new version' }).count(), 0)
+  await member.getByRole('button', { name: 'Edit access' }).click()
+  await member.getByLabel('Role', { exact: true }).selectOption('Owner')
+  await member.getByRole('button', { name: 'Save access', exact: true }).click()
+  await member.getByText('All permissions', { exact: true }).waitFor()
+  assert.equal((await developer.context.request.get(accessPath)).status(), 200)
+  const additionalOwnerInvite = await (await command(owner, invitePath, { email: 'pilot-dev@example.invalid', role: 'Owner' })).json()
+  assert.equal(additionalOwnerInvite.role, 'Owner')
+  assert.equal((await command(operator, replacePath, { email: orgBody.ownerEmail })).status(), 404)
+  await member.getByRole('button', { name: 'Remove', exact: true }).click()
+  await member.getByRole('button', { name: 'Remove member', exact: true }).click()
+  await member.waitFor({ state: 'detached' })
+  assert.equal((await developer.context.request.get(accessPath)).status(), 404)
+  assert.equal((await developer.context.request.get(developer.api + '/operations/' + publishId)).status(), 404)
+  assert.deepEqual(await (await developer.context.request.get(portalUrl + '/api/projects')).json(), [])
+  assert.equal((await command(developer, redeemPath, { token: additionalOwnerInvite.token })).status(), 410)
+  console.log(`${provider}: membership roles, build and publish permissions, invitation revocation, and tenant access removal passed.`)
 
   const runnerAssembly = resolve(root, 'src/Runner/bin/Debug/net10.0/Nuplane.Portal.Runner.dll')
   const nodeWorkspace = resolve(directory, 'batch-workspace')
