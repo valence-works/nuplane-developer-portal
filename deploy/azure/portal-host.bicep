@@ -92,6 +92,7 @@ resource portal 'Microsoft.App/containerApps@2025-01-01' = {
         name: 'portal'
         image: portalImage
         resources: { cpu: json('0.5'), memory: '1Gi' }
+        probes: [{ type: 'Startup', tcpSocket: { port: 8080 }, periodSeconds: 5, failureThreshold: 120 }]
         env: concat(common, [
           { name: 'ASPNETCORE_FORWARDEDHEADERS_ENABLED', value: 'true' }
           { name: 'ConnectionStrings__Portal', secretRef: 'database' }
