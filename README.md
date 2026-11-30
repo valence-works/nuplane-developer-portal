@@ -12,7 +12,7 @@ dotnet pack src/HelloFeature -o .artifacts/packages
 dotnet run --project src/AppHost
 ```
 
-Open `http://localhost:5315` and sign in as `acme-dev` or `contoso-dev` with password `nuplane-local-only`. These are local development fixtures. Each account sees its own organization's `hello-host` project. The realm disables public registration.
+Open `http://localhost:5315` and sign in as `acme-dev` or `contoso-dev` with password `nuplane-local-only`. These are local development fixtures. Each account sees its own organization's `hello-host` project. Use **Appearance** to choose Light, Dark, or follow your system setting. The realm disables public registration.
 
 Upload `.artifacts/packages/Acme.Hello.0.1.0.nupkg`, review the plan, choose **Build image**, then choose **Publish candidate**. The published result includes digest-pinned pull and run commands. The sample endpoint is `http://localhost:8080/demo/hello` once the container is running. **Live work** shows queued and executing operations and recent results. Select an operation to see its current stage. Open **View operation logs** to follow new log output as it arrives.
 

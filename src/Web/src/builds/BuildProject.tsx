@@ -50,7 +50,7 @@ export function BuildProject({ project, token }: { project: Project; token: stri
   const image = operation?.kind === 'Publish' ? operation.result?.image : undefined
   return <div className="grid grid-cols-1 gap-5">
     <div>
-      <p className="mb-1 text-sm font-semibold text-indigo-700">{project.organization} / Image projects</p>
+      <p className="mb-1 text-sm font-semibold text-brand">{project.organization} / Image projects</p>
       <h1>{project.name}</h1>
     </div>
     <section className="panel">
@@ -77,12 +77,12 @@ export function BuildProject({ project, token }: { project: Project; token: stri
           {operation ? <ProgressBadge status={operation.status} stage={operation.stage} /> : operationUnavailable ? 'Operation unavailable' : 'Loading…'}
         </span>
       </div>
-      {operation && <div className="text-sm text-slate-600 empty:hidden"><QueueMessage status={operation.status} /></div>}
+      {operation && <div className="text-sm text-muted empty:hidden"><QueueMessage status={operation.status} /></div>}
       {operation?.error && <p className="notice" role="alert">{operation.error}</p>}
       {plan && <>
         <p>Platform <code>{plan.platform}</code></p>
         <p>Base digest <code className="wrap-anywhere">{plan.baseImageDigest}</code></p>
-        <ul className="divide-y divide-slate-200">
+        <ul className="divide-y divide-line">
           {plan.packages.map(pkg => <li key={pkg.id} className="wrap-anywhere py-2"><strong>{pkg.id}</strong> <code>{pkg.version}</code></li>)}
         </ul>
         <div className="flex flex-wrap gap-3">
@@ -91,7 +91,7 @@ export function BuildProject({ project, token }: { project: Project; token: stri
         </div>
       </>}
       {operation?.kind === 'Build' && operation.status === 'Succeeded' && <>
-        <p className="text-emerald-800">Host started offline and configured shells activated.</p>
+        <p className="text-success">Host started offline and configured shells activated.</p>
         <button className="primary justify-self-start" disabled={busy}
           onClick={() => void run(() => post(`/publications/${id}`))}>Publish candidate</button>
       </>}
@@ -106,7 +106,7 @@ export function BuildProject({ project, token }: { project: Project; token: stri
         <summary>View operation logs</summary>
         <div className="mt-2 grid grid-cols-1 gap-2">
           <pre aria-label="Live operation log" className="max-h-72 overflow-auto">{log ? log.text || logPlaceholder : 'Loading log…'}</pre>
-          <a className="justify-self-start text-sm font-semibold text-indigo-700" href={`${base}/operations/${id}/logs`} target="_blank" rel="noreferrer">
+          <a className="justify-self-start text-sm font-semibold text-brand" href={`${base}/operations/${id}/logs`} target="_blank" rel="noreferrer">
             {log?.truncated ? 'Showing the latest output. Open full log' : 'Open full log'}
           </a>
         </div>

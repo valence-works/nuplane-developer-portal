@@ -165,6 +165,31 @@ try {
 
   run(['dotnet', 'pack', 'src/HelloFeature', '-o', directory, '--nologo'])
   browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE || undefined })
+  const themeContext = await browser.newContext({ colorScheme: 'dark' })
+  try {
+    const page = await themeContext.newPage()
+    await page.goto(portalUrl)
+    const appearance = page.getByLabel('Appearance')
+    const canvas = () => page.locator('body').evaluate(body => getComputedStyle(body).backgroundColor)
+    assert.equal(await appearance.inputValue(), 'system')
+    assert.equal(await canvas(), 'rgb(13, 20, 34)')
+    await appearance.selectOption('light')
+    assert.equal(await canvas(), 'rgb(248, 250, 252)')
+    await page.reload()
+    assert.equal(await appearance.inputValue(), 'light')
+    assert.equal(await canvas(), 'rgb(248, 250, 252)')
+    await page.emulateMedia({ colorScheme: 'light' })
+    await appearance.selectOption('dark')
+    assert.equal(await canvas(), 'rgb(13, 20, 34)')
+    await page.reload()
+    assert.equal(await appearance.inputValue(), 'dark')
+    assert.equal(await canvas(), 'rgb(13, 20, 34)')
+    await appearance.selectOption('system')
+    assert.equal(await canvas(), 'rgb(248, 250, 252)')
+    await page.emulateMedia({ colorScheme: 'dark' })
+    assert.equal(await canvas(), 'rgb(13, 20, 34)')
+  } finally { await themeContext.close() }
+
   async function signIn(page, username) {
     await page.getByRole('link', { name: 'Sign in', exact: true }).click()
     await page.locator('#username').fill(username)
@@ -278,6 +303,8 @@ try {
   assert.equal((await invitee.context.request.post(portalUrl + redeemPath, { data: { token: developerToken } })).status(), 400)
   await invitee.page.getByRole('button', { name: 'Accept invitation' }).click()
   const developer = await workspace(invitee, orgBody.name)
+  await developer.page.getByLabel('Appearance').selectOption('dark')
+
   assert.equal((await command(developer, redeemPath, { token: developerToken })).status(), 410)
   assert.equal((await command(developer, invitePath, { email: orgBody.ownerEmail })).status(), 403)
   const memberships = await (await developer.context.request.get(portalUrl + '/api/organizations')).json()
@@ -387,6 +414,10 @@ try {
   assert.match(image, /@sha256:[a-f0-9]{64}$/)
   localImages.push(image, image.split('@')[0] + ':candidate-' + id(buildId), 'nuplane-local/candidate:' + id(buildId))
   await developer.page.getByTestId('candidate-commands').waitFor()
+  assert.equal(await developer.page.getByLabel('Appearance').inputValue(), 'dark')
+  const badgeTheme = await developer.page.getByTestId('operation-status').locator('.work-badge')
+    .evaluate(badge => getComputedStyle(badge).backgroundColor)
+  assert.equal(badgeTheme, 'rgb(24, 60, 53)')
   assert.equal(await developer.page.getByRole('link', { name: 'Open sample endpoint' }).getAttribute('href'), 'http://127.0.0.1:8080/demo/hello')
   assert.ok((await developer.page.getByTestId('candidate-commands').textContent()).includes(image))
 

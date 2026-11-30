@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { BuildProject } from './builds/BuildProject'
 import { HttpError, request, type Session, type Project, type Organization } from './api'
 import { AcceptInvitation, clearInvitation, OrganizationSetup, readInvitation } from './onboarding/Onboarding'
+import { AppearanceControl } from './AppearanceControl'
 import './styles.css'
 
 function App() {
@@ -41,18 +42,21 @@ function App() {
   const project = projects.find(value => value.id === selection) ?? projects[0]
 
   return <main className="mx-auto max-w-4xl px-5 py-9 sm:px-8">
-    <header className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
-      <strong className="text-2xl font-extrabold tracking-tight text-indigo-950">Nuplane</strong>
-      {session && <form method="post" action="/auth/logout" className="flex items-center gap-3">
-        <span className="text-sm text-slate-600">{session.name}</span>
-        <input type="hidden" name="__RequestVerificationToken" value={session.csrfToken} />
-        <button className="secondary">Sign out</button>
-      </form>}
+    <header className="mb-8 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
+      <strong className="text-2xl font-extrabold tracking-tight text-brand-title">Nuplane</strong>
+      <div className="flex flex-wrap items-center gap-3">
+        <AppearanceControl />
+        {session && <form method="post" action="/auth/logout" className="flex items-center gap-3">
+          <span className="text-sm text-muted">{session.name}</span>
+          <input type="hidden" name="__RequestVerificationToken" value={session.csrfToken} />
+          <button className="secondary">Sign out</button>
+        </form>}
+      </div>
     </header>
     {error ? <p role="alert" className="notice">{error}</p> : session === undefined ? <p>Loading…</p>
       : session === null ? <section className="panel">
         <h1>{invite ? 'Organization invitation' : 'Developer portal'}</h1>
-        <p className="my-3 text-slate-700">{invite ? 'Sign in with the email address that received the invitation.' : 'Sign in with an invited account to open your organization’s projects.'}</p>
+        <p className="my-3 text-muted">{invite ? 'Sign in with the email address that received the invitation.' : 'Sign in with an invited account to open your organization’s projects.'}</p>
         <a href="/auth/login" className="primary inline-block">Sign in</a>
       </section> : invite ? <AcceptInvitation key={invite} token={invite} csrfToken={session.csrfToken} onClose={accepted => {
         clearInvitation()

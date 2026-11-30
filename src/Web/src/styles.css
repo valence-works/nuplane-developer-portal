@@ -1,22 +1,84 @@
 @import "tailwindcss";
 
+:root {
+  color-scheme: light dark;
+  --app-canvas: light-dark(#f8fafc, #0d1422);
+  --app-surface: light-dark(#ffffff, #141e2e);
+  --app-control: light-dark(#ffffff, #101a29);
+  --app-inset: light-dark(#f1f5f9, #0e1726);
+  --app-hover: light-dark(#f1f5f9, #1c293b);
+  --app-selected: light-dark(#eef2ff, #263653);
+  --app-line: light-dark(#e2e8f0, #354762);
+  --app-control-line: light-dark(#64748b, #677b98);
+  --app-ink: light-dark(#0f172a, #f1f5f9);
+  --app-muted: light-dark(#475569, #b6c4da);
+  --app-brand: light-dark(#4338ca, #b4c2ff);
+  --app-brand-title: light-dark(#1e1b4b, #e7ebff);
+  --app-focus: light-dark(#4f46e5, #a5b4fc);
+  --app-action: light-dark(#4338ca, #4f46e5);
+  --app-action-hover: light-dark(#3730a3, #4338ca);
+  --app-running-background: light-dark(#e0e7ff, #293b68);
+  --app-running-text: light-dark(#312e81, #dce3ff);
+  --app-success-background: light-dark(#d1fae5, #183c35);
+  --app-success-text: light-dark(#065f46, #a7f3d0);
+  --app-failure-background: light-dark(#fee2e2, #4c2a37);
+  --app-failure-text: light-dark(#991b1b, #fecaca);
+  --app-warning-background: light-dark(#fef3c7, #45361e);
+  --app-warning-text: light-dark(#78350f, #fde68a);
+  --app-warning-line: light-dark(#d6a339, #906e35);
+}
+
+:root[data-appearance="light"] { color-scheme: light; }
+:root[data-appearance="dark"] { color-scheme: dark; }
+
+@theme inline {
+  --color-canvas: var(--app-canvas);
+  --color-surface: var(--app-surface);
+  --color-control: var(--app-control);
+  --color-inset: var(--app-inset);
+  --color-panel-hover: var(--app-hover);
+  --color-selected: var(--app-selected);
+  --color-line: var(--app-line);
+  --color-control-line: var(--app-control-line);
+  --color-ink: var(--app-ink);
+  --color-muted: var(--app-muted);
+  --color-brand: var(--app-brand);
+  --color-brand-title: var(--app-brand-title);
+  --color-focus: var(--app-focus);
+  --color-action: var(--app-action);
+  --color-action-hover: var(--app-action-hover);
+  --color-success: var(--app-success-text);
+}
+
 @layer base {
-  body { @apply bg-slate-50 text-slate-900; }
+  body { @apply bg-canvas text-ink; }
   h1 { @apply text-3xl font-extrabold tracking-tight; }
   h2 { @apply text-xl font-bold tracking-tight; }
-  button, a, summary, input, select { @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600; }
+  button, a, summary, input, select { @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus; }
   button, summary { @apply cursor-pointer; }
   label { @apply text-sm font-medium; }
-  select, input[type="file"] { @apply max-w-full rounded-md border border-slate-300 bg-white px-2 py-1.5; }
-  pre { @apply overflow-x-auto rounded-lg bg-slate-100 p-3 text-xs; }
-  summary { @apply text-sm font-semibold text-indigo-700; }
+  select, input[type="file"] { @apply max-w-full rounded-md border border-control-line bg-control px-2 py-1.5; }
+  pre { @apply overflow-x-auto rounded-lg bg-inset p-3 text-xs; }
+  summary { @apply text-sm font-semibold text-brand; }
 }
 
 @layer components {
-  .panel { @apply rounded-xl border border-slate-200 bg-white p-5 shadow-xs; }
-  .primary { @apply rounded-md bg-indigo-700 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-800 disabled:cursor-default disabled:opacity-50; }
-  .secondary { @apply rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50; }
-  .badge { @apply rounded-full bg-indigo-100 px-3 py-1 text-xs font-semibold text-indigo-900; }
-  .notice { @apply rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950; }
-  .field { @apply rounded-md border border-slate-300 bg-white px-3 py-2 text-sm; }
+  .panel { @apply rounded-xl border border-line bg-surface p-5 shadow-xs; }
+  .primary { @apply rounded-md bg-action px-3 py-2 text-sm font-semibold text-white hover:bg-action-hover disabled:cursor-default disabled:opacity-50; }
+  .secondary { @apply rounded-md border border-control-line bg-surface px-3 py-2 text-sm font-semibold text-brand hover:bg-selected; }
+  .field { @apply rounded-md border border-control-line bg-control px-3 py-2 text-sm; }
+  .notice {
+    @apply rounded-md border p-3;
+    background: var(--app-warning-background);
+    border-color: var(--app-warning-line);
+    color: var(--app-warning-text);
+  }
+  .work-badge {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold;
+    background: var(--app-warning-background);
+    color: var(--app-warning-text);
+  }
+  .work-badge[data-status="Running"] { background: var(--app-running-background); color: var(--app-running-text); }
+  .work-badge[data-status="Succeeded"] { background: var(--app-success-background); color: var(--app-success-text); }
+  .work-badge[data-status="Failed"] { background: var(--app-failure-background); color: var(--app-failure-text); }
 }
