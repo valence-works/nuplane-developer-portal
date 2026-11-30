@@ -82,8 +82,9 @@ internal sealed class AzureBatchRunner(HttpClient http, TokenCredential credenti
                         taskSlotsPerNode = 1,
                         virtualMachineConfiguration = new
                         {
-                            imageReference = new { publisher = "microsoft-azure-batch", offer = "ubuntu-server-container", sku = "22-04-lts", version = "latest" },
-                            nodeAgentSKUId = "batch.node.ubuntu 22.04"
+                            imageReference = new { publisher = "microsoft-dsvm", offer = "ubuntu-hpc", sku = "2404", version = "latest" },
+                            nodeAgentSKUId = "batch.node.ubuntu 24.04",
+                            containerConfiguration = new { type = "dockerCompatible" }
                         }
                     }
                 }
