@@ -25,6 +25,9 @@ builder.Services.AddHttpClient<ConfiguredFeed>().ConfigurePrimaryHttpMessageHand
 builder.Services.AddHttpClient(WorkspaceNetwork.Client).RedactLoggedHeaders(_ => true).ConfigurePrimaryHttpMessageHandler(services =>
     WorkspaceNetwork.CreateHandler(services.GetRequiredService<IWebHostEnvironment>(), services.GetRequiredService<IConfiguration>()));
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddHttpClient<ContainerRegistryReleases>(client => client.Timeout = TimeSpan.FromSeconds(15))
+    .RedactLoggedHeaders(_ => true)
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF");
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>

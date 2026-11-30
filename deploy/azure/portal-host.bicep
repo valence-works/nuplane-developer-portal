@@ -60,6 +60,8 @@ resource workerPoolReader 'Microsoft.Authorization/roleAssignments@2022-04-01' =
 
 var registryReader = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b93aa761-3e63-49ed-ac28-beffa264f7ac')
 var workloadIdentityIds = [portalIdentity.id, workerIdentity.id]
+var systemImageCondition = '@Resource[Microsoft.ContainerRegistry/registries/repositories:name] StringLike \'nuplane/system/*\''
+var publishedImageCondition = '@Resource[Microsoft.ContainerRegistry/registries/repositories:name] StringLike \'nuplane/builds/*\''
 resource imageReaders 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for (identity, index) in workloadIdentityIds: {
   scope: registry
   name: guid(registry.id, identity, registryReader)
@@ -68,7 +70,7 @@ resource imageReaders 'Microsoft.Authorization/roleAssignments@2022-04-01' = [fo
     principalType: 'ServicePrincipal'
     roleDefinitionId: registryReader
     conditionVersion: '2.0'
-    condition: '@Resource[Microsoft.ContainerRegistry/registries/repositories:name] StringLike \'nuplane/system/*\''
+    condition: index == 0 ? '(${systemImageCondition} OR ${publishedImageCondition})' : systemImageCondition
   }
 }]
 
@@ -120,6 +122,8 @@ resource portal 'Microsoft.App/containerApps@2025-01-01' = {
           { name: 'Identity__ClientId', value: identityClientId }
           { name: 'Identity__OperatorSubjects__0', value: operatorSubject }
           { name: 'Azure__IdentityClientId', value: portalIdentity.properties.clientId }
+          { name: 'Azure__RegistryHost', value: registry.properties.loginServer }
+          { name: 'Azure__TenantId', value: tenant().tenantId }
           { name: 'Feed__ServiceIndex', value: feedServiceIndex }
           { name: 'Feed__UseBlobIdentity', value: string(feedUsesBlobIdentity) }
           { name: 'Portal__Platform', value: 'linux/amd64' }

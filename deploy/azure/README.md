@@ -19,6 +19,8 @@ Set the secure `workspaceCredentialKey` parameter to a Base64-encoded 32-byte ra
 
 Set `batchWaitForPlanPoolRelease` for a pilot with one Azure Batch pool slot. Plans and builds across projects remain queued in the portal while another job is active or Azure is releasing its pool. Candidate publication runs on the worker.
 
+The worker also moves the `stable` tag. The portal serializes promotions per repository and checks the current digest against the reviewed digest before writing. Use the portal as the writer of that tag to coordinate concurrent promotions.
+
 ## Package the runner
 
 ```sh

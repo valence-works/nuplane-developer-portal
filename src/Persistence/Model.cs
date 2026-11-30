@@ -59,6 +59,31 @@ public sealed class ImageProject
     public int Revision { get; set; }
 }
 
+public sealed class ProjectMaintainer
+{
+    public Guid OrganizationId { get; init; }
+    public Guid ProjectId { get; init; }
+    public Guid MemberId { get; init; }
+}
+
+public sealed class StablePromotion
+{
+    public Guid Id { get; init; }
+    public Guid OrganizationId { get; init; }
+    public Guid ProjectId { get; init; }
+    public Guid PublicationId { get; init; }
+    public Guid? RegistryId { get; init; }
+    public required string Destination { get; init; }
+    public string? PreviousDigest { get; init; }
+    public required string Digest { get; init; }
+    public Guid ActorId { get; init; }
+    public required string ActorName { get; init; }
+    public DateTime RequestedUtc { get; init; }
+    public DateTime? WriteStartedUtc { get; set; }
+    public DateTime? CompletedUtc { get; set; }
+    public string? Error { get; set; }
+}
+
 public enum ResourceKind { BaseImage, Feed, Registry }
 
 public sealed class WorkspaceResource
@@ -111,6 +136,8 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<Membership> Memberships => Set<Membership>();
     public DbSet<OrganizationInvitation> Invitations => Set<OrganizationInvitation>();
     public DbSet<ImageProject> Projects => Set<ImageProject>();
+    public DbSet<ProjectMaintainer> ProjectMaintainers => Set<ProjectMaintainer>();
+    public DbSet<StablePromotion> StablePromotions => Set<StablePromotion>();
     public DbSet<WorkspaceResource> Resources => Set<WorkspaceResource>();
     public DbSet<PackageVersion> Packages => Set<PackageVersion>();
     public DbSet<Operation> Operations => Set<Operation>();
@@ -127,7 +154,6 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
         model.Entity<Membership>(entity =>
         {
             entity.HasKey(x => new { x.OrganizationId, x.Issuer, x.Subject });
-            entity.HasIndex(x => new { x.OrganizationId, x.Id }).IsUnique();
             entity.Property(x => x.Issuer).HasMaxLength(250);
             entity.Property(x => x.Subject).HasMaxLength(120);
             entity.Property(x => x.Id).ValueGeneratedNever();
@@ -204,6 +230,29 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
             entity.HasIndex(x => new { x.OrganizationId, x.ProjectId, x.Kind, x.ParentId }).IsUnique();
             entity.HasIndex(x => new { x.Status, x.CreatedUtc });
             entity.HasIndex(x => new { x.OrganizationId, x.ProjectId, x.Status, x.CreatedUtc });
+        });
+        model.Entity<ProjectMaintainer>(entity =>
+        {
+            entity.HasKey(x => new { x.OrganizationId, x.ProjectId, x.MemberId });
+            entity.HasOne<ImageProject>().WithMany().HasForeignKey(x => new { x.OrganizationId, x.ProjectId })
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.OrganizationId, Id = x.MemberId })
+                .HasPrincipalKey(x => new { x.OrganizationId, x.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<StablePromotion>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => x.Destination).IsUnique().HasFilter("[CompletedUtc] IS NULL");
+            entity.HasIndex(x => new { x.OrganizationId, x.ProjectId, x.Destination, x.RequestedUtc });
+            entity.HasIndex(x => new { x.CompletedUtc, x.RequestedUtc });
+            entity.Property(x => x.Destination).HasMaxLength(300).IsUnicode(false);
+            entity.Property(x => x.PreviousDigest).HasMaxLength(71).IsUnicode(false);
+            entity.Property(x => x.Digest).HasMaxLength(71).IsUnicode(false);
+            entity.Property(x => x.ActorName).HasMaxLength(254);
+            entity.Property(x => x.Error).HasMaxLength(300);
+            entity.HasOne<Operation>().WithMany()
+                .HasForeignKey(x => new { x.OrganizationId, x.ProjectId, Id = x.PublicationId })
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

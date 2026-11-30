@@ -213,7 +213,8 @@ with ZipFile(root / 'feed-only.nupkg', 'w') as package:
   })
   await checkHttp(portalUrl + '/health')
   const marker = resolve(directory, 'accepted-before-crash.txt')
-  const workerEnv = { ...common, Runner__Endpoint: runnerUrl + '/', Runner__PortalEndpoint: portalUrl + '/', Workspace__CredentialKey: workspaceKey }
+  const workerEnv = { ...common, Runner__Endpoint: runnerUrl + '/', Runner__PortalEndpoint: portalUrl + '/',
+    Workspace__CredentialKey: workspaceKey, Workspace__DevelopmentRegistry: repositoryHost }
   const worker = start('Worker', workerPort, { ...workerEnv, Testing__PauseDispatchFile: marker })
   await checkHttp(`http://127.0.0.1:${workerPort}/health`)
 
@@ -653,6 +654,118 @@ with ZipFile(root / 'feed-only.nupkg', 'w') as package:
   const ownerMember = membershipSnapshot.members.find(row => row.id === membershipSnapshot.self)
   const developerMember = membershipSnapshot.members.find(row => row.displayName === 'pilot-dev')
   assert.ok(developerMember)
+  // Release the reviewed image in its original repository, then build a second version there.
+  const releasesApi = managed.api + '/releases'
+  const releasesUrl = portalUrl + '?view=releases&project=' + configured.id
+  const destination = repositoryHost + '/workspace/reviewed'
+  const firstDigest = managedImage.split('@')[1]
+  assert.equal((await contoso.context.request.get(releasesApi)).status(), 404)
+  assert.equal((await owner.context.request.get(releasesApi + '/candidates/' + publishId)).status(), 404)
+  assert.deepEqual((await (await owner.context.request.get(releasesApi)).json()).candidates, [])
+  const readReleaseProject = async () => (await (await owner.context.request.get(portalUrl + managePath)).json())
+    .projects.find(project => project.id === configured.id)
+  const currentProject = await readReleaseProject()
+  async function configureReleaseProject(shellSettings) {
+    const current = await readReleaseProject()
+    const result = await owner.context.request.put(portalUrl + projectsPath + '/' + configured.id, {
+      data: { ...current, repository: 'workspace/reviewed', shellSettings }, headers: { 'X-CSRF': owner.csrfToken },
+    })
+    assert.equal(result.status(), 200, await result.text())
+  }
+  await configureReleaseProject(currentProject.shellSettings)
+  const promote = (actor, publicationId, digest, previousDigest) =>
+    actor.context.request.post(releasesApi + '/promotions', {
+      data: { publicationId, digest, previousDigest, destination }, headers: { 'X-CSRF': actor.csrfToken },
+    })
+  assert.equal((await promote(developer, managedPublish, firstDigest, null)).status(), 403)
+  assert.equal((await promote(contoso, managedPublish, firstDigest, null)).status(), 404)
+  const stable = async digest => {
+    await until(async () => {
+      const result = await owner.context.request.get(releasesApi)
+      assert.equal(result.status(), 200)
+      const release = await result.json()
+      return release.stableDigest === digest && release.promotions[0]?.status === 'Succeeded'
+    }, 'Stable never reached ' + digest)
+    const manifest = await fetch('http://' + repositoryHost + '/v2/workspace/reviewed/manifests/stable', {
+      headers: { Accept: [
+        'application/vnd.oci.image.manifest.v1+json', 'application/vnd.oci.image.index.v1+json',
+        'application/vnd.docker.distribution.manifest.v2+json', 'application/vnd.docker.distribution.manifest.list.v2+json',
+      ].join(', ') },
+    })
+    assert.equal(manifest.status, 200)
+    assert.equal(manifest.headers.get('docker-content-digest'), digest)
+  }
+  async function promoteFromBrowser(page, currentDigest, proposedDigest) {
+    await page.getByRole('button', { name: 'Promote to stable', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Confirm promotion to stable' })
+    await dialog.getByText(currentDigest ?? 'No stable digest', { exact: true }).waitFor()
+    await dialog.getByText(proposedDigest, { exact: true }).waitFor()
+    await dialog.getByRole('button', { name: 'Confirm promotion', exact: true }).click()
+    await page.getByTestId('stable-digest').filter({ hasText: proposedDigest }).waitFor()
+  }
+  await admin.goto(releasesUrl + '&operation=' + managedPublish)
+  await admin.getByText('Offline verification passed').waitFor()
+  assert.equal(await admin.getByRole('link', { name: 'View candidate build logs' }).getAttribute('href'),
+    new URL(managed.api).pathname + '/operations/' + managedBuild + '/logs')
+  await promoteFromBrowser(admin, null, firstDigest)
+  await stable(firstDigest)
+  assert.equal((await promote(owner, managedPublish, firstDigest, null)).status(), 409)
+  await admin.getByRole('region', { name: 'Promotion history' }).getByText(/Succeeded/).waitFor()
+  await admin.getByText('Project maintainers', { exact: true }).click()
+  await admin.getByRole('button', { name: 'Make maintainer pilot-dev', exact: true }).click()
+  await admin.getByRole('button', { name: 'Remove maintainer pilot-dev', exact: true }).waitFor()
+  const legacyReleases = await (await developer.context.request.get(developer.api + '/releases')).json()
+  assert.equal(legacyReleases.canPromote, false)
+  assert.equal(legacyReleases.registryUnavailable, false)
+  assert.ok(legacyReleases.candidates.some(item => item.id === publishId))
+  assert.equal((await (await developer.context.request.get(releasesApi)).json()).canPromote, true)
+
+  const settingsTwo = JSON.parse(currentProject.shellSettings)
+  settingsTwo.CShells.Shells.demo.Configuration.WebRouting.Path = 'demo-release-two'
+  await configureReleaseProject(JSON.stringify(settingsTwo))
+  run(['dotnet', 'pack', 'src/HelloFeature', '-o', directory, '--no-build', '-p:PackageVersion=0.1.1', '--nologo'])
+  const secondFile = await readFile(resolve(directory, 'Acme.Hello.0.1.1.nupkg'))
+  const uploadedV2 = await developer.context.request.post(managed.api + '/packages', {
+    data: secondFile, headers: { 'X-CSRF': developer.csrfToken, 'Content-Type': 'application/octet-stream' },
+  })
+  assert.equal(uploadedV2.status(), 200)
+  const secondPackage = (await uploadedV2.json()).id
+  async function releaseOperation(endpoint) {
+    const response = await command(developer, new URL(managed.api + endpoint).pathname)
+    assert.equal(response.status(), 202, await response.text())
+    return waitStatus(managed, (await response.json()).id)
+  }
+  const planTwo = await releaseOperation('/plans/' + secondPackage)
+  const buildTwo = await releaseOperation('/builds/' + planTwo.id)
+  const publishTwo = await releaseOperation('/publications/' + buildTwo.id)
+  const secondDigest = publishTwo.result.digest
+  assert.notEqual(secondDigest, firstDigest)
+  localImages.push(publishTwo.result.image, destination + ':candidate-' + id(buildTwo.id), 'nuplane-local/candidate:' + id(buildTwo.id))
+
+  await managed.page.goto(releasesUrl + '&operation=' + publishTwo.id)
+  const comparison = managed.page.getByRole('region', { name: 'Compare with stable', exact: true })
+  await comparison.getByRole('row', { name: /acme.hello 0.1.0 0.1.1/i }).waitFor()
+  await comparison.getByText('Base image matches stable.').waitFor()
+  await comparison.getByText(/demo-release-two/).waitFor()
+  await promoteFromBrowser(managed.page, firstDigest, secondDigest)
+  await stable(secondDigest)
+  assert.equal((await promote(developer, managedPublish, firstDigest, firstDigest)).status(), 409)
+  await managed.page.getByRole('button', { name: /Compare acme.hello 0.1.0/ }).click()
+  await promoteFromBrowser(managed.page, secondDigest, firstDigest)
+  await stable(firstDigest)
+  const history = (await (await owner.context.request.get(releasesApi)).json()).promotions
+  assert.deepEqual(history.map(entry => [entry.actorName, entry.previousDigest, entry.digest, entry.status]), [
+    ['pilot-dev', secondDigest, firstDigest, 'Succeeded'],
+    ['pilot-dev', firstDigest, secondDigest, 'Succeeded'],
+    ['pilot-owner', null, firstDigest, 'Succeeded'],
+  ])
+  await admin.getByRole('button', { name: 'Remove maintainer pilot-dev', exact: true }).click()
+  await admin.getByRole('button', { name: 'Make maintainer pilot-dev', exact: true }).waitFor()
+  assert.equal((await promote(developer, publishTwo.id, secondDigest, firstDigest)).status(), 403)
+  await managed.page.goto(portalUrl + '?project=' + configured.id + '&operation=' + managedPublish)
+  await resources.getByRole('link', { name: 'Organization access', exact: true }).click()
+  await memberList.waitFor()
+  console.log(`${provider}: verified project-scoped promotion, comparison, stale confirmation rejection, digest rollback, and actor history.`)
   assert.ok(membershipSnapshot.invitations.every(row => !('token' in row) && !('tokenHash' in row)))
   assert.equal((await developer.context.request.get(accessPath)).status(), 403)
   assert.equal((await contoso.context.request.get(accessPath)).status(), 404)

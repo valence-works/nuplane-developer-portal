@@ -53,6 +53,7 @@ app.AddProject<Projects.Worker>("worker")
     .WithEnvironment("Runner__Endpoint", "http://localhost:5317/")
     .WithEnvironment("Runner__PortalEndpoint", "http://localhost:5316/")
     .WithEnvironment("Workspace__CredentialKey", workspaceKey)
+    .WithEnvironment("Workspace__DevelopmentRegistry", "localhost:5318")
     .WaitFor(runner)
     .WaitFor(portal);
 app.AddViteApp("web", "../Web").WithEndpoint("http", endpoint =>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BuildProject } from './builds/BuildProject'
+import { ProjectReleases } from './builds/ProjectReleases'
 import { HttpError, request, type Session, type Project, type Organization } from './api'
 import { AcceptInvitation, clearInvitation, OrganizationSetup, readInvitation } from './onboarding/Onboarding'
 import { MemberResources, OrganizationWorkspace } from './workspace/OrganizationWorkspace'
@@ -75,11 +76,12 @@ function App() {
   const organizationProjects = projects.filter(item => item.organizationId === organization?.id)
     .sort((left, right) => left.name.localeCompare(right.name))
   const project = requestedProject && requestedProject.organizationId === organization?.id ? requestedProject
-    : !locationState.project || locationState.view !== 'project' ? organizationProjects[0] : undefined
+    : !locationState.project || (locationState.view !== 'project' && locationState.view !== 'releases') ? organizationProjects[0] : undefined
   const owner = organization?.role === 'Owner'
   const canManageAccess = session.canProvisionOrganizations || owner
   const view = !organization && canManageAccess ? 'access'
-    : (locationState.view === 'access' && !canManageAccess) || (locationState.view === 'project' && !project) ? 'projects' : locationState.view
+    : (locationState.view === 'access' && !canManageAccess) ||
+      ((locationState.view === 'project' || locationState.view === 'releases') && !project) ? 'projects' : locationState.view
   const route: WorkspaceLocation = {
     view, organization: organization?.id, project: project?.id,
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
@@ -99,10 +101,15 @@ function App() {
       <OrganizationSetup key={organization?.id} session={session} organization={organization}
         onMembershipChanged={() => setMembershipRevision(value => value + 1)} />
     </div> : !organization ? <p>Your account has no organization memberships.</p>
+    : project && view === 'releases' ? <ProjectReleases key={project.id} project={project} token={session.csrfToken}
+      owner={owner} selectedId={route.operation} onSelect={operation => navigate({ ...route, view: 'releases', operation })}
+      back={<WorkspaceLink route={{ ...route, view: 'project', operation: undefined }} navigate={navigate} className="secondary">Back to builds</WorkspaceLink>} />
     : project && (view === 'project' || view === 'packages') ? <BuildProject key={project.id} project={project} token={session.csrfToken}
       canBuild={organization.canBuild} canPublish={organization.canPublish}
       view={view} operationId={route.operation ?? null} onSelect={operation => navigate({ ...route, view: 'project', operation })}
       packageAction={<WorkspaceLink route={{ ...route, view: 'packages' }} navigate={navigate} className="primary">Build a new version</WorkspaceLink>}
+      releaseAction={operation => <WorkspaceLink route={{ ...route, view: 'releases', operation }} navigate={navigate}
+        className="secondary inline-block">{operation ? 'Compare with stable' : 'Releases'}</WorkspaceLink>}
       projectPicker={<ProjectPicker projects={organizationProjects} project={project}
         choose={id => navigate({ ...route, project: id, operation: undefined })} />} />
     : owner && (view === 'projects' || resourceView) ? <OrganizationWorkspace key={organization.id} organization={organization}
