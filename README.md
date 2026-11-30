@@ -60,6 +60,8 @@ For a pilot, configure the Keycloak users or federated identities, turn on email
 
 ## Exercise the first slice
 
+The end-to-end harness also uses Python 3 and `unzip` to prepare a private NuGet feed fixture and inspect the exported build inputs.
+
 ```sh
 dotnet build Nuplane.Portal.slnx
 npm --prefix src/Web ci

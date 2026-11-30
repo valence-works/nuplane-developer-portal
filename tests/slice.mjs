@@ -154,7 +154,6 @@ try {
   run(['dotnet', 'pack', 'src/HelloFeature', '-o', directory, '--nologo'])
   const archive = await readFile(resolve(directory, 'Acme.Hello.0.1.0.nupkg'))
   run(['python3', '-c', `
-from io import BytesIO
 from pathlib import Path
 from sys import argv
 from zipfile import ZipFile

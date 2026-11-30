@@ -61,7 +61,7 @@ public static partial class BuildEndpoints
         try
         {
             return await RegisterPackageAsync(project, db, artifacts,
-                (stream, token) => feed.CopyPackageAsync(id, normalized, resource, stream, token), deadline.Token,
+                (stream, token) => feed.CopyPackageAsync(id, normalized, resource, stream, UploadLimit, token), deadline.Token,
                 (id, normalized), source);
         }
         catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or CryptographicException ||

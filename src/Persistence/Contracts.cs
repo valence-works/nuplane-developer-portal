@@ -16,6 +16,7 @@ public sealed record RunnerFeedAccess(Uri Endpoint, string Grant);
 
 public static partial class PackageIdentity
 {
+    public const int DependencyArchiveLimit = 64 * 1024 * 1024;
     public static bool IsId(string id) => IdPattern().IsMatch(id);
     public static bool IsVersion(string version) => VersionPattern().IsMatch(version);
 

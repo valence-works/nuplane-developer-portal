@@ -99,6 +99,10 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         string feed, PlanPackageSource relay, CancellationToken ct)
     {
         var pinned = new Dictionary<(string Id, string Version), PackageEvidence>();
+        var names = new Dictionary<string, (string Id, string Version)>(StringComparer.Ordinal)
+        {
+            [ArchiveName(input.NuGetId, input.Version)] = (input.NuGetId, input.Version)
+        };
         foreach (var framework in plan.NuGetLock.GetProperty("dependencies").EnumerateObject())
         foreach (var entry in framework.Value.EnumerateObject())
         {
@@ -114,6 +118,11 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
             }
 
             var archive = ArchiveName(id, version);
+            if (!names.TryAdd(archive, (id, version)) && names[archive] != (id, version))
+            {
+                var existing = names[archive];
+                throw new InvalidDataException($"Packages {existing.Id} {existing.Version} and {id} {version} have the same archive name.");
+            }
             var path = Path.Combine(feed, archive);
             var origin = input.SourceFeed ?? "upload";
             if (id != input.NuGetId || version != input.Version)

@@ -69,7 +69,7 @@ internal static class RunnerFeedEndpoints
         deadline.CancelAfter(TimeSpan.FromSeconds(45));
         try
         {
-            if (await feed.CopyPackageAsync(id, version, Resource(http), stream, deadline.Token))
+            if (await feed.CopyPackageAsync(id, version, Resource(http), stream, PackageIdentity.DependencyArchiveLimit, deadline.Token))
             {
                 stream.Position = 0;
                 http.Response.Headers["X-Nuplane-Package-Source"] = Resource(http).Address;

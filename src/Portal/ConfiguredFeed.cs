@@ -16,14 +16,14 @@ internal sealed class ConfiguredFeed(HttpClient client, IConfiguration configura
 
     public string? IndexUrl => indexUrl;
 
-    public async Task<bool> CopyPackageAsync(string id, string version, WorkspaceResource? resource, Stream output, CancellationToken ct)
+    public async Task<bool> CopyPackageAsync(string id, string version, WorkspaceResource? resource, Stream output, int sizeLimit, CancellationToken ct)
     {
         var origin = ReadSource(resource);
         var baseAddress = await GetContentAddressAsync(origin, ct);
         var download = new Uri(baseAddress, $"{id}/{version}/{id}.{version}.nupkg");
         using var package = await SendAsync(download, origin, ct, allowNotFound: true);
         if (package.StatusCode == HttpStatusCode.NotFound) return false;
-        await CopyAsync(package, output, BuildEndpoints.UploadLimit, ct);
+        await CopyAsync(package, output, sizeLimit, ct);
         return true;
     }
 

@@ -7,6 +7,10 @@ var builder = WebApplication.CreateBuilder(args);
 builder.AddPortalInfrastructure(typeof(DispatchOperationHandler).Assembly);
 if (builder.Configuration["Azure:BatchEndpoint"] is { Length: > 0 } batch)
 {
+    if (builder.Configuration.GetValue<bool>("Azure:WaitForPlanPoolRelease") &&
+        builder.Configuration["Portal:Database"] != "SqlServer")
+        throw new InvalidOperationException("Set Portal:Database to SqlServer for single-pool Azure Batch admission.");
+
     var endpoint = new Uri(batch.TrimEnd('/') + "/");
     if (endpoint.Scheme != Uri.UriSchemeHttps || !endpoint.IdnHost.EndsWith(".batch.azure.com", StringComparison.Ordinal) ||
         endpoint.UserInfo.Length > 0 || endpoint.AbsolutePath != "/" || endpoint.Query.Length > 0 || endpoint.Fragment.Length > 0)

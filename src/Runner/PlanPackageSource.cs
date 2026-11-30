@@ -11,7 +11,6 @@ internal sealed class PlanPackageSource(string cache, RunnerFeedAccess? workspac
 {
     internal const string PublicSource = "https://api.nuget.org/v3/index.json";
     private static readonly Uri PublicContent = new("https://api.nuget.org/v3-flatcontainer/");
-    private const int PackageLimit = 64 * 1024 * 1024;
     private const long CacheLimit = 512L * 1024 * 1024;
     private readonly ConcurrentDictionary<string, Lazy<Task<VersionSet?>>> versions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<(string, string), Lazy<Task<PackageArchive?>>> packages = new();
@@ -99,14 +98,15 @@ internal sealed class PlanPackageSource(string cache, RunnerFeedAccess? workspac
         var set = await VersionsAsync(id);
         if (set is null) return null;
         var name = $"{id}.{version}.nupkg";
-        var path = Path.Combine(cache, name);
         using var response = await GetAsync($"{id}/{version}/{name}", set.FromWorkspace);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         response.EnsureSuccessStatusCode();
         var origin = set.FromWorkspace ? response.Headers.GetValues("X-Nuplane-Package-Source").Single() : PublicSource;
-        if (response.Content.Headers.ContentLength > PackageLimit)
+        if (response.Content.Headers.ContentLength > PackageIdentity.DependencyArchiveLimit)
             throw new InvalidDataException($"The dependency package {id} exceeds the package size limit.");
 
+        var directory = Directory.CreateDirectory(Path.Combine(cache, id, version));
+        var path = Path.Combine(directory.FullName, name);
         await using var stream = await response.Content.ReadAsStreamAsync(deadline);
         await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, useAsync: true);
         var buffer = new byte[65536];
@@ -115,7 +115,7 @@ internal sealed class PlanPackageSource(string cache, RunnerFeedAccess? workspac
         while ((count = await stream.ReadAsync(buffer, deadline)) > 0)
         {
             total += count;
-            if (total > PackageLimit || Interlocked.Add(ref cachedBytes, count) > CacheLimit)
+            if (total > PackageIdentity.DependencyArchiveLimit || Interlocked.Add(ref cachedBytes, count) > CacheLimit)
                 throw new InvalidDataException("The selected dependencies exceed the plan package limit.");
             await output.WriteAsync(buffer.AsMemory(0, count), deadline);
         }
