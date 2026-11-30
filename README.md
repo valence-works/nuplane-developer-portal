@@ -1,6 +1,23 @@
 # Nuplane Developer Portal
 
-The first slice uploads a real NuGet package, resolves an image plan, builds and verifies the approved plan, and publishes a candidate to a local OCI registry. It uses Keycloak for browser sign-in, ASP.NET Core and CShells for the API, React and Tailwind for the UI, EF Core for data, and Wolverine for durable dispatch.
+**Turn a versioned NuGet package and CShells settings into a verified container image.** Review the image plan, follow the build in real time, and publish a candidate you can pull by digest.
+
+![Hand-drawn assembly line carrying a NuGet package through a blueprint, a verification machine, and a registry shelf](docs/images/nuplane-workflow.jpg)
+
+[Run locally](#run-locally) · [Invite a developer](#invite-someone-to-an-organization) · [Azure staging](deploy/azure/README.md)
+
+## From package to running image
+
+| Step | What you do |
+| --- | --- |
+| **Choose a package** | Upload a `.nupkg` to your organization's image project, or select an exact version from the feed configured for Azure staging. |
+| **Review the plan** | Inspect the resolved dependencies, base image, and CShells settings. Download the build inputs to reproduce the plan with the CLI. |
+| **Build and verify** | Start the build after reviewing the plan. **Live work** shows queued and executing operations, the current stage, and streaming logs. |
+| **Publish and run** | Publish the verified candidate to the registry, then copy its digest-pinned Docker commands. The sample HTTP feature serves `/demo/hello`. |
+
+![Nuplane portal in dark mode showing the published Acme.Hello candidate, its digest-pinned Docker commands, and live work history](docs/images/portal-candidate.png)
+
+The local preview runs the complete workflow with two sample organizations and a local registry. Azure staging uses private Blob Storage and Azure Container Registry, with an isolated Linux runner per Batch job. Hosted build verification is pending Batch pool quota. Staging operators configure the feed and registry.
 
 ## Run locally
 
@@ -14,9 +31,9 @@ dotnet run --project src/AppHost
 
 Open `http://localhost:5315` and sign in as `acme-dev` or `contoso-dev` with password `nuplane-local-only`. These are local development fixtures. Each account sees its own organization's `hello-host` project. Use **Appearance** to choose Light, Dark, or follow your system setting. The realm disables public registration.
 
-Upload `.artifacts/packages/Acme.Hello.0.1.0.nupkg`, review the plan, choose **Build image**, then choose **Publish candidate**. The published result includes digest-pinned pull and run commands. The sample endpoint is `http://localhost:8080/demo/hello` once the container is running. **Live work** shows queued and executing operations and recent results. Select an operation to see its current stage. Open **View operation logs** to follow new log output as it arrives.
+Upload `.artifacts/packages/Acme.Hello.0.1.0.nupkg`, review the plan, choose **Build image**, then choose **Publish candidate**. Copy the Docker run command from the published candidate, then open `http://127.0.0.1:8080/demo/hello`.
 
-The development AppHost runs the portal, worker, and runner as separate processes. SQLite and artifact storage live under `.artifacts/dev`. The runner serializes operations against the local Docker daemon and gives each operation a fresh workspace. This topology is for trusted development inputs. Production needs a per-attempt isolated Linux runner adapter, durable private artifact storage, and a registry with tenant-scoped pull and push credentials. The local registry is unauthenticated and listens on loopback.
+Aspire runs the React and Tailwind UI, the ASP.NET Core and CShells API, the Wolverine worker, and the image runner. Keycloak handles sign-in. EF Core uses SQLite by default, and local data and build artifacts live under `.artifacts/dev`. The local registry is unauthenticated and listens on loopback. The local runner shares your Docker daemon and is intended for trusted development inputs.
 
 ## Invite someone to an organization
 
