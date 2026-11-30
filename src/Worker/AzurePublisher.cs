@@ -37,17 +37,12 @@ internal sealed partial class AzurePublisher(HttpClient http, AzureArtifactStore
                 "--password-stdin", registry], account.Password, token);
             var build = input.ParentId!.Value;
             var tag = $"docker://{repository}:candidate-{build:N}";
-            // A replay adopts the immutable candidate tag if a previous publisher completed the registry push.
-            var (inspected, output) = await SkopeoAsync(["inspect", "--authfile", authFile, "--format", "{{.Digest}}", tag], null, token);
-            var digest = output.Trim();
-            if (inspected != 0 || !DigestPattern().IsMatch(digest))
-            {
-                var archive = Path.Combine(directory.FullName, "image.tar");
-                var digestFile = Path.Combine(directory.FullName, "digest.txt");
-                await artifacts.Job(input.OrganizationId, input.ProjectId, build, "verified-image.tar").DownloadToAsync(archive, token);
-                await RequireSkopeoAsync(["copy", "--dest-authfile", authFile, "--digestfile", digestFile, "docker-archive:" + archive, tag], null, token);
-                digest = (await File.ReadAllTextAsync(digestFile, token)).Trim();
-            }
+            // Replaying the copy keeps the reported digest tied to the verified archive even when the destination tag is mutable.
+            var archive = Path.Combine(directory.FullName, "image.tar");
+            var digestFile = Path.Combine(directory.FullName, "digest.txt");
+            await artifacts.Job(input.OrganizationId, input.ProjectId, build, "verified-image.tar").DownloadToAsync(archive, token);
+            await RequireSkopeoAsync(["copy", "--dest-authfile", authFile, "--digestfile", digestFile, "docker-archive:" + archive, tag], null, token);
+            var digest = (await File.ReadAllTextAsync(digestFile, token)).Trim();
             if (!DigestPattern().IsMatch(digest)) throw new InvalidDataException("ACR returned an invalid manifest digest.");
             var reply = new RunnerReply(execution, "Succeeded", new OperationResult(Image: repository + "@" + digest, Digest: digest),
                 Stage: ExecutionStage.PublishingImage);
@@ -91,12 +86,6 @@ internal sealed partial class AzurePublisher(HttpClient http, AzureArtifactStore
 
     private static async Task RequireSkopeoAsync(string[] arguments, string? stdin, CancellationToken ct)
     {
-        var (exit, _) = await SkopeoAsync(arguments, stdin, ct);
-        if (exit != 0) throw new InvalidOperationException($"The private registry {arguments[0]} operation failed.");
-    }
-
-    private static async Task<(int Exit, string Output)> SkopeoAsync(string[] arguments, string? stdin, CancellationToken ct)
-    {
         var info = new ProcessStartInfo("skopeo")
         {
             UseShellExecute = false, RedirectStandardInput = stdin is not null,
@@ -117,8 +106,9 @@ internal sealed partial class AzurePublisher(HttpClient http, AzureArtifactStore
             process.StandardInput.Close();
         }
         await process.WaitForExitAsync(ct);
+        await output;
         await error; // Don't propagate process text that may contain registry connection details.
-        return (process.ExitCode, await output);
+        if (process.ExitCode != 0) throw new InvalidOperationException($"The private registry {arguments[0]} operation failed.");
     }
 
     [GeneratedRegex(@"\Asha256:[a-f0-9]{64}\z")]
