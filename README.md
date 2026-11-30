@@ -17,7 +17,7 @@
 
 ![Nuplane portal in dark mode showing the published Acme.Hello candidate, its digest-pinned Docker commands, and live work history](docs/images/portal-candidate.png)
 
-The local preview runs the complete workflow with two sample organizations and a local registry. Azure staging uses private Blob Storage and Azure Container Registry, with an isolated Linux runner per Batch job. Hosted build verification is pending Batch pool quota. Staging operators configure the feed and registry.
+The local preview runs the complete workflow with two sample organizations and a local registry. The Azure pilot uses private Blob Storage and Azure Container Registry, with an isolated Linux runner per Batch job. Staging operators configure the feed and registry.
 
 ## Run locally
 

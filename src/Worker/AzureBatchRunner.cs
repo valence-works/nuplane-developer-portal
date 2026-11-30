@@ -83,9 +83,9 @@ internal sealed class AzureBatchRunner(HttpClient http, TokenCredential credenti
                         taskSlotsPerNode = 1,
                         virtualMachineConfiguration = new
                         {
+                            // The manager task runs on the VM host and uses the image's Docker daemon.
                             imageReference = new { publisher = "microsoft-dsvm", offer = "ubuntu-hpc", sku = "2404", version = "latest" },
-                            nodeAgentSKUId = "batch.node.ubuntu 24.04",
-                            containerConfiguration = new { type = "dockerCompatible" }
+                            nodeAgentSKUId = "batch.node.ubuntu 24.04"
                         }
                     }
                 }
