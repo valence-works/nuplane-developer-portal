@@ -10,7 +10,6 @@ type Settings = {
 type Workspace = { resources: Resource[]; projects: Settings[]; suggestedBaseImage: string; starterSettings: string; developmentRegistry: string | null }
 type Section = 'Projects' | Kind
 const labels: Record<Section, string> = { Projects: 'Projects', BaseImage: 'Base images', Feed: 'Package feeds', Registry: 'Container registries' }
-const sections: Section[] = ['Projects', 'BaseImage', 'Feed', 'Registry']
 
 function save<T>(url: string, token: string, body: object, method = 'POST') {
   return request<T>(url, {
@@ -22,10 +21,9 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : 'The request could not be completed.'
 }
 
-export function OrganizationWorkspace({ organization, token, onOpenProject, onProjectsChanged }: {
-  organization: Organization; token: string; onOpenProject: (id: string) => void; onProjectsChanged: () => void
+export function OrganizationWorkspace({ organization, section, token, onOpenProject, onProjectsChanged }: {
+  organization: Organization; section: Section; token: string; onOpenProject: (id: string) => void; onProjectsChanged: () => void
 }) {
-  const [section, setSection] = useState<Section>('Projects')
   const [workspace, setWorkspace] = useState<Workspace>()
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<Settings | 'new'>()
@@ -45,40 +43,57 @@ export function OrganizationWorkspace({ organization, token, onOpenProject, onPr
     onProjectsChanged()
   }
 
-  return <div className="grid min-w-0 gap-5 md:grid-cols-[11rem_minmax(0,1fr)]">
-    <aside className="rounded-xl border border-line bg-surface p-3">
-      <h1 className="px-2 py-1 text-base">{organization.name}</h1>
-      <nav aria-label="Organization resources" className="mt-2 flex flex-wrap gap-1 md:grid">
-        {sections.map(item => <button type="button" key={item} aria-current={section === item ? 'page' : undefined}
-          className="rounded-md px-2 py-2 text-left text-sm font-medium hover:bg-panel-hover aria-current:bg-selected aria-current:text-brand"
-          onClick={() => setSection(item)}>{labels[item]}</button>)}
-      </nav>
-    </aside>
+  return <div className="grid min-w-0 gap-5">
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <h1>{labels[section]}</h1>
+      {workspace && section === 'Projects' && !editing && <button className="primary" type="button" onClick={() => setEditing('new')}>New project</button>}
+    </header>
     {error ? <p className="notice" role="alert">{error}</p> : !workspace ? <p role="status">Loading organization…</p> :
-      <section className="panel grid min-w-0 gap-4" aria-label={labels[section]}>
-        <h2>{labels[section]}</h2>
-        {section === 'Projects' ? <>
-          <ul className="divide-y divide-line">
-            {workspace.projects.map(project => <li key={project.id} className="flex flex-wrap items-center gap-2 py-3">
-              <strong className="mr-auto break-all">{project.name}</strong>
+      section === 'Projects' ? <>
+          {workspace.projects.length ? <ul className="panel divide-y divide-line">
+            {[...workspace.projects].sort((left, right) => left.name.localeCompare(right.name)).map(project => <li key={project.id} className="flex flex-wrap items-center gap-2 py-3">
+              <strong className="mr-auto wrap-anywhere">{project.name}</strong>
               <button className="secondary" type="button" onClick={() => setEditing(project)} aria-label={`Configure ${project.name}`}>Configure</button>
               <button className="secondary" type="button" onClick={() => onOpenProject(project.id)} aria-label={`Open ${project.name}`}>Open</button>
             </li>)}
-          </ul>
-          {!editing && <button className="primary justify-self-start" type="button" onClick={() => setEditing('new')}>New project</button>}
+          </ul> : <p className="text-muted">This organization has no image projects yet.</p>}
           {editing && <ProjectForm key={editing === 'new' ? 'new' : `${editing.id}/${editing.revision}`} value={editing === 'new' ? undefined : editing}
             workspace={workspace} token={token} url={`${url}/projects`} onSave={projectSaved} onCancel={() => setEditing(undefined)} />}
-        </> : <>
-          <ul className="divide-y divide-line">
-            {workspace.resources.filter(resource => resource.kind === section).map(resource => <li key={resource.id} className="grid gap-1 py-3">
-              <strong>{resource.name}</strong><code className="wrap-anywhere text-sm text-muted">{resource.address}</code>
-            </li>)}
-          </ul>
+        </> : <div className="workspace-columns">
+          <ResourceList resources={workspace.resources} kind={section} />
           <ResourceForm key={section} kind={section} workspace={workspace} token={token} url={`${url}/resources`}
             onSave={resource => setWorkspace(state => state && ({ ...state, resources: [...state.resources, resource] }))} />
-        </>}
-      </section>}
+        </div>}
   </div>
+}
+
+export function MemberResources({ organization, kind, label }: { organization: Organization; kind: Kind; label: string }) {
+  const [resources, setResources] = useState<Resource[]>()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const abort = new AbortController()
+    request<Resource[]>(`/api/orgs/${organization.id}/workspace/resources`, { signal: abort.signal }).then(setResources, reason => {
+      if (!abort.signal.aborted) setError(errorText(reason))
+    })
+    return () => abort.abort()
+  }, [organization.id])
+
+  return <div className="grid gap-5">
+    <h1>{label}</h1>
+    {error ? <p className="notice" role="alert">{error}</p> : resources ? <ResourceList resources={resources} kind={kind} assigned />
+      : <p role="status">Loading resources…</p>}
+  </div>
+}
+
+function ResourceList({ resources, kind, assigned }: { resources: Resource[]; kind: Kind; assigned?: boolean }) {
+  const visible = resources.filter(resource => resource.kind === kind).sort((left, right) => left.name.localeCompare(right.name))
+  return <section className="panel min-w-0" aria-label={labels[kind]}>
+    {visible.length ? <ul className="divide-y divide-line">
+      {visible.map(resource => <li key={resource.id} className="grid gap-1 py-3 first:pt-0 last:pb-0">
+        <strong className="wrap-anywhere">{resource.name}</strong><code className="wrap-anywhere text-sm text-muted">{resource.address}</code>
+      </li>)}
+    </ul> : <p className="text-sm text-muted">{assigned ? 'Your projects have no resources of this type assigned.' : 'No resources of this type registered yet.'}</p>}
+  </section>
 }
 
 function ResourceForm({ kind, workspace, token, url, onSave }: {
@@ -107,7 +122,8 @@ function ResourceForm({ kind, workspace, token, url, onSave }: {
     finally { setBusy(false) }
   }
 
-  return <form className="grid gap-3 border-t border-line pt-4" onSubmit={event => void submit(event)}>
+  return <form className="panel grid min-w-0 gap-3" onSubmit={event => void submit(event)}>
+    <h2>{{ BaseImage: 'Register a base image', Feed: 'Connect a package feed', Registry: 'Connect a container registry' }[kind]}</h2>
     <label className="grid gap-1">Resource name<input name="name" className="field" required maxLength={100} /></label>
     <label className="grid gap-1">{addressLabel}<input name="address" className="field" required maxLength={512}
       defaultValue={baseImage ? workspace.suggestedBaseImage : localRegistry || undefined}
@@ -145,8 +161,8 @@ function ProjectForm({ value, workspace, token, url, onSave, onCancel }: {
     finally { setBusy(false) }
   }
 
-  return <form className="grid gap-3 border-t border-line pt-4" onSubmit={event => void submit(event)}>
-    <h3 className="font-bold">{value ? `Configure ${value.name}` : 'New project'}</h3>
+  return <form className="panel grid min-w-0 gap-3" onSubmit={event => void submit(event)}>
+    <h2>{value ? `Configure ${value.name}` : 'New project'}</h2>
     <label className="grid gap-1">Project name<input name="name" className="field" required maxLength={120} defaultValue={value?.name} /></label>
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="grid gap-1"><label htmlFor="workspace-base-image">Base image</label><select id="workspace-base-image" name="baseImageId" required defaultValue={value?.baseImageId ?? ''}>

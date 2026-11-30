@@ -6,6 +6,7 @@
   --app-surface: light-dark(#ffffff, #141e2e);
   --app-control: light-dark(#ffffff, #101a29);
   --app-inset: light-dark(#f1f5f9, #0e1726);
+  --app-rail: light-dark(#f0f3f9, #111b2b);
   --app-hover: light-dark(#f1f5f9, #1c293b);
   --app-selected: light-dark(#eef2ff, #263653);
   --app-line: light-dark(#e2e8f0, #354762);
@@ -54,7 +55,7 @@
   body { @apply bg-canvas text-ink; }
   h1 { @apply text-3xl font-extrabold tracking-tight; }
   h2 { @apply text-xl font-bold tracking-tight; }
-  button, a, summary, input, select { @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus; }
+  button, a, summary, input, select, textarea { @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus; }
   button, summary { @apply cursor-pointer; }
   label { @apply text-sm font-medium; }
   select, input[type="file"] { @apply max-w-full rounded-md border border-control-line bg-control px-2 py-1.5; }
@@ -81,4 +82,42 @@
   .work-badge[data-status="Running"] { background: var(--app-running-background); color: var(--app-running-text); }
   .work-badge[data-status="Succeeded"] { background: var(--app-success-background); color: var(--app-success-text); }
   .work-badge[data-status="Failed"] { background: var(--app-failure-background); color: var(--app-failure-text); }
+
+  .workspace-shell { @apply grid min-h-dvh min-w-0 md:grid-cols-[14.5rem_minmax(0,1fr)]; }
+  .workspace-sidebar {
+    @apply min-w-0 border-b border-line px-4 py-4 md:sticky md:top-0 md:max-h-dvh md:self-start md:overflow-y-auto md:border-r md:border-b-0 md:py-6;
+    background: var(--app-rail);
+  }
+  @media (width >= 48rem) {
+    .workspace-sidebar { min-height: 100dvh; }
+  }
+  .workspace-brand { @apply inline-flex items-center gap-2.5 text-2xl font-extrabold tracking-tight text-brand-title; }
+  .workspace-mark { @apply relative block h-6 w-6 shrink-0; }
+  .workspace-mark i { @apply absolute block h-[7px] w-[10px] rounded-[2px] bg-brand; }
+  .workspace-mark i:nth-child(1) { inset: 14px auto auto 0; }
+  .workspace-mark i:nth-child(2) { inset: 7px auto auto 7px; opacity: .8; }
+  .workspace-mark i:nth-child(3) { inset: 0 auto auto 14px; opacity: .65; }
+  .workspace-org { @apply mt-2 text-sm text-muted md:mt-3; }
+  .workspace-org select { @apply w-full text-ink; }
+  .workspace-navigation, .workspace-projects { @apply mt-3 flex flex-wrap gap-1 border-t border-line pt-3 md:mt-4 md:grid md:pt-4; }
+  .workspace-navigation:empty { display: none; }
+  .workspace-nav-link, .workspace-project-link {
+    @apply flex min-h-10 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm font-medium text-ink hover:bg-panel-hover;
+  }
+  .workspace-nav-link svg { @apply shrink-0 text-brand; }
+  .workspace-project-link { @apply min-w-0 wrap-anywhere text-muted md:pl-5; }
+  :is(.workspace-nav-link, .workspace-project-link)[aria-current="page"] { @apply bg-selected font-semibold text-brand; }
+  .workspace-body { @apply min-w-0; }
+  .workspace-topbar {
+    @apply flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3 sm:px-7 lg:px-9;
+  }
+  .workspace-breadcrumb { @apply flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted wrap-anywhere; }
+  .workspace-breadcrumb strong { @apply font-semibold text-ink; }
+  .workspace-main { @apply mx-auto min-w-0 max-w-[96rem] px-4 py-6 sm:px-7 sm:py-8 lg:px-9; }
+  .workspace-columns, .workspace-build { @apply grid min-w-0 grid-cols-1 items-start gap-5; }
+  @media (width >= 75rem) {
+    .workspace-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .workspace-columns > :only-child { grid-column: 1 / -1; }
+    .workspace-build-selected { grid-template-columns: minmax(0, 3fr) minmax(18rem, 2fr); }
+  }
 }

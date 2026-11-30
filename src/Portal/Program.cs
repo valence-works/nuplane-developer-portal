@@ -85,8 +85,13 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok());
-app.MapGet("/auth/login", () => Results.Challenge(
-    new AuthenticationProperties { RedirectUri = "/" }, [OpenIdConnectDefaults.AuthenticationScheme]));
+app.MapGet("/auth/login", (string? returnQuery) =>
+{
+    var query = returnQuery is { Length: > 1 and <= 1024 } && returnQuery[0] == '?' &&
+        !returnQuery.Contains('#') && !returnQuery.Any(char.IsControl) ? returnQuery : "";
+    return Results.Challenge(new AuthenticationProperties { RedirectUri = "/" + query },
+        [OpenIdConnectDefaults.AuthenticationScheme]);
+});
 app.MapPost("/auth/logout", async (HttpContext context, IAntiforgery antiforgery) =>
 {
     if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest();

@@ -10,11 +10,23 @@ internal static class WorkspaceEndpoints
 {
     public static void MapWorkspace(this RouteGroupBuilder api)
     {
+        api.MapGet("/orgs/{org:guid}/workspace/resources", ReadAssignedResourcesAsync);
         var workspace = api.MapGroup("/orgs/{org:guid}/workspace").AddEndpointFilter(RequireOwnerAsync);
         workspace.MapGet("", ReadAsync);
         workspace.MapPost("/resources", RegisterAsync);
         workspace.MapPost("/projects", CreateProjectAsync);
         workspace.MapPut("/projects/{project:guid}", UpdateProjectAsync);
+    }
+
+    private static async Task<IResult> ReadAssignedResourcesAsync(Guid org, PortalDb db, HttpContext http, CancellationToken ct)
+    {
+        var projects = PortalFeature.VisibleProjects(db, http.User).Where(project => project.OrganizationId == org);
+        if (!await OnboardingEndpoints.MembershipsFor(db, http.User).AnyAsync(row => row.OrganizationId == org, ct))
+            return Results.NotFound();
+        var resources = await db.Resources.AsNoTracking().Where(resource => resource.OrganizationId == org &&
+            projects.Any(project => project.BaseImageId == resource.Id || project.FeedId == resource.Id || project.RegistryId == resource.Id))
+            .OrderBy(resource => resource.Name).ToListAsync(ct);
+        return Results.Ok(resources.Select(PublicResource));
     }
 
     private static async ValueTask<object?> RequireOwnerAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
