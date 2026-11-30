@@ -21,6 +21,7 @@ builder.Services.AddCShellsAspNetCore(shells => shells
     .WithConfigurationProvider(builder.Configuration)
     .WithWebRouting(options => options.EnablePathRouting = true));
 builder.Services.AddMinimalEndpoints();
+builder.Services.AddHttpClient<ConfiguredFeed>().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF");
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)

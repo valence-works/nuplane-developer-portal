@@ -1,0 +1,152 @@
+targetScope = 'resourceGroup'
+
+param location string = resourceGroup().location
+param environmentName string = 'nuplane-staging'
+param registryName string
+param portalImage string
+param workerImage string
+param portalIdentityName string = 'nuplane-portal'
+param workerIdentityName string = 'nuplane-build-worker'
+param publisherIdentityName string = 'nuplane-image-publisher'
+param blobServiceEndpoint string
+param batchEndpoint string
+param runnerBundlePrefix string
+param runnerArchiveSha256 string
+param batchVmSize string = 'Standard_D4ds_v5'
+param identityAuthority string
+param identityClientId string = 'nuplane-portal'
+param operatorSubject string
+param feedServiceIndex string
+param feedContentHosts array = []
+param feedUsesBlobIdentity bool = false
+@secure()
+param portalDatabase string
+@secure()
+param workerDatabase string
+@secure()
+param identityClientSecret string
+@secure()
+param feedReadToken string = ''
+
+resource registry 'Microsoft.ContainerRegistry/registries@2025-11-01' existing = {
+  name: registryName
+}
+resource portalIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30' existing = {
+  name: portalIdentityName
+}
+resource workerIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30' existing = {
+  name: workerIdentityName
+}
+resource publisherIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2024-11-30' existing = {
+  name: publisherIdentityName
+}
+
+var registryReader = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b93aa761-3e63-49ed-ac28-beffa264f7ac')
+var workloadIdentityIds = [portalIdentity.id, workerIdentity.id]
+resource imageReaders 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for (identity, index) in workloadIdentityIds: {
+  scope: registry
+  name: guid(registry.id, identity, registryReader)
+  properties: {
+    principalId: index == 0 ? portalIdentity.properties.principalId : workerIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+    roleDefinitionId: registryReader
+    conditionVersion: '2.0'
+    condition: '@Resource[Microsoft.ContainerRegistry/registries/repositories:name] StringLike \'nuplane/system/*\''
+  }
+}]
+
+resource environment 'Microsoft.App/managedEnvironments@2025-01-01' existing = {
+  name: environmentName
+}
+
+var common = [
+  { name: 'ASPNETCORE_URLS', value: 'http://+:8080' }
+  { name: 'Portal__Database', value: 'SqlServer' }
+  { name: 'Azure__BlobServiceEndpoint', value: blobServiceEndpoint }
+]
+var contentHosts = [for (host, index) in feedContentHosts: {
+  name: 'Feed__AllowedContentHosts__${index}'
+  value: host
+}]
+resource portal 'Microsoft.App/containerApps@2025-01-01' = {
+  name: '${environmentName}-portal'
+  location: location
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: { '${portalIdentity.id}': {} }
+  }
+  properties: {
+    managedEnvironmentId: environment.id
+    configuration: {
+      activeRevisionsMode: 'Single'
+      ingress: { external: true, targetPort: 8080, transport: 'auto', allowInsecure: false }
+      registries: [{ server: registry.properties.loginServer, identity: portalIdentity.id }]
+      secrets: concat([
+        { name: 'database', value: portalDatabase }
+        { name: 'identity', value: identityClientSecret }
+      ], empty(feedReadToken) ? [] : [{ name: 'feed', value: feedReadToken }])
+    }
+    template: {
+      scale: { minReplicas: 1, maxReplicas: 1 }
+      containers: [{
+        name: 'portal'
+        image: portalImage
+        resources: { cpu: json('0.5'), memory: '1Gi' }
+        env: concat(common, [
+          { name: 'ASPNETCORE_FORWARDEDHEADERS_ENABLED', value: 'true' }
+          { name: 'ConnectionStrings__Portal', secretRef: 'database' }
+          { name: 'Identity__ClientSecret', secretRef: 'identity' }
+          { name: 'Identity__Authority', value: identityAuthority }
+          { name: 'Identity__ClientId', value: identityClientId }
+          { name: 'Identity__OperatorSubjects__0', value: operatorSubject }
+          { name: 'Azure__IdentityClientId', value: portalIdentity.properties.clientId }
+          { name: 'Feed__ServiceIndex', value: feedServiceIndex }
+          { name: 'Feed__UseBlobIdentity', value: string(feedUsesBlobIdentity) }
+          { name: 'Portal__Platform', value: 'linux/amd64' }
+        ], empty(feedReadToken) ? [] : [{ name: 'Feed__ReadToken', secretRef: 'feed' }], contentHosts)
+      }]
+    }
+  }
+  dependsOn: [imageReaders]
+}
+resource worker 'Microsoft.App/containerApps@2025-01-01' = {
+  name: '${environmentName}-worker'
+  location: location
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${workerIdentity.id}': {}
+      '${publisherIdentity.id}': {}
+    }
+  }
+  properties: {
+    managedEnvironmentId: environment.id
+    configuration: {
+      activeRevisionsMode: 'Single'
+      registries: [{ server: registry.properties.loginServer, identity: workerIdentity.id }]
+      secrets: [{ name: 'database', value: workerDatabase }]
+    }
+    template: {
+      scale: { minReplicas: 1, maxReplicas: 1 }
+      containers: [{
+        name: 'worker'
+        image: workerImage
+        resources: { cpu: 1, memory: '2Gi' }
+        env: concat(common, [
+          { name: 'ConnectionStrings__Portal', secretRef: 'database' }
+          { name: 'Azure__IdentityClientId', value: workerIdentity.properties.clientId }
+          { name: 'Azure__PublisherIdentityClientId', value: publisherIdentity.properties.clientId }
+          { name: 'Azure__BatchEndpoint', value: batchEndpoint }
+          { name: 'Azure__BatchVmSize', value: batchVmSize }
+          { name: 'Azure__RunnerBundlePrefix', value: runnerBundlePrefix }
+          { name: 'Azure__RunnerArchiveSha256', value: runnerArchiveSha256 }
+          { name: 'Azure__RegistryHost', value: registry.properties.loginServer }
+          { name: 'Azure__TenantId', value: tenant().tenantId }
+        ])
+      }]
+    }
+  }
+  dependsOn: [imageReaders]
+}
+
+output portalUrl string = 'https://${portal.properties.configuration.ingress.fqdn}'

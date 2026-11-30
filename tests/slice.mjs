@@ -5,6 +5,7 @@ import { closeSync, openSync } from 'node:fs'
 import { access, copyFile, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import net from 'node:net'
+import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -102,6 +103,7 @@ const [portalPort, workerPort, runnerPort] = await Promise.all(Array.from({ leng
 const portalUrl = `http://127.0.0.1:${portalPort}`
 const runnerUrl = `http://127.0.0.1:${runnerPort}`
 let browser
+let feed
 try {
   const keycloakSource = JSON.parse(await readFile(resolve(root, 'src/AppHost/Realms/nuplane-realm.json'), 'utf8'))
   keycloakSource.clients[0].redirectUris = [portalUrl + '/signin-oidc']
@@ -149,12 +151,31 @@ try {
     Runner__Token: token, Logging__LogLevel__Default: 'Warning',
     Logging__LogLevel__Microsoft_EntityFrameworkCore_Database_Command: 'Warning',
   }
+  run(['dotnet', 'pack', 'src/HelloFeature', '-o', directory, '--nologo'])
+  const archive = await readFile(resolve(directory, 'Acme.Hello.0.1.0.nupkg'))
+  const feedToken = randomBytes(24).toString('hex')
+  const feedAuth = 'Basic ' + Buffer.from('nuplane:' + feedToken).toString('base64')
+  let feedOrigin
+  feed = createServer((request, response) => {
+    if (request.headers.authorization !== feedAuth) {
+      response.writeHead(401).end()
+    } else if (request.url === '/v3/index.json') {
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+        resources: [{ '@type': 'PackageBaseAddress/3.0.0', '@id': feedOrigin + '/packages/' }],
+      }))
+    } else if (request.url === '/packages/acme.hello/0.1.0/acme.hello.0.1.0.nupkg') {
+      response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': archive.length }).end(archive)
+    } else response.writeHead(404).end()
+  })
+  await new Promise((resolve, reject) => feed.once('error', reject).listen(0, '127.0.0.1', resolve))
+  feedOrigin = `http://127.0.0.1:${feed.address().port}`
   await checkHttp(issuer + '/.well-known/openid-configuration')
   const releaseVerification = resolve(directory, 'release-verification.txt')
   start('Runner', runnerPort, { ...common, Runner__Registry: repositoryHost, Testing__ReleaseVerificationFile: releaseVerification })
   await checkHttp(runnerUrl + '/health')
   start('Portal', portalPort, {
     ...common, Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development',
+    Feed__ServiceIndex: feedOrigin + '/v3/index.json', Feed__ReadToken: feedToken, Feed__AllowLoopback: 'true',
     Portal__Seed: 'true', Identity__OperatorSubjects__0: '33333333-3333-4333-8333-333333333333', ASPNETCORE_WEBROOT: resolve(root, 'src/Web/dist'),
   })
   await checkHttp(portalUrl + '/health')
@@ -163,7 +184,6 @@ try {
   const worker = start('Worker', workerPort, { ...workerEnv, Testing__PauseDispatchFile: marker })
   await checkHttp(`http://127.0.0.1:${workerPort}/health`)
 
-  run(['dotnet', 'pack', 'src/HelloFeature', '-o', directory, '--nologo'])
   browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE || undefined })
   const themeContext = await browser.newContext({ colorScheme: 'dark' })
   try {
@@ -321,13 +341,24 @@ try {
   const waitNewOperation = (actor, prior) =>
     until(() => opId(actor.page) && opId(actor.page) !== prior && opId(actor.page), 'Browser did not navigate to the operation')
 
-  await developer.page.getByLabel('Package archive').setInputFiles(resolve(directory, 'Acme.Hello.0.1.0.nupkg'))
-  await developer.page.getByRole('button', { name: 'Review build plan' }).click()
+  const unknown = await developer.context.request.post(`${developer.api}/packages/from-feed`, {
+    headers: { 'X-CSRF': developer.csrfToken }, data: { packageId: 'Acme.Hello', version: '0.2.0' },
+  })
+  assert.equal(unknown.status(), 404)
+  await developer.page.getByLabel('Package ID').fill('Acme.Hello')
+  await developer.page.getByLabel('Version', { exact: true }).fill('0.1.0')
+  await developer.page.getByRole('button', { name: 'Review feed build plan' }).click()
   const planId = await waitNewOperation(developer, null)
   const plan = await waitStatus(developer, planId)
   assert.ok(plan.result.plan.packages.some(pkg => pkg.id.toLowerCase() === 'acme.hello' && pkg.version === '0.1.0'))
   assert.match(plan.result.plan.baseImageDigest, /@sha256:[a-f0-9]{64}$/)
-  assert.equal((await developer.context.request.get(developer.api + '/operations/' + planId + '/inputs')).status(), 200)
+  const inputZip = await developer.context.request.get(developer.api + '/operations/' + planId + '/inputs')
+  assert.equal(inputZip.status(), 200)
+  const download = resolve(directory, 'approved-inputs.zip')
+  await writeFile(download, await inputZip.body())
+  const source = JSON.parse(run(['unzip', '-p', download, 'package-source.json']))
+  assert.equal(source.sourceFeed, feedOrigin + '/v3/index.json')
+  assert.ok(!run(['unzip', '-p', download, 'NuGet.Config']).includes(feedToken))
   for (const target of [developer.api, contoso.api]) {
     for (const suffix of ['', '/logs', '/inputs'])
       assert.equal((await contoso.context.request.get(target + '/operations/' + planId + suffix)).status(), 404)
@@ -458,6 +489,7 @@ try {
   await access(resolve(buildWorkspace, 'verified-image.tar'))
   console.log(`${provider}: a standalone runner prepared the plan, reused the completed result, and produced a verified image archive.`)
 } finally {
+  feed?.close()
   await browser?.close()
   for (const child of services) await stop(child, 'SIGKILL')
   for (const containerId of containers) run(['docker', 'rm', '-f', containerId], false)

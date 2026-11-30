@@ -58,6 +58,11 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         foreach (var name in RecipeFiles)
             zip.CreateEntryFromFile(Path.Combine(directory, name), name);
         zip.CreateEntryFromFile(archive, "feed/" + archiveName);
+        if (input.SourceFeed is not null)
+        {
+            await using var source = zip.CreateEntry("package-source.json").Open();
+            await JsonSerializer.SerializeAsync(source, new { input.SourceFeed, input.NuGetId, input.Version, input.Sha512 }, PortalJson.Options, ct);
+        }
         return new OperationResult(Plan: JsonSerializer.SerializeToElement(plan, PortalJson.Options));
     }
 

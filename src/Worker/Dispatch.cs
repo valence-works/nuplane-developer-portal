@@ -3,7 +3,13 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Worker;
 
-public sealed class RunnerClient(HttpClient client)
+public interface IRunnerClient
+{
+    Task<RunnerReply> CreateOrGetAsync(OperationInput input, CancellationToken ct);
+    Task<RunnerReply> GetAsync(Operation operation, CancellationToken ct);
+}
+
+public sealed class RunnerClient(HttpClient client) : IRunnerClient
 {
     private static string Job(Guid org, Guid project, Guid op) => $"jobs/{org}/{project}/{op}";
 
@@ -39,7 +45,7 @@ public sealed class DispatchFailpoint(string? marker)
 
 public static class DispatchOperationHandler
 {
-    public static async Task Handle(DispatchOperation request, PortalDb db, RunnerClient runner, DispatchFailpoint failpoint,
+    public static async Task Handle(DispatchOperation request, PortalDb db, IRunnerClient runner, DispatchFailpoint failpoint,
         CancellationToken ct)
     {
         var op = await db.Operations.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == request.OrganizationId &&

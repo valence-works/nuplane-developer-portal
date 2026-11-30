@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { request, type Project } from '../api'
 import { LiveWork, ProgressBadge, QueueMessage, useLiveWork } from './LiveWork'
 
@@ -12,6 +12,15 @@ export function BuildProject({ project, token }: { project: Project; token: stri
     return query.get('project') === project.id ? query.get('operation')?.toLowerCase() ?? null : null
   })
   const base = `/api/orgs/${project.organizationId}/projects/${project.id}`
+
+  const [feedEnabled, setFeedEnabled] = useState(false)
+
+  useEffect(() => {
+    const requestScope = new AbortController()
+    void request<{ enabled: boolean }>(`${base}/feed`, { signal: requestScope.signal })
+      .then(response => setFeedEnabled(response.enabled), () => undefined)
+    return () => requestScope.abort()
+  }, [base])
 
   const { snapshot, selectedId: receivedId, connection, reconnect } = useLiveWork(base, id, logsOpen)
   const operation = snapshot?.selected?.id === id ? snapshot?.selected : undefined
@@ -48,6 +57,8 @@ export function BuildProject({ project, token }: { project: Project; token: stri
 
   const plan = operation?.result?.plan
   const image = operation?.kind === 'Publish' ? operation.result?.image : undefined
+  const registry = image?.split('/')[0]
+  const registryLogin = registry?.endsWith('.azurecr.io') ? `az acr login --name ${registry.split('.')[0]}\n` : ''
   return <div className="grid grid-cols-1 gap-5">
     <div>
       <p className="mb-1 text-sm font-semibold text-brand">{project.organization} / Image projects</p>
@@ -68,6 +79,24 @@ export function BuildProject({ project, token }: { project: Project; token: stri
         <button className="primary" disabled={!file || busy}>Review build plan</button>
       </form>
     </section>
+    {feedEnabled && <section className="panel">
+      <h2>Use a package from the connected feed</h2>
+      <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => {
+        event.preventDefault()
+        const values = new FormData(event.currentTarget)
+        void run(async () => {
+          const pkg = await request<{ id: string }>(`${base}/packages/from-feed`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': token },
+            body: JSON.stringify({ packageId: values.get('packageId'), version: values.get('version') }),
+          })
+          return post(`/plans/${pkg.id}`)
+        })
+      }}>
+        <label className="grid gap-1">Package ID<input className="field" name="packageId" maxLength={100} required /></label>
+        <label className="grid gap-1">Version<input className="field" name="version" maxLength={100} required /></label>
+        <button className="primary" disabled={busy}>Review feed build plan</button>
+      </form>
+    </section>}
     {error && <p className="notice" role="alert">{error}</p>}
     <LiveWork items={snapshot?.items} connection={connection} selectedId={id} onSelect={select} onReconnect={reconnect} />
     {id && <section className="panel grid grid-cols-1 gap-3">
@@ -97,7 +126,7 @@ export function BuildProject({ project, token }: { project: Project; token: stri
       </>}
       {image && <div>
         <p className="mb-2 font-semibold">Run locally</p>
-        <pre data-testid="candidate-commands">{`docker pull ${image}\ndocker run --rm -p 127.0.0.1:8080:8080 ${image}`}</pre>
+        <pre data-testid="candidate-commands">{`${registryLogin}docker pull ${image}\ndocker run --rm -p 127.0.0.1:8080:8080 ${image}`}</pre>
         <a className="secondary mt-3 inline-block" href="http://127.0.0.1:8080/demo/hello" target="_blank" rel="noreferrer">
           Open sample endpoint
         </a>

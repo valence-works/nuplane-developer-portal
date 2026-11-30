@@ -242,6 +242,10 @@ namespace Persistence.Migrations.SqlServer
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("SourceFeed")
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)");
+
                     b.Property<string>("Version")
                         .IsRequired()
                         .HasMaxLength(100)
