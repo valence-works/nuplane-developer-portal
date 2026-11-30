@@ -2,6 +2,7 @@
   <PropertyGroup><AssemblyName>Nuplane.Portal.Runner</AssemblyName></PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Persistence/Persistence.csproj" />
+    <PackageReference Include="NuGet.Packaging" />
     <PackageReference Include="Nuplane.ImageBuilder" />
   </ItemGroup>
 </Project>

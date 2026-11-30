@@ -61,7 +61,7 @@ public static partial class BuildEndpoints
         try
         {
             return await RegisterPackageAsync(project, db, artifacts,
-                (stream, token) => feed.CopyPackageAsync(id, normalized, resource, stream, token), deadline.Token,
+                (stream, token) => feed.CopyPackageAsync(id, normalized, resource, stream, UploadLimit, token), deadline.Token,
                 (id, normalized), source);
         }
         catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or CryptographicException ||
@@ -83,7 +83,7 @@ public static partial class BuildEndpoints
         try
         {
             var versions = await feed.ReadVersionsAsync(id, resource, timeout.Token);
-            return versions is null ? Results.NotFound(new { error = $"The package was not found in {resource?.Name ?? "the portal default feed"}." }) : Results.Ok(versions);
+            return versions is null ? Results.NotFound(new { error = $"The package was not found in {resource?.Name ?? "the portal default feed"}." }) : Results.Ok(versions.Reverse().Take(200));
         }
         catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or CryptographicException ||
             (error is OperationCanceledException && !ct.IsCancellationRequested))
@@ -192,7 +192,7 @@ public static partial class BuildEndpoints
         var platform = config["Portal:Platform"] ?? (RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "linux/arm64" : "linux/amd64");
         var input = new OperationInput(project.OrganizationId, project.Id, Guid.NewGuid(), upload.Id, OperationKind.Plan,
             null, upload.PackageId, upload.Version, upload.Sha512, project.BaseImage, project.ShellSettings, platform, upload.SourceFeed,
-            project.Revision, destination);
+            project.Revision, destination, project.FeedId);
         return await EnqueueAsync(input, http, db, ct);
     }
 

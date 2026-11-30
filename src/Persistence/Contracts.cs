@@ -8,9 +8,23 @@ public sealed record OperationInput(
     Guid OrganizationId, Guid ProjectId, Guid OperationId, Guid PackageId, OperationKind Kind,
     Guid? ParentId, string NuGetId, string Version, string Sha512,
     string BaseImage, string ShellSettings, string Platform, string? SourceFeed = null,
-    int ProjectRevision = 0, PublicationTarget? Destination = null);
+    int ProjectRevision = 0, PublicationTarget? Destination = null, Guid? DependencyFeedId = null,
+    RunnerFeedAccess? FeedAccess = null);
 
 public sealed record PublicationTarget(Guid RegistryId, string Host, string Repository);
+public sealed record RunnerFeedAccess(Uri Endpoint, string Grant);
+
+public static partial class PackageIdentity
+{
+    public const int DependencyArchiveLimit = 64 * 1024 * 1024;
+    public static bool IsId(string id) => IdPattern().IsMatch(id);
+    public static bool IsVersion(string version) => VersionPattern().IsMatch(version);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\A[a-z0-9_][a-z0-9_.-]{0,99}\z")]
+    private static partial System.Text.RegularExpressions.Regex IdPattern();
+    [System.Text.RegularExpressions.GeneratedRegex(@"\A[0-9][a-z0-9.-]{0,99}\z")]
+    private static partial System.Text.RegularExpressions.Regex VersionPattern();
+}
 
 public sealed record RunnerReply(string ExecutionId, string State, OperationResult? Result = null, string? Error = null, ExecutionStage? Stage = null);
 public sealed record OperationResult(JsonElement? Plan = null, string? Image = null, string? Digest = null, string? Destination = null,

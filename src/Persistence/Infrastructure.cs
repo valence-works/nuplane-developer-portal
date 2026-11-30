@@ -33,6 +33,7 @@ public static class Infrastructure
         }
         else throw new InvalidOperationException("Portal:Database must be Sqlite or SqlServer.");
         host.Services.AddSingleton<WorkspaceCredentials>();
+        host.Services.AddSingleton<PlanFeedGrants>();
 
         if (config["Azure:BlobServiceEndpoint"] is { Length: > 0 } blobEndpoint)
         {

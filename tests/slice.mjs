@@ -153,6 +153,24 @@ try {
   }
   run(['dotnet', 'pack', 'src/HelloFeature', '-o', directory, '--nologo'])
   const archive = await readFile(resolve(directory, 'Acme.Hello.0.1.0.nupkg'))
+  run(['python3', '-c', `
+from pathlib import Path
+from sys import argv
+from zipfile import ZipFile
+root = Path(argv[1])
+with ZipFile(root / 'Acme.Hello.0.1.0.nupkg') as original, ZipFile(root / 'workspace-root.nupkg', 'w') as package:
+    for entry in original.infolist():
+        data = original.read(entry)
+        if entry.filename == 'Acme.Hello.nuspec':
+            data = data.replace(b'</group>', b'<dependency id="Acme.FeedOnly" version="[1.0.0]" /></group>', 1)
+        package.writestr(entry, data)
+with ZipFile(root / 'feed-only.nupkg', 'w') as package:
+    package.writestr('Acme.FeedOnly.nuspec', '<package><metadata><id>Acme.FeedOnly</id><version>1.0.0</version><authors>Test</authors><description>Private dependency</description></metadata></package>')
+    package.writestr('lib/net10.0/_._', '')
+`, directory])
+  const workspaceArchive = await readFile(resolve(directory, 'workspace-root.nupkg'))
+  const feedOnly = await readFile(resolve(directory, 'feed-only.nupkg'))
+  let workspaceReads = 0
   const feedToken = randomBytes(24).toString('hex')
   const workspaceToken = randomBytes(24).toString('hex')
   const feedAuth = 'Basic ' + Buffer.from('nuplane:' + feedToken).toString('base64')
@@ -160,6 +178,7 @@ try {
   let feedOrigin
   feed = createServer((request, response) => {
     const prefix = request.url.startsWith('/workspace/') ? '/workspace' : ''
+    if (prefix) workspaceReads++
     if (request.headers.authorization !== (prefix ? workspaceAuth : feedAuth)) {
       response.writeHead(401).end()
     } else if (request.url === prefix + '/v3/index.json') {
@@ -171,7 +190,12 @@ try {
     } else if (request.url === '/workspace/packages/elsa.activities.bpmn/index.json') {
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ versions: ['4.0.38-preview', '4.0.39-preview'] }))
     } else if (request.url === prefix + '/packages/acme.hello/0.1.0/acme.hello.0.1.0.nupkg') {
-      response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': archive.length }).end(archive)
+      const selected = prefix ? workspaceArchive : archive
+      response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': selected.length }).end(selected)
+    } else if (request.url === '/workspace/packages/acme.feedonly/index.json') {
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ versions: ['1.0.0'] }))
+    } else if (request.url === '/workspace/packages/acme.feedonly/1.0.0/acme.feedonly.1.0.0.nupkg') {
+      response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': feedOnly.length }).end(feedOnly)
     } else response.writeHead(404).end()
   })
   await new Promise((resolve, reject) => feed.once('error', reject).listen(0, '127.0.0.1', resolve))
@@ -180,15 +204,16 @@ try {
   const releaseVerification = resolve(directory, 'release-verification.txt')
   start('Runner', runnerPort, { ...common, Runner__Registry: repositoryHost, Testing__ReleaseVerificationFile: releaseVerification })
   await checkHttp(runnerUrl + '/health')
+  const workspaceKey = randomBytes(32).toString('base64')
   start('Portal', portalPort, {
     ...common, Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development',
     Feed__ServiceIndex: feedOrigin + '/v3/index.json', Feed__ReadToken: feedToken, Feed__AllowLoopback: 'true',
-    Workspace__CredentialKey: randomBytes(32).toString('base64'), Workspace__DevelopmentRegistry: repositoryHost,
+    Workspace__CredentialKey: workspaceKey, Workspace__DevelopmentRegistry: repositoryHost,
     Portal__Seed: 'true', Identity__OperatorSubjects__0: '33333333-3333-4333-8333-333333333333', ASPNETCORE_WEBROOT: resolve(root, 'src/Web/dist'),
   })
   await checkHttp(portalUrl + '/health')
   const marker = resolve(directory, 'accepted-before-crash.txt')
-  const workerEnv = { ...common, Runner__Endpoint: runnerUrl + '/' }
+  const workerEnv = { ...common, Runner__Endpoint: runnerUrl + '/', Runner__PortalEndpoint: portalUrl + '/', Workspace__CredentialKey: workspaceKey }
   const worker = start('Worker', workerPort, { ...workerEnv, Testing__PauseDispatchFile: marker })
   await checkHttp(`http://127.0.0.1:${workerPort}/health`)
 
@@ -583,9 +608,22 @@ try {
   await managed.page.getByRole('button', { name: 'Plan from acme.hello 0.1.0' }).click()
   const reviewed = await waitNewOperation(managed, stale)
   await waitStatus(managed, reviewed)
+  const approved = await managed.context.request.get(managed.api + '/operations/' + reviewed + '/inputs')
+  assert.equal(approved.status(), 200)
+  const approvedFile = resolve(directory, 'offline-inputs.zip')
+  await writeFile(approvedFile, await approved.body())
+  const evidence = JSON.parse(run(['unzip', '-p', approvedFile, 'package-sources.json']))
+  const dependency = evidence.find(pkg => pkg.id === 'acme.feedonly')
+  assert.equal(dependency.version, '1.0.0')
+  assert.equal(dependency.source, feedOrigin + '/workspace/v3/index.json')
+  assert.ok(run(['unzip', '-l', approvedFile]).includes('feed/acme.feedonly.1.0.0.nupkg'))
+  const config = run(['unzip', '-p', approvedFile, 'NuGet.Config'])
+  assert.ok(config.includes('value="feed"') && !config.includes(workspaceToken) && !config.includes(feedOrigin))
+  const afterPlanning = workspaceReads
   await managed.page.getByRole('button', { name: 'Build image' }).click()
   const managedBuild = await waitNewOperation(managed, reviewed)
   await waitStatus(managed, managedBuild)
+  assert.equal(workspaceReads, afterPlanning)
   await setDestination('workspace/future')
   await managed.page.getByRole('button', { name: 'Publish candidate' }).click()
   const managedPublish = await waitNewOperation(managed, managedBuild)

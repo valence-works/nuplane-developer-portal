@@ -51,6 +51,8 @@ app.AddProject<Projects.Worker>("worker")
     .WithEnvironment("Portal__Artifacts", root)
     .WithEnvironment("Runner__Token", token)
     .WithEnvironment("Runner__Endpoint", "http://localhost:5317/")
+    .WithEnvironment("Runner__PortalEndpoint", "http://localhost:5316/")
+    .WithEnvironment("Workspace__CredentialKey", workspaceKey)
     .WaitFor(runner)
     .WaitFor(portal);
 app.AddViteApp("web", "../Web").WithEndpoint("http", endpoint =>

@@ -10,7 +10,7 @@
 
 | Step | What you do |
 | --- | --- |
-| **Choose a package** | Upload a `.nupkg` to your organization's image project, or select an exact version from the feed configured for Azure staging. |
+| **Choose a package** | Upload a `.nupkg` to your organization's image project, or select an exact version from the project's assigned feed. |
 | **Review the plan** | Inspect the resolved dependencies, base image, and CShells settings. Download the build inputs to reproduce the plan with the CLI. |
 | **Build and verify** | Start the build after reviewing the plan. **Live work** shows queued and executing operations, the current stage, and streaming logs. |
 | **Publish and run** | Publish the verified candidate to the registry, then copy its digest-pinned Docker commands. The sample HTTP feature serves `/demo/hello`. |
@@ -44,6 +44,8 @@ After accepting an owner invitation, use **Base images**, **Package feeds**, **C
 
 Project changes require a fresh plan for the next build. An existing build keeps its reviewed inputs and publishing destination.
 
+Plans resolve each dependency from the assigned project feed when it provides that package ID, with NuGet.org used for other package IDs. The downloadable inputs include the locked graph, package archives, and source and checksum for each archive. The build restores from those reviewed archives.
+
 Aspire runs the React and Tailwind UI, the ASP.NET Core and CShells API, the Wolverine worker, and the image runner. Keycloak handles sign-in. EF Core uses SQLite by default, and local data and build artifacts live under `.artifacts/dev`. The local registry is unauthenticated and listens on loopback. The local runner shares your Docker daemon and is intended for trusted development inputs.
 
 ## Manage organization access
@@ -57,6 +59,8 @@ Owners can review members and pending invitations, revoke links, switch members 
 For a pilot, configure the Keycloak users or federated identities, turn on email verification, and set `Identity:OperatorSubjects` to the approved Keycloak subject IDs. Invite issuers copy links and share them privately. Recipients must sign in with the verified email on the link. An invitation expires after seven days and can be accepted once. An operator can replace a pending first-owner invitation before it is used, which invalidates the old link.
 
 ## Exercise the first slice
+
+The end-to-end harness also uses Python 3 and `unzip` to prepare a private NuGet feed fixture and inspect the exported build inputs.
 
 ```sh
 dotnet build Nuplane.Portal.slnx

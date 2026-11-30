@@ -18,7 +18,8 @@ public sealed class JobJournal(ArtifactPaths paths)
         var accepted = AcceptedFile(directory);
         var serialized = PortalJson.Encode(input);
         await CreateOnceAsync(accepted, serialized, ct);
-        if (await File.ReadAllTextAsync(accepted, ct) != serialized)
+        var previous = PortalJson.Decode<OperationInput>(await File.ReadAllTextAsync(accepted, ct));
+        if (previous with { FeedAccess = null } != input with { FeedAccess = null })
             throw new InvalidOperationException("The attempt is already assigned to different inputs.");
         return (await ReadAsync(directory, input.OperationId, ct))!;
     }
