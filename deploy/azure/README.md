@@ -23,6 +23,14 @@ Staging keeps one worker replica warm at 0.75 vCPU and 1.5 GiB and uses S0 for t
 
 The worker also moves the `stable` tag. The portal serializes promotions per repository and checks the current digest against the reviewed digest before writing. Use the portal as the writer of that tag to coordinate concurrent promotions.
 
+## Deliver organization invitations
+
+Deploy `invitation-email.bicep` to create Azure Communication Services Email with an Azure-managed sender domain. Create an SMTP username linked to a dedicated Microsoft Entra application and scope its email role to the Communication Services resource. Both Nuplane and Keycloak use `smtp.azurecomm.net` on port 587 with STARTTLS. Use the return value `sender` as the From address. [Azure SMTP authentication](https://learn.microsoft.com/azure/communication-services/quickstarts/email/send-email-smtp/smtp-authentication)
+
+Configure the shared customer realm's SMTP settings. Create a confidential `nuplane-invitations` client with service accounts enabled and interactive flows disabled. Give its service account the realm-management `manage-users` role in the customer realm. Allow the portal's HTTPS origin followed by `/invite/return/*` as the redirect URI. Keycloak emails password setup to new users and confirms ownership of the address. The portal sends the organization link directly to existing users.
+
+Pass `invitationSmtpSender`, `invitationSmtpUsername`, and the secure `invitationSmtpPassword` and `invitationKeycloakSecret` to `portal-host.bicep`. Update the SMTP secret in both services when rotating it. Organization owners can send or resend from **Organization access**. Resending replaces the previous link. The app records submission to the mail provider, and owners can retry if the submission fails. Keycloak password-setup links expire after 30 minutes at most, while portal invitations expire after seven days.
+
 ## Package the runner
 
 ```sh

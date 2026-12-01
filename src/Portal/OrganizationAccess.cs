@@ -13,6 +13,7 @@ internal static class OrganizationAccess
         access.MapPut("/members/{member:guid}", UpdateMemberAsync);
         access.MapDelete("/members/{member:guid}", RemoveMemberAsync);
         access.MapDelete("/invitations/{invitation:guid}", RevokeInvitationAsync);
+        access.MapPost("/invitations/{invitation:guid}/resend", OnboardingEndpoints.ResendAsync);
     }
 
     internal static async ValueTask<object?> RequireOwnerAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
@@ -62,7 +63,8 @@ internal static class OrganizationAccess
         return Results.Ok(new
         {
             Self = self, Members = members.Select(PublicMember),
-            Invitations = invitations.Select(row => new { row.Id, row.Email, Role = row.Role.ToString(),
+            EmailDeliveryEnabled = http.Features.Get<PortalHostServices>()!.Provider.GetRequiredService<InvitationEmail>().Enabled,
+            Invitations = invitations.Select(row => new { row.Id, row.Email, Role = row.Role.ToString(), row.EmailSentUtc,
                 ExpiresUtc = DateTime.SpecifyKind(row.ExpiresUtc, DateTimeKind.Utc) })
         });
     }
@@ -116,7 +118,7 @@ internal static class OrganizationAccess
         return Results.Ok(new { Id = invitation });
     }
 
-    private static IQueryable<OrganizationInvitation> PendingInvitations(PortalDb db, Guid org, TimeProvider clock) =>
+    internal static IQueryable<OrganizationInvitation> PendingInvitations(PortalDb db, Guid org, TimeProvider clock) =>
         db.Invitations.Where(row => row.OrganizationId == org && row.RevokedUtc == null && row.RedeemedUtc == null &&
             row.ExpiresUtc > clock.GetUtcNow().UtcDateTime);
 

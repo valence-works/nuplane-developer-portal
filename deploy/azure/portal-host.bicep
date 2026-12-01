@@ -22,6 +22,13 @@ param operatorSubject string
 param feedServiceIndex string
 param feedContentHosts array = []
 param feedUsesBlobIdentity bool = false
+param invitationSmtpSender string = ''
+param invitationSmtpHost string = 'smtp.azurecomm.net'
+param invitationSmtpUsername string = ''
+@secure()
+param invitationSmtpPassword string = ''
+@secure()
+param invitationKeycloakSecret string = ''
 @secure()
 param portalDatabase string
 @secure()
@@ -91,6 +98,19 @@ var contentHosts = [for (host, index) in feedContentHosts: {
 }]
 var workspaceSecrets = empty(workspaceCredentialKey) ? [] : [{ name: 'workspace-key', value: workspaceCredentialKey }]
 var workspaceKeyEnv = empty(workspaceCredentialKey) ? [] : [{ name: 'Workspace__CredentialKey', secretRef: 'workspace-key' }]
+var invitationEmailEnabled = !empty(invitationSmtpSender) && !empty(invitationSmtpUsername) && !empty(invitationSmtpPassword) && !empty(invitationKeycloakSecret)
+var invitationSecrets = invitationEmailEnabled ? [
+  { name: 'invitation-smtp', value: invitationSmtpPassword }
+  { name: 'invitation-keycloak', value: invitationKeycloakSecret }
+] : []
+var invitationEnv = invitationEmailEnabled ? [
+  { name: 'InvitationEmail__PortalOrigin', value: 'https://${environmentName}-portal.${environment.properties.defaultDomain}' }
+  { name: 'InvitationEmail__Sender', value: invitationSmtpSender }
+  { name: 'InvitationEmail__SmtpHost', value: invitationSmtpHost }
+  { name: 'InvitationEmail__SmtpUsername', value: invitationSmtpUsername }
+  { name: 'InvitationEmail__SmtpPassword', secretRef: 'invitation-smtp' }
+  { name: 'InvitationEmail__KeycloakClientSecret', secretRef: 'invitation-keycloak' }
+] : []
 resource portal 'Microsoft.App/containerApps@2025-01-01' = {
   name: '${environmentName}-portal'
   location: location
@@ -107,7 +127,7 @@ resource portal 'Microsoft.App/containerApps@2025-01-01' = {
       secrets: concat([
         { name: 'database', value: portalDatabase }
         { name: 'identity', value: identityClientSecret }
-      ], empty(feedReadToken) ? [] : [{ name: 'feed', value: feedReadToken }], workspaceSecrets)
+      ], empty(feedReadToken) ? [] : [{ name: 'feed', value: feedReadToken }], workspaceSecrets, invitationSecrets)
     }
     template: {
       scale: { minReplicas: 1, maxReplicas: 1 }
@@ -130,7 +150,7 @@ resource portal 'Microsoft.App/containerApps@2025-01-01' = {
           { name: 'Feed__UseBlobIdentity', value: string(feedUsesBlobIdentity) }
           { name: 'Portal__Platform', value: 'linux/amd64' }
           { name: 'Workspace__AzureRegistries', value: string(!empty(workspaceCredentialKey)) }
-        ], empty(feedReadToken) ? [] : [{ name: 'Feed__ReadToken', secretRef: 'feed' }], contentHosts, workspaceKeyEnv)
+        ], empty(feedReadToken) ? [] : [{ name: 'Feed__ReadToken', secretRef: 'feed' }], contentHosts, workspaceKeyEnv, invitationEnv)
       }]
     }
   }

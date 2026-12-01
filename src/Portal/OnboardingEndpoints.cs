@@ -74,7 +74,7 @@ internal static partial class OnboardingEndpoints
             if (!await db.Organizations.AnyAsync(x => x.Slug == slug, ct)) throw;
             return SlugTaken();
         }
-        return Created(invitation, token);
+        return new InvitationResponse(db, invitation, org.Name, token);
     }
 
     private static async Task<IResult> ReplaceOwnerInviteAsync(string slug, InviteRequest request, ClaimsPrincipal user,
@@ -87,19 +87,19 @@ internal static partial class OnboardingEndpoints
         var previous = await (from invite in db.Invitations
             join org in db.Organizations on invite.OrganizationId equals org.Id
             where org.Slug == slug && invite.IsFirstOwner && invite.RedeemedUtc == null && invite.RevokedUtc == null
-            select invite).SingleOrDefaultAsync(ct);
+            select new { Invitation = invite, org.Name }).SingleOrDefaultAsync(ct);
         if (previous is null)
             return Results.NotFound(new { error = "This organization has no first-owner invitation to replace." });
 
-        var (replacement, token) = Issue(previous.OrganizationId, email, MembershipRole.Owner, user, clock, isFirstOwner: true);
-        previous.RevokedUtc = replacement.CreatedUtc;
+        var (replacement, token) = Issue(previous.Invitation.OrganizationId, email, MembershipRole.Owner, user, clock, isFirstOwner: true);
+        previous.Invitation.RevokedUtc = replacement.CreatedUtc;
         db.Invitations.Add(replacement);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException)
         {
             return Results.Conflict(new { error = "This invitation just changed. Check its status and try again." });
         }
-        return Created(replacement, token);
+        return new InvitationResponse(db, replacement, previous.Name, token);
     }
 
     private static async Task<IResult> InviteAsync(Guid org, InviteRequest request, ClaimsPrincipal user,
@@ -110,9 +110,28 @@ internal static partial class OnboardingEndpoints
             return Results.BadRequest(new { error = "Enter a valid email address and organization role." });
 
         var (invitation, token) = Issue(org, email, role, user, clock);
+        var organization = await db.Organizations.Where(row => row.Id == org).Select(row => row.Name).SingleAsync(ct);
         db.Invitations.Add(invitation);
         await db.SaveChangesAsync(ct);
-        return Created(invitation, token);
+        return new InvitationResponse(db, invitation, organization, token);
+    }
+
+    internal static async Task<IResult> ResendAsync(Guid org, Guid invitation, HttpContext http, PortalDb db,
+        TimeProvider clock, CancellationToken ct)
+    {
+        var email = http.Features.Get<PortalHostServices>()!.Provider.GetRequiredService<InvitationEmail>();
+        if (!email.Enabled) return Results.NotFound();
+        var previous = await OrganizationAccess.PendingInvitations(db, org, clock)
+            .SingleOrDefaultAsync(row => row.Id == invitation, ct);
+        if (previous is null) return NoLongerActive();
+
+        var organization = await db.Organizations.Where(row => row.Id == org).Select(row => row.Name).SingleAsync(ct);
+        var (replacement, token) = Issue(org, previous.Email, previous.Role, http.User, clock, previous.IsFirstOwner);
+        previous.RevokedUtc = replacement.CreatedUtc;
+        db.Invitations.Add(replacement);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return NoLongerActive(); }
+        return new InvitationResponse(db, replacement, organization, token);
     }
 
     private static async Task<IResult> PreviewAsync(InviteToken request, ClaimsPrincipal user, PortalDb db,
@@ -157,7 +176,7 @@ internal static partial class OnboardingEndpoints
     }
 
     private static Task<OrganizationInvitation?> FindAsync(InviteToken request, PortalDb db, CancellationToken ct) =>
-        request.Token is { Length: 43 } token && TokenPattern().IsMatch(token)
+        request.Token is { } token && IsInvitationToken(token)
             ? db.Invitations.SingleOrDefaultAsync(x => x.TokenHash == Hash(token), ct)
             : Task.FromResult<OrganizationInvitation?>(null);
 
@@ -193,8 +212,38 @@ internal static partial class OnboardingEndpoints
             && email == parsed.Address ? email : null;
     }
 
-    private static IResult Created(OrganizationInvitation invite, string token) =>
-        Results.Json(new { invite.Id, invite.OrganizationId, invite.Email, Role = invite.Role.ToString(), invite.ExpiresUtc, Token = token }, statusCode: 201);
+    private static bool IsInvitationToken(string? token) => token is { Length: 43 } && TokenPattern().IsMatch(token);
+
+    private sealed class InvitationResponse(PortalDb db, OrganizationInvitation invite, string organization, string token)
+        : IResult, IStatusCodeHttpResult
+    {
+        public int? StatusCode => StatusCodes.Status201Created;
+
+        public async Task ExecuteAsync(HttpContext http)
+        {
+            // Execute after the owner authorization filter has committed the invitation.
+            var host = http.Features.Get<PortalHostServices>()!.Provider;
+            var delivery = host.GetRequiredService<InvitationEmail>();
+            var sent = delivery.Enabled && await delivery.SendAsync(invite, organization, token, http.RequestAborted);
+            if (sent)
+            {
+                var now = host.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
+                try
+                {
+                    await db.Invitations.Where(row => row.Id == invite.Id)
+                        .ExecuteUpdateAsync(set => set.SetProperty(row => row.EmailSentUtc, now), CancellationToken.None);
+                }
+                catch (Exception error) when (error is System.Data.Common.DbException or TimeoutException)
+                {
+                    host.GetRequiredService<ILogger<InvitationResponse>>()
+                        .LogWarning("Could not save the send time for invitation {InvitationId} ({ErrorType}).", invite.Id, error.GetType().Name);
+                }
+            }
+            await Results.Json(new { invite.Id, invite.OrganizationId, invite.Email, Role = invite.Role.ToString(),
+                invite.ExpiresUtc, Token = sent ? null : token, EmailDelivery = !delivery.Enabled ? "manual" : sent ? "sent" : "unconfirmed" },
+                statusCode: StatusCode).ExecuteAsync(http);
+        }
+    }
 
     private static IResult SlugTaken() => Results.Conflict(new { error = "This organization slug is already in use." });
     private static IResult AlreadyMember() => Results.Conflict(new { error = "This account already belongs to the organization." });
