@@ -182,6 +182,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const watchArchives = new Map(await Promise.all(['0.1.2', '0.1.3']
     .map(async version => [version, await readFile(resolve(directory, `watch-${version}.nupkg`))])))
   let watchVersions = []
+  let holdWatchVersions
   let workspaceReads = 0
   const feedToken = randomBytes(24).toString('hex')
   const workspaceToken = randomBytes(24).toString('hex')
@@ -198,8 +199,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
         resources: [{ '@type': 'PackageBaseAddress/3.0.0', '@id': feedOrigin + prefix + '/packages/' }],
       }))
     } else if (request.url === prefix + '/packages/acme.hello/index.json') {
-      response.writeHead(200, { 'Content-Type': 'application/json' })
-        .end(JSON.stringify({ versions: prefix ? ['0.1.0', ...watchVersions] : ['0.1.0'] }))
+      const body = JSON.stringify({ versions: prefix ? ['0.1.0', ...watchVersions] : ['0.1.0'] })
+      const send = () => response.writeHead(200, { 'Content-Type': 'application/json' }).end(body)
+      if (prefix && holdWatchVersions) holdWatchVersions(send)
+      else send()
     } else if (request.url === '/workspace/packages/elsa.activities.bpmn/index.json') {
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ versions: ['4.0.38-preview', '4.0.39-preview'] }))
     } else if (request.url === prefix + '/packages/acme.hello/0.1.0/acme.hello.0.1.0.nupkg') {
@@ -796,9 +799,25 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(await admin.getByLabel('Include prereleases').isChecked(), false)
   await admin.getByRole('button', { name: 'Save package watch' }).click()
   await admin.getByText('Package watch saved.').waitFor()
+  let replyToWatch
+  holdWatchVersions = send => { replyToWatch = send; holdWatchVersions = undefined }
   watchVersions = ['0.1.2', '0.1.9-preview', '0.2.0']
+  await until(() => replyToWatch, 'Automatic feed lookup did not start')
+  const setWatchEnabled = async enabled => {
+    const watch = (await automaticSettings()).watch
+    const response = await owner.context.request.put(watchApi, {
+      headers: { 'X-CSRF': owner.csrfToken }, data: { ...watch, enabled },
+    })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  try { await setWatchEnabled(false) }
+  finally { replyToWatch() }
   await managed.page.goto(portalUrl + '?project=' + configured.id)
   const compatiblePlan = managed.page.getByRole('button', { name: /Automatic Plan · acme.hello 0.1.2/ })
+  await managed.page.getByText('No queued or executing work.', { exact: true }).waitFor()
+  await delay(2400)
+  assert.equal(await compatiblePlan.count(), 0)
+  await setWatchEnabled(true)
   await compatiblePlan.click()
   const compatibleId = await waitNewOperation(managed, null)
   await stop(restartedWorker, 'SIGKILL')
