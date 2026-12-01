@@ -5,8 +5,8 @@ type Member = {
   id: string; displayName: string | null; email: string | null; role: MembershipRole
   canBuild: boolean; canPublish: boolean; revision: number
 }
-type PendingInvitation = { id: string; email: string; role: MembershipRole; expiresUtc: string }
-type Access = { self: string; members: Member[]; invitations: PendingInvitation[] }
+type PendingInvitation = { id: string; email: string; role: MembershipRole; expiresUtc: string; emailSentUtc: string | null }
+type Access = { self: string; members: Member[]; invitations: PendingInvitation[]; emailDeliveryEnabled: boolean }
 type Confirmation = { kind: 'member' | 'invitation'; id: string }
 
 function memberName(member: Member) {
@@ -80,6 +80,16 @@ export function OrganizationMembers({ organization, token, invitationsRevision, 
     }, 'Invitation revoked.')
   }
 
+  function resendInvitation(invitation: PendingInvitation) {
+    void run(async () => {
+      const { emailDelivery } = await request<{ emailDelivery: string }>(`${root}/invitations/${invitation.id}/resend`, {
+        method: 'POST', headers: { 'X-CSRF': token },
+      })
+      refresh()
+      if (emailDelivery !== 'sent') throw new Error('Email delivery could not be confirmed. You can resend the new invitation.')
+    }, 'Invitation emailed with a new link.')
+  }
+
   function isLastOwner(member: Member) {
     return member.role === 'Owner' && access?.members.filter(row => row.role === 'Owner').length === 1
   }
@@ -133,11 +143,16 @@ export function OrganizationMembers({ organization, token, invitationsRevision, 
             <div className="min-w-0">
               <strong className="wrap-anywhere">{invite.email}</strong>
               <p className="text-sm text-muted">{invite.role} · Expires <time dateTime={invite.expiresUtc}>{new Date(invite.expiresUtc).toLocaleDateString()}</time></p>
+              {invite.emailSentUtc && <p className="text-sm text-muted">Email sent</p>}
             </div>
-            <button type="button" className="secondary" disabled={busy} onClick={() => {
-              setEditing(undefined)
-              setConfirmation({ kind: 'invitation', id: invite.id })
-            }}>Revoke</button>
+            <div className="flex flex-wrap gap-2">
+              {access.emailDeliveryEnabled && <button type="button" className="secondary" disabled={busy}
+                onClick={() => resendInvitation(invite)}>{invite.emailSentUtc ? 'Resend email' : 'Send email'}</button>}
+              <button type="button" className="secondary" disabled={busy} onClick={() => {
+                setEditing(undefined)
+                setConfirmation({ kind: 'invitation', id: invite.id })
+              }}>Revoke</button>
+            </div>
           </div>
           {confirmation?.kind === 'invitation' && confirmation.id === invite.id && <Confirm label="Revoke invitation" busy={busy}
             cancel={() => setConfirmation(undefined)} confirm={() => revokeInvitation(invite)}>

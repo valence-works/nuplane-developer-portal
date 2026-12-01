@@ -39,6 +39,7 @@ public sealed class OrganizationInvitation
     public required string InvitedBySubject { get; init; }
     public DateTime CreatedUtc { get; init; }
     public DateTime ExpiresUtc { get; init; }
+    public DateTime? EmailSentUtc { get; set; }
     public DateTime? RevokedUtc { get; set; }
     public DateTime? RedeemedUtc { get; set; }
     public string? RedeemedByIssuer { get; set; }

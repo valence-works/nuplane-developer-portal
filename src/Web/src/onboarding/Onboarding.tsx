@@ -19,7 +19,7 @@ export function clearInvitation() {
   sessionStorage.removeItem(inviteKey)
 }
 
-type Invite = { token: string; email: string; expiresUtc: string }
+type Invite = { token: string | null; email: string; expiresUtc: string; emailDelivery: 'manual' | 'sent' | 'unconfirmed' }
 type Preview = { organization: string; role: 'Owner' | 'Developer' }
 
 function post<T>(path: string, csrfToken: string, body: object, signal?: AbortSignal) {
@@ -77,7 +77,7 @@ function InviteForm({ title, button, submit, children }: {
   const [error, setError] = useState('')
   const [copyStatus, setCopyStatus] = useState('')
   const [busy, setBusy] = useState(false)
-  const url = invite && `${location.origin}/#invite=${encodeURIComponent(invite.token)}`
+  const url = invite?.token && `${location.origin}/#invite=${encodeURIComponent(invite.token)}`
 
   async function issue(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -107,6 +107,12 @@ function InviteForm({ title, button, submit, children }: {
       <button className="primary" disabled={busy}>{button}</button>
     </form>
     {error && <p className="notice mt-3" role="alert">{error}</p>}
+    {invite?.emailDelivery === 'sent' && <p className="mt-3 text-success" role="status">
+      Invitation emailed to <strong>{invite.email}</strong>.
+    </p>}
+    {invite?.emailDelivery === 'unconfirmed' && <p className="notice mt-3" role="alert">
+      Email delivery could not be confirmed. Resend the invitation to try again.
+    </p>}
     {invite && url && <div className="mt-3 grid gap-2">
       <p>Share this private link with <strong>{invite.email}</strong>. It expires {new Date(invite.expiresUtc).toLocaleDateString()}.</p>
       <div className="flex flex-wrap items-end gap-2">

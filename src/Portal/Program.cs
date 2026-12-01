@@ -25,6 +25,9 @@ builder.Services.AddHttpClient<ConfiguredFeed>().ConfigurePrimaryHttpMessageHand
 builder.Services.AddHttpClient(WorkspaceNetwork.Client).RedactLoggedHeaders(_ => true).ConfigurePrimaryHttpMessageHandler(services =>
     WorkspaceNetwork.CreateHandler(services.GetRequiredService<IWebHostEnvironment>(), services.GetRequiredService<IConfiguration>()));
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<InvitationEmail>();
+builder.Services.AddHttpClient(nameof(InvitationEmail)).RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddHostedService<AutomaticBuildService>();
 builder.Services.AddHttpClient<ContainerRegistryReleases>(client => client.Timeout = TimeSpan.FromSeconds(15))
     .RedactLoggedHeaders(_ => true)
@@ -89,6 +92,13 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapGet("/health", () => Results.Ok());
+app.MapGet(InvitationEmail.ReturnPath, (HttpContext http) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    http.Response.Headers["Referrer-Policy"] = "no-referrer";
+    // The browser carries the invitation fragment to the redirect destination.
+    return Results.LocalRedirect("/");
+});
 app.MapRunnerFeed();
 app.MapGet("/auth/login", (string? returnQuery) =>
 {

@@ -241,6 +241,16 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await checkHttp(`http://127.0.0.1:${workerPort}/health`)
 
   browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE || undefined })
+  const invitationContext = await browser.newContext()
+  try {
+    const page = await invitationContext.newPage()
+    await page.goto(portalUrl + '/invite/return/#invite=' + randomBytes(32).toString('base64url'))
+    await page.getByRole('heading', { name: 'Organization invitation' }).waitFor()
+    assert.equal(page.url(), portalUrl + '/')
+    await page.reload()
+    await page.getByRole('heading', { name: 'Organization invitation' }).waitFor()
+  } finally { await invitationContext.close() }
+
   const themeContext = await browser.newContext({ colorScheme: 'dark' })
   try {
     const page = await themeContext.newPage()
