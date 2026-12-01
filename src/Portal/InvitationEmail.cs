@@ -108,18 +108,23 @@ internal sealed class InvitationEmail(IConfiguration configuration, IHttpClientF
         }, ct);
         if (response.StatusCode != HttpStatusCode.Conflict)
             response.EnsureSuccessStatusCode();
-        return await FindAccountAsync(http, email, ct)
+        var account = await FindAccountAsync(http, email, ct)
             ?? throw new InvalidOperationException("The invited Keycloak account could not be resolved.");
+        if (response.IsSuccessStatusCode && !IsInvitationAccount(account))
+            throw new InvalidOperationException("Keycloak did not persist the invitation provisioning marker.");
+        return account;
     }
 
     private async Task<bool> NeedsPasswordAsync(HttpClient http, Account user, CancellationToken ct)
     {
-        if (user.Attributes?.TryGetValue(Provisioned, out var value) != true || value is not ["true"] ||
-            user.RequiredActions?.Contains(UpdatePassword, StringComparer.Ordinal) != true)
+        if (!IsInvitationAccount(user) || user.RequiredActions?.Contains(UpdatePassword, StringComparer.Ordinal) != true)
             return false;
         var credentials = await http.GetFromJsonAsync<JsonElement[]>(AdminPath($"users/{Uri.EscapeDataString(user.Id)}/credentials"), ct);
         return credentials is { Length: 0 };
     }
+
+    private static bool IsInvitationAccount(Account user) =>
+        user.Attributes?.TryGetValue(Provisioned, out var value) == true && value is ["true"];
 
     private string AdminPath(string path)
     {

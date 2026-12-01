@@ -29,6 +29,8 @@ Deploy `invitation-email.bicep` to create Azure Communication Services Email wit
 
 Configure the shared customer realm's SMTP settings. Create a confidential `nuplane-invitations` client with service accounts enabled and interactive flows disabled. Give its service account the realm-management `manage-users` role in the customer realm. Allow the portal's HTTPS origin followed by `/invite/return/*` as the redirect URI. Keycloak emails password setup to new users and confirms ownership of the address. The portal sends the organization link directly to existing users.
 
+Add `nuplane-invite-provisioned` under the realm's user profile attributes. Give only administrators permission to view and edit it. Nuplane uses the attribute to restrict password setup to accounts created by its invitation service.
+
 Pass `invitationSmtpSender`, `invitationSmtpUsername`, and the secure `invitationSmtpPassword` and `invitationKeycloakSecret` to `portal-host.bicep`. Update the SMTP secret in both services when rotating it. Organization owners can send or resend from **Organization access**. Resending replaces the previous link. The app records submission to the mail provider, and owners can retry if the submission fails. Keycloak password-setup links expire after 30 minutes at most, while portal invitations expire after seven days.
 
 ## Package the runner
