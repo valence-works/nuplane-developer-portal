@@ -48,6 +48,10 @@ Plans resolve each dependency from the assigned project feed when it provides th
 
 Open **Releases** to compare any published candidate in the current repository with `stable`. The comparison shows package versions, base image digests, CShells settings, and build verification logs. Organization owners can assign **Project maintainers**. Owners and assigned maintainers can promote a candidate, including a previous digest, after reviewing both digests. Promotion history records the actor, previous digest, proposed digest, and result.
 
+Automatic builds are off by default. In the project, enable **Automatic builds** and watch the root package of a verified explicit build. Enter an allowed NuGet version range and choose whether to admit prereleases. The portal uses the newest eligible feed version and the pinned base image, shell settings, and dependency archives of the last verified explicit build. **Live work** shows the automatic candidate or the dependency changes that need an explicit build. Verify a fresh explicit build after changing the project settings. Candidate publication and promotion still require their existing actions.
+
+Automatic builds need a baseline with archived dependency checksums. Verify a fresh explicit build if the baseline predates dependency archives. If an automatic attempt fails, open it in **Live work** and choose **Review explicit build** to try the same package version with the current project settings.
+
 Aspire runs the React and Tailwind UI, the ASP.NET Core and CShells API, the Wolverine worker, and the image runner. Keycloak handles sign-in. EF Core uses SQLite by default, and local data and build artifacts live under `.artifacts/dev`. The local registry is unauthenticated and listens on loopback. The local runner shares your Docker daemon and is intended for trusted development inputs.
 
 ## Manage organization access

@@ -11,6 +11,8 @@ internal static class RunnerRequest
         input.Platform is "linux/amd64" or "linux/arm64" &&
         input.NuGetId is { } packageId && PackageIdentity.IsId(packageId) &&
         input.Version is { } version && PackageIdentity.IsVersion(version) &&
+        (input.Automatic is null || (input.DependencyFeedId.HasValue && input.Automatic.BaselinePlanId != Guid.Empty &&
+            input.Automatic.BaselineBuildId != Guid.Empty && input.Automatic.WatchRevision > 0)) &&
         ValidFeedAccess(input);
 
     private static bool ValidFeedAccess(OperationInput input)

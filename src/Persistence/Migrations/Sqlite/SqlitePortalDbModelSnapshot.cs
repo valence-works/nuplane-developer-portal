@@ -119,6 +119,14 @@ namespace Persistence.Migrations.Sqlite
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("AutomaticBaselineId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AutomaticPlanKey")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime?>("CompletedUtc")
                         .HasColumnType("TEXT");
 
@@ -154,6 +162,10 @@ namespace Persistence.Migrations.Sqlite
                         .HasColumnType("INTEGER");
 
                     b.HasKey("OrganizationId", "ProjectId", "Id");
+
+                    b.HasIndex("AutomaticPlanKey")
+                        .IsUnique()
+                        .HasFilter("[AutomaticPlanKey] IS NOT NULL");
 
                     b.HasIndex("Status", "CreatedUtc");
 
@@ -317,6 +329,39 @@ namespace Persistence.Migrations.Sqlite
                     b.HasIndex("OrganizationId", "MemberId");
 
                     b.ToTable("ProjectMaintainers");
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ProjectPackageWatch", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IncludePrerelease")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PackageId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("VersionRange")
+                        .IsRequired()
+                        .HasMaxLength(240)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("OrganizationId", "ProjectId");
+
+                    b.ToTable("PackageWatches");
                 });
 
             modelBuilder.Entity("Nuplane.Portal.Persistence.StablePromotion", b =>
@@ -501,6 +546,15 @@ namespace Persistence.Migrations.Sqlite
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Nuplane.Portal.Persistence.ImageProject", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ProjectPackageWatch", b =>
+                {
                     b.HasOne("Nuplane.Portal.Persistence.ImageProject", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId", "ProjectId")

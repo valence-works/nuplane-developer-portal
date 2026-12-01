@@ -15,12 +15,14 @@ case "$claim_code" in
 esac
 
 printf '%s' "$NU_JOB" | base64 --decode > job.json
-read -r org project operation package parent kind < <(python3 - <<'PY'
+read -r org project operation package parent kind baseline < <(python3 - <<'PY'
 import json, uuid
 with open('job.json') as f:
     job = json.load(f)
 keys = ['organizationId', 'projectId', 'operationId', 'packageId', 'parentId']
-print(*(uuid.UUID(job[k]).hex if job[k] is not None else '-' for k in keys), job['kind'])
+automatic = job.get('automatic')
+print(*(uuid.UUID(job[k]).hex if job[k] is not None else '-' for k in keys), job['kind'],
+      uuid.UUID(automatic['baselinePlanId']).hex if automatic else '-')
 PY
 )
 workspace="workspace/$org/$project"
@@ -29,6 +31,10 @@ mkdir -p "$result"
 if [[ "$kind" == 0 ]]; then
   mkdir -p "$workspace/packages"
   mv source "$workspace/packages/$package.nupkg"
+  if [[ "$baseline" != '-' ]]; then
+    mkdir -p "$workspace/jobs/$baseline"
+    mv baseline.zip "$workspace/jobs/$baseline/inputs.zip"
+  fi
   output=inputs.zip
 elif [[ "$kind" == 1 ]]; then
   mkdir -p "$workspace/jobs/$parent"
@@ -56,7 +62,13 @@ while kill -0 "$runner_pid" >/dev/null 2>&1; do
 done
 wait "$runner_pid" || status=$?
 if [[ -f "$result/build.log" ]]; then put "$result/build.log" "$NU_LOG_URL" || true; fi
-if [[ "$status" == 0 ]]; then put "$result/$output" "$NU_OUTPUT_URL"; fi
+if [[ "$status" == 0 ]]; then
+  if [[ -f "$result/$output" ]]; then
+    put "$result/$output" "$NU_OUTPUT_URL"
+  elif [[ "$kind" != 0 || "$baseline" == '-' ]]; then
+    exit 1
+  fi
+fi
 # Readers treat result.json as the commit marker for the previous transfer.
 if [[ -f "$result/result.json" ]]; then put "$result/result.json" "$NU_RESULT_URL"; fi
 exit "$status"

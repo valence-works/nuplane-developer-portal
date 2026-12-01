@@ -167,9 +167,22 @@ with ZipFile(root / 'Acme.Hello.0.1.0.nupkg') as original, ZipFile(root / 'works
 with ZipFile(root / 'feed-only.nupkg', 'w') as package:
     package.writestr('Acme.FeedOnly.nuspec', '<package><metadata><id>Acme.FeedOnly</id><version>1.0.0</version><authors>Test</authors><description>Private dependency</description></metadata></package>')
     package.writestr('lib/net10.0/_._', '')
+for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
+    with ZipFile(root / 'Acme.Hello.0.1.0.nupkg') as original, ZipFile(root / f'watch-{version}.nupkg', 'w') as package:
+        for entry in original.infolist():
+            data = original.read(entry)
+            if entry.filename == 'Acme.Hello.nuspec':
+                data = data.replace(b'<version>0.1.0</version>', f'<version>{version}</version>'.encode(), 1)
+                if dependency:
+                    data = data.replace(b'</group>', b'<dependency id="Acme.FeedOnly" version="[1.0.0]" /></group>', 1)
+            package.writestr(entry, data)
 `, directory])
   const workspaceArchive = await readFile(resolve(directory, 'workspace-root.nupkg'))
   const feedOnly = await readFile(resolve(directory, 'feed-only.nupkg'))
+  const watchArchives = new Map(await Promise.all(['0.1.2', '0.1.3']
+    .map(async version => [version, await readFile(resolve(directory, `watch-${version}.nupkg`))])))
+  let watchVersions = []
+  let holdWatchVersions
   let workspaceReads = 0
   const feedToken = randomBytes(24).toString('hex')
   const workspaceToken = randomBytes(24).toString('hex')
@@ -186,7 +199,10 @@ with ZipFile(root / 'feed-only.nupkg', 'w') as package:
         resources: [{ '@type': 'PackageBaseAddress/3.0.0', '@id': feedOrigin + prefix + '/packages/' }],
       }))
     } else if (request.url === prefix + '/packages/acme.hello/index.json') {
-      response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ versions: ['0.1.0'] }))
+      const body = JSON.stringify({ versions: prefix ? ['0.1.0', ...watchVersions] : ['0.1.0'] })
+      const send = () => response.writeHead(200, { 'Content-Type': 'application/json' }).end(body)
+      if (prefix && holdWatchVersions) holdWatchVersions(send)
+      else send()
     } else if (request.url === '/workspace/packages/elsa.activities.bpmn/index.json') {
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ versions: ['4.0.38-preview', '4.0.39-preview'] }))
     } else if (request.url === prefix + '/packages/acme.hello/0.1.0/acme.hello.0.1.0.nupkg') {
@@ -196,7 +212,13 @@ with ZipFile(root / 'feed-only.nupkg', 'w') as package:
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ versions: ['1.0.0'] }))
     } else if (request.url === '/workspace/packages/acme.feedonly/1.0.0/acme.feedonly.1.0.0.nupkg') {
       response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': feedOnly.length }).end(feedOnly)
-    } else response.writeHead(404).end()
+    } else {
+      const version = /^\/workspace\/packages\/acme\.hello\/(0\.1\.[23])\/acme\.hello\.\1\.nupkg$/.exec(request.url)?.[1]
+      const updated = watchArchives.get(version)
+      if (updated && watchVersions.includes(version))
+        response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': updated.length }).end(updated)
+      else response.writeHead(404).end()
+    }
   })
   await new Promise((resolve, reject) => feed.once('error', reject).listen(0, '127.0.0.1', resolve))
   feedOrigin = `http://127.0.0.1:${feed.address().port}`
@@ -206,7 +228,7 @@ with ZipFile(root / 'feed-only.nupkg', 'w') as package:
   await checkHttp(runnerUrl + '/health')
   const workspaceKey = randomBytes(32).toString('base64')
   start('Portal', portalPort, {
-    ...common, Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development',
+    ...common, Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development', AutomaticBuilds__PollSeconds: '1',
     Feed__ServiceIndex: feedOrigin + '/v3/index.json', Feed__ReadToken: feedToken, Feed__AllowLoopback: 'true',
     Workspace__CredentialKey: workspaceKey, Workspace__DevelopmentRegistry: repositoryHost,
     Portal__Seed: 'true', Identity__OperatorSubjects__0: '33333333-3333-4333-8333-333333333333', ASPNETCORE_WEBROOT: resolve(root, 'src/Web/dist'),
@@ -454,7 +476,7 @@ with ZipFile(root / 'feed-only.nupkg', 'w') as package:
   const started = await readFile(resolve(jobDir, 'started.json'), 'utf8')
 
   await stop(worker, 'SIGKILL')
-  start('Worker', workerPort, workerEnv, 'Worker-restarted')
+  const restartedWorker = start('Worker', workerPort, workerEnv, 'Worker-restarted')
   const executing = await waitStatus(developer, buildId, 'Running')
   assert.equal(executing.externalExecutionId, executionId)
   const badge = developer.page.getByTestId('operation-status')
@@ -762,6 +784,83 @@ with ZipFile(root / 'feed-only.nupkg', 'w') as package:
   await admin.getByRole('button', { name: 'Remove maintainer pilot-dev', exact: true }).click()
   await admin.getByRole('button', { name: 'Make maintainer pilot-dev', exact: true }).waitFor()
   assert.equal((await promote(developer, publishTwo.id, secondDigest, firstDigest)).status(), 403)
+  const watchApi = managed.api + '/automatic-builds'
+  const automaticSettings = async () => (await (await owner.context.request.get(watchApi)).json())
+  assert.equal((await automaticSettings()).watch, null)
+  assert.equal((await automaticSettings()).baseline.buildId, buildTwo.id)
+  assert.equal((await contoso.context.request.get(watchApi)).status(), 404)
+  assert.equal((await developer.context.request.put(watchApi, {
+    headers: { 'X-CSRF': developer.csrfToken }, data: { enabled: true, packageId: 'Acme.Hello', versionRange: '[0.1.2,0.2.0)' },
+  })).status(), 403)
+  await admin.goto(portalUrl + '?project=' + configured.id)
+  await admin.getByText('Automatic builds', { exact: true }).click()
+  await admin.getByLabel('Enable automatic builds').check()
+  await admin.getByLabel('Allowed version range').fill('[0.1.2,0.2.0)')
+  assert.equal(await admin.getByLabel('Include prereleases').isChecked(), false)
+  await admin.getByRole('button', { name: 'Save package watch' }).click()
+  await admin.getByText('Package watch saved.').waitFor()
+  let replyToWatch
+  holdWatchVersions = send => { replyToWatch = send; holdWatchVersions = undefined }
+  watchVersions = ['0.1.2', '0.1.9-preview', '0.2.0']
+  await until(() => replyToWatch, 'Automatic feed lookup did not start')
+  const setWatchEnabled = async enabled => {
+    const watch = (await automaticSettings()).watch
+    const response = await owner.context.request.put(watchApi, {
+      headers: { 'X-CSRF': owner.csrfToken }, data: { ...watch, enabled },
+    })
+    assert.equal(response.status(), 200, await response.text())
+  }
+  try { await setWatchEnabled(false) }
+  finally { replyToWatch() }
+  await managed.page.goto(portalUrl + '?project=' + configured.id)
+  const compatiblePlan = managed.page.getByRole('button', { name: /Automatic Plan · acme.hello 0.1.2/ })
+  await managed.page.getByText('No queued or executing work.', { exact: true }).waitFor()
+  await delay(2400)
+  assert.equal(await compatiblePlan.count(), 0)
+  await setWatchEnabled(true)
+  await compatiblePlan.click()
+  const compatibleId = await waitNewOperation(managed, null)
+  await stop(restartedWorker, 'SIGKILL')
+  start('Worker', workerPort, workerEnv, 'Worker-automatic-restarted')
+  const draft = await waitStatus(managed, compatibleId)
+  assert.equal(draft.automaticBaselineId, buildTwo.id)
+  assert.equal(draft.result.automaticReviewReason, null)
+  async function dependencySnapshot(planId) {
+    const response = await managed.context.request.get(managed.api + '/operations/' + planId + '/inputs')
+    assert.equal(response.status(), 200)
+    const bundle = resolve(directory, planId + '.zip')
+    await writeFile(bundle, await response.body())
+    return JSON.parse(run(['unzip', '-p', bundle, 'package-sources.json'])).filter(pkg => pkg.id !== 'acme.hello')
+  }
+  assert.deepEqual(await dependencySnapshot(compatibleId), await dependencySnapshot(planTwo.id))
+  const automatic = managed.page.getByRole('button', { name: /Automatic Build · acme.hello 0.1.2/ })
+  await automatic.click()
+  const automaticId = await waitNewOperation(managed, compatibleId)
+  const verified = await waitStatus(managed, automaticId)
+  assert.equal(verified.automaticBaselineId, buildTwo.id)
+  localImages.push('nuplane-local/candidate:' + id(automaticId))
+  assert.equal((await automaticSettings()).baseline.buildId, buildTwo.id)
+  assert.equal(await compatiblePlan.count(), 1)
+  assert.equal(await automatic.count(), 1)
+  watchVersions = ['0.1.2', '0.1.3', '0.1.9-preview', '0.2.0']
+  await managed.page.getByRole('button', { name: /Automatic Plan · acme.hello 0.1.3/ }).click()
+  const blockedId = await waitNewOperation(managed, automaticId)
+  const blocked = await waitStatus(managed, blockedId)
+  assert.ok(blocked.result.automaticReviewReason)
+  assert.deepEqual(blocked.result.dependencyChanges.find(item => item.packageId === 'acme.feedonly'),
+    { packageId: 'acme.feedonly', previousVersion: null, proposedVersion: '1.0.0', archiveChanged: false })
+  assert.equal((await command(developer, new URL(managed.api + '/builds/' + blockedId).pathname)).status(), 409)
+  assert.equal(await managed.page.getByRole('button', { name: /Automatic Build · acme.hello 0.1.3/ }).count(), 0)
+  await managed.page.getByRole('button', { name: 'Review explicit build' }).click()
+  const explicitId = await waitNewOperation(managed, blockedId)
+  assert.equal((await waitStatus(managed, explicitId)).automaticBaselineId, null)
+  assert.equal((await automaticSettings()).baseline.buildId, buildTwo.id)
+  await managed.page.getByRole('button', { name: 'Build image', exact: true }).click()
+  const explicitBuildId = await waitNewOperation(managed, explicitId)
+  await waitStatus(managed, explicitBuildId)
+  assert.equal((await automaticSettings()).baseline.buildId, explicitBuildId)
+  localImages.push('nuplane-local/candidate:' + id(explicitBuildId))
+  console.log(`${provider}: compatible automatic build, worker-crash deduplication, blocked dependency changes, and explicit baseline advancement passed.`)
   await managed.page.goto(portalUrl + '?project=' + configured.id + '&operation=' + managedPublish)
   await resources.getByRole('link', { name: 'Organization access', exact: true }).click()
   await memberList.waitFor()

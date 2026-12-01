@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { request, type Project, type StoredPackage } from '../api'
 import { LiveWork, ProgressBadge, QueueMessage, useLiveWork } from './LiveWork'
+import { AutomaticBuildWatch } from './AutomaticBuildWatch'
 
 export function BuildProject({ project, token, view, operationId: id, onSelect, packageAction, releaseAction, projectPicker, canBuild, canPublish }: {
   project: Project; token: string; view: 'project' | 'packages'; operationId: string | null;
@@ -164,16 +165,34 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
       <div className="flex flex-wrap gap-2">{releaseAction()}{canBuild && packageAction}</div>
     </header>
     {error && <p className="notice" role="alert">{error}</p>}
+    <AutomaticBuildWatch base={base} token={token} />
     <div className={id ? 'workspace-build workspace-build-selected' : 'workspace-build'}>
       {id && <section className="panel grid min-w-0 grid-cols-1 gap-3" aria-label="Operation details">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2>{operation?.kind === 'Publish' ? 'Published candidate' : operation?.kind === 'Build' ? 'Build record' : 'Build plan'}</h2>
           <span aria-live="polite" data-testid="operation-status">
-            {operation ? <ProgressBadge status={operation.status} stage={operation.stage} /> : operationUnavailable ? 'Operation unavailable' : 'Loading…'}
+            {operation?.result?.automaticReviewReason ? 'Needs explicit build' : operation
+              ? <ProgressBadge status={operation.status} stage={operation.stage} /> : operationUnavailable ? 'Operation unavailable' : 'Loading…'}
           </span>
         </div>
         {operation && <div className="text-sm text-muted empty:hidden"><QueueMessage status={operation.status} /></div>}
         {operation?.error && <p className="notice" role="alert">{operation.error}</p>}
+        {operation?.automaticBaselineId && operation.kind !== 'Publish' && <p className="text-sm text-muted">
+          Automatic build using <button type="button" className="font-semibold text-brand" onClick={() => select(operation.automaticBaselineId!)}>the verified explicit baseline</button>.
+        </p>}
+        {operation?.result?.automaticReviewReason && <div className="grid gap-3">
+          <p className="notice">{operation.result.automaticReviewReason}</p>
+          {!!operation.result.dependencyChanges?.length && <ul aria-label="Dependency changes" className="divide-y divide-line">
+            {operation.result.dependencyChanges.map(change => <li key={change.packageId} className="flex flex-wrap gap-2 py-2">
+              <strong>{change.packageId}</strong> <code>{change.previousVersion ?? 'Absent'} → {change.proposedVersion ?? 'Absent'}</code>
+              {change.archiveChanged && <span>Archive contents changed</span>}
+            </li>)}
+          </ul>}
+        </div>}
+        {canBuild && operation?.automaticBaselineId && operation.kind !== 'Publish' &&
+          (operation.status === 'Failed' || operation.result?.automaticReviewReason) &&
+          <button type="button" className="primary justify-self-start" disabled={busy}
+            onClick={() => void run(() => post(`/plans/${operation.packageId}`))}>Review explicit build</button>}
         {plan && <>
           <p>Platform <code>{plan.platform}</code></p>
           <p>Base digest <code className="wrap-anywhere">{plan.baseImageDigest}</code></p>
@@ -184,7 +203,8 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
           </ul>
           <div className="flex flex-wrap gap-3">
             <a className="secondary" href={`${base}/operations/${id}/inputs`}>Download build inputs</a>
-            {canBuild && <button className="primary" disabled={busy || stalePlan} onClick={() => void run(() => post(`/builds/${id}`))}>Build image</button>}
+            {canBuild && !operation?.automaticBaselineId && <button className="primary" disabled={busy || stalePlan}
+              onClick={() => void run(() => post(`/builds/${id}`))}>Build image</button>}
           </div>
         </>}
         {operation?.kind === 'Build' && operation.status === 'Succeeded' && <>

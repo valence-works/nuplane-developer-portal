@@ -66,6 +66,17 @@ public sealed class ProjectMaintainer
     public Guid MemberId { get; init; }
 }
 
+public sealed class ProjectPackageWatch
+{
+    public Guid OrganizationId { get; init; }
+    public Guid ProjectId { get; init; }
+    public bool Enabled { get; set; }
+    public required string PackageId { get; set; }
+    public required string VersionRange { get; set; }
+    public bool IncludePrerelease { get; set; }
+    public int Revision { get; set; }
+}
+
 public sealed class StablePromotion
 {
     public Guid Id { get; init; }
@@ -127,6 +138,8 @@ public sealed class Operation
     public required string InputJson { get; init; }
     public string? ResultJson { get; set; }
     public string? Error { get; set; }
+    public Guid? AutomaticBaselineId { get; init; }
+    public string? AutomaticPlanKey { get; init; }
     public DateTime CreatedUtc { get; init; } = DateTime.UtcNow;
 }
 
@@ -137,6 +150,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<OrganizationInvitation> Invitations => Set<OrganizationInvitation>();
     public DbSet<ImageProject> Projects => Set<ImageProject>();
     public DbSet<ProjectMaintainer> ProjectMaintainers => Set<ProjectMaintainer>();
+    public DbSet<ProjectPackageWatch> PackageWatches => Set<ProjectPackageWatch>();
     public DbSet<StablePromotion> StablePromotions => Set<StablePromotion>();
     public DbSet<WorkspaceResource> Resources => Set<WorkspaceResource>();
     public DbSet<PackageVersion> Packages => Set<PackageVersion>();
@@ -220,6 +234,8 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
         });
         model.Entity<Operation>(entity =>
         {
+            entity.Property(x => x.AutomaticPlanKey).HasMaxLength(64).IsUnicode(false);
+            entity.HasIndex(x => x.AutomaticPlanKey).IsUnique().HasFilter("[AutomaticPlanKey] IS NOT NULL");
             entity.HasKey(x => new { x.OrganizationId, x.ProjectId, x.Id });
             entity.HasOne<PackageVersion>().WithMany()
                 .HasForeignKey(x => new { x.OrganizationId, x.ProjectId, Id = x.PackageId })
@@ -230,6 +246,15 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
             entity.HasIndex(x => new { x.OrganizationId, x.ProjectId, x.Kind, x.ParentId }).IsUnique();
             entity.HasIndex(x => new { x.Status, x.CreatedUtc });
             entity.HasIndex(x => new { x.OrganizationId, x.ProjectId, x.Status, x.CreatedUtc });
+        });
+        model.Entity<ProjectPackageWatch>(entity =>
+        {
+            entity.HasKey(x => new { x.OrganizationId, x.ProjectId });
+            entity.Property(x => x.PackageId).HasMaxLength(100);
+            entity.Property(x => x.VersionRange).HasMaxLength(240);
+            entity.Property(x => x.Revision).IsConcurrencyToken();
+            entity.HasOne<ImageProject>().WithMany().HasForeignKey(x => new { x.OrganizationId, x.ProjectId })
+                .OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<ProjectMaintainer>(entity =>
         {
