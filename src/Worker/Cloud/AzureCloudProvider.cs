@@ -152,7 +152,7 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
         using var request = new HttpRequestMessage(method, $"https://management.azure.com{path}?api-version=2025-01-01");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
         if (etag is not null) request.Headers.IfMatch.Add(etag);
-        if (patch is not null) request.Content = JsonContent.Create(patch, new MediaTypeHeaderValue("application/merge-patch+json"));
+        if (patch is not null) request.Content = JsonContent.Create(patch);
         return await http.SendAsync(request, ct);
     }
 
