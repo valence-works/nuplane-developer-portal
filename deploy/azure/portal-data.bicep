@@ -1,6 +1,7 @@
 targetScope = 'resourceGroup'
 
 param location string = resourceGroup().location
+param portalDatabaseServiceObjective string = 'S0'
 @secure()
 param sqlAdministratorPassword string
 
@@ -34,7 +35,7 @@ resource databases 'Microsoft.Sql/servers/databases@2023-08-01-preview' = [for d
   parent: server
   name: dbName
   location: location
-  sku: dbName == 'portal' ? { name: 'S1', tier: 'Standard' } : { name: 'Basic', tier: 'Basic' }
+  sku: dbName == 'portal' ? { name: portalDatabaseServiceObjective, tier: 'Standard' } : { name: 'Basic', tier: 'Basic' }
   properties: { maxSizeBytes: 2147483648 }
 }]
 

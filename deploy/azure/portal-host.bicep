@@ -5,6 +5,8 @@ param environmentName string = 'nuplane-staging'
 param registryName string
 param portalImage string
 param workerImage string
+param workerCpu string = '0.75'
+param workerMemory string = '1.5Gi'
 param portalIdentityName string = 'nuplane-portal'
 param workerIdentityName string = 'nuplane-build-worker'
 param publisherIdentityName string = 'nuplane-image-publisher'
@@ -156,7 +158,7 @@ resource worker 'Microsoft.App/containerApps@2025-01-01' = {
       containers: [{
         name: 'worker'
         image: workerImage
-        resources: { cpu: 1, memory: '2Gi' }
+        resources: { cpu: json(workerCpu), memory: workerMemory }
         env: concat(common, [
           { name: 'ConnectionStrings__Portal', secretRef: 'database' }
           { name: 'Azure__IdentityClientId', value: workerIdentity.properties.clientId }
