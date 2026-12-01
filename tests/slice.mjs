@@ -238,7 +238,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   feedOrigin = `http://127.0.0.1:${feed.address().port}`
   await checkHttp(issuer + '/.well-known/openid-configuration')
   const releaseVerification = resolve(directory, 'release-verification.txt')
-  start('Runner', runnerPort, { ...common, Runner__Registry: repositoryHost, Testing__ReleaseVerificationFile: releaseVerification })
+  start('Runner', runnerPort, { ...common, Runner__Registry: repositoryHost,
+    ...(cloud ? {} : { Testing__ReleaseVerificationFile: releaseVerification }) })
   await checkHttp(runnerUrl + '/health')
   const workspaceKey = randomBytes(32).toString('base64')
   start('Portal', portalPort, {
