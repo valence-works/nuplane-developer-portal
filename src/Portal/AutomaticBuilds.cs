@@ -142,10 +142,10 @@ internal sealed class AutomaticBuildService(IServiceScopeFactory scopes, IConfig
             var result = PortalJson.Decode<OperationResult>(pendingPlan.ResultJson!);
             if (input.Automatic?.WatchRevision == watch.Revision && result is { Plan: not null, AutomaticReviewReason: null })
             {
-                await BuildEndpoints.QueueAsync(input with
+                await QueueIfCurrentAsync(input with
                 {
                     OperationId = Guid.NewGuid(), ParentId = pendingPlan.Id, Kind = OperationKind.Build
-                }, db, services.GetRequiredService<IDbContextOutbox>(), ct);
+                }, db, services, project, watch, ct);
                 return;
             }
         }
@@ -179,7 +179,21 @@ internal sealed class AutomaticBuildService(IServiceScopeFactory scopes, IConfig
             Version = package.Version, Sha512 = package.Sha512, SourceFeed = resource.Address, BaseImage = pinnedBase,
             DependencyFeedId = resource.Id, FeedAccess = null, Automatic = new(baseline.Id, planId, watch.Revision)
         };
-        await BuildEndpoints.QueueAsync(draft, db, services.GetRequiredService<IDbContextOutbox>(), ct, key);
+        await QueueIfCurrentAsync(draft, db, services, project, watch, ct, key);
+    }
+
+    private static async Task QueueIfCurrentAsync(OperationInput input, PortalDb db, IServiceProvider services, ImageProject project,
+        ProjectPackageWatch watch, CancellationToken ct, string? key = null)
+    {
+        var current = await db.PackageWatches.SingleOrDefaultAsync(row => row.OrganizationId == watch.OrganizationId &&
+            row.ProjectId == watch.ProjectId && row.Enabled && row.Revision == watch.Revision, ct);
+        if (current is null) return;
+
+        // Include both revision checks in the outbox save so a concurrent edit rolls back the operation and its message.
+        db.Entry(current).Property(row => row.Enabled).IsModified = true;
+        db.Entry(project).Property(row => row.Revision).IsModified = true;
+        try { await BuildEndpoints.QueueAsync(input, db, services.GetRequiredService<IDbContextOutbox>(), ct, key); }
+        catch (DbUpdateConcurrencyException) { }
     }
 
     internal static Task<Operation?> BaselineAsync(PortalDb db, ImageProject project, CancellationToken ct) =>

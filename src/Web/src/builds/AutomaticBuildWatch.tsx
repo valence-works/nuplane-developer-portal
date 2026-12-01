@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { request } from '../api'
 
 type Watch = { enabled: boolean; packageId: string; versionRange: string; includePrerelease: boolean; revision: number }
@@ -13,22 +13,32 @@ export function AutomaticBuildWatch({ base, token }: { base: string; token: stri
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const loadSequence = useRef(0)
   const url = base + '/automatic-builds'
 
   async function load() {
+    const sequence = ++loadSequence.current
+    setLoading(true)
     setError('')
     try {
       const current = await request<Settings>(url)
+      if (sequence !== loadSequence.current) return false
       setSettings(current)
       setDraft(current.watch ?? {
         enabled: false, packageId: current.baseline?.packageId ?? '', versionRange: '', includePrerelease: false, revision: 0,
       })
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not load automatic build settings.') }
+      return true
+    } catch (reason) {
+      if (sequence === loadSequence.current)
+        setError(reason instanceof Error ? reason.message : 'Could not load automatic build settings.')
+      return false
+    } finally { if (sequence === loadSequence.current) setLoading(false) }
   }
 
   async function save(event: FormEvent) {
     event.preventDefault()
-    if (!draft) return
+    if (!draft || loading) return
     setBusy(true)
     setNotice('')
     setError('')
@@ -37,8 +47,7 @@ export function AutomaticBuildWatch({ base, token }: { base: string; token: stri
         method: 'PUT', headers: { 'X-CSRF': token, 'Content-Type': 'application/json' },
         body: JSON.stringify(draft),
       })
-      await load()
-      setNotice('Package watch saved.')
+      if (await load()) setNotice('Package watch saved.')
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save this watch.') }
     finally { setBusy(false) }
   }
@@ -56,7 +65,8 @@ export function AutomaticBuildWatch({ base, token }: { base: string; token: stri
       {settings.baseline && !settings.baseline.matchesProject &&
         <p className="text-sm text-muted">Verify a new explicit build to use the current project settings.</p>}
       {!settings.hasAssignedFeed && <p className="text-sm text-muted">Assign a package feed to enable the watch.</p>}
-      {settings.canConfigure && draft ? <form className="grid max-w-xl gap-3" onSubmit={event => void save(event)}>
+      {settings.canConfigure && draft ? <form className="max-w-xl" onSubmit={event => void save(event)}>
+      <fieldset className="grid gap-3" disabled={busy || loading}>
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={draft.enabled} disabled={!settings.hasAssignedFeed && !draft.enabled}
             onChange={event => setDraft({ ...draft, enabled: event.target.checked })} /> Enable automatic builds
@@ -76,7 +86,8 @@ export function AutomaticBuildWatch({ base, token }: { base: string; token: stri
           <input type="checkbox" checked={draft.includePrerelease}
             onChange={event => setDraft({ ...draft, includePrerelease: event.target.checked })} /> Include prereleases
         </label>
-        <button className="primary justify-self-start" disabled={busy}>Save package watch</button>
+        <button className="primary justify-self-start">Save package watch</button>
+      </fieldset>
       </form> : <p>{settings.watch?.enabled
         ? `Watching ${settings.watch.packageId} ${settings.watch.versionRange}` : 'Automatic builds are off.'}</p>}
     </div>}

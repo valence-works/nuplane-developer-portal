@@ -188,9 +188,11 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
               {change.archiveChanged && <span>Archive contents changed</span>}
             </li>)}
           </ul>}
-          {canBuild && <button type="button" className="primary justify-self-start" disabled={busy}
-            onClick={() => void run(() => post(`/plans/${operation.packageId}`))}>Review explicit build</button>}
         </div>}
+        {canBuild && operation?.automaticBaselineId && operation.kind !== 'Publish' &&
+          (operation.status === 'Failed' || operation.result?.automaticReviewReason) &&
+          <button type="button" className="primary justify-self-start" disabled={busy}
+            onClick={() => void run(() => post(`/plans/${operation.packageId}`))}>Review explicit build</button>}
         {plan && <>
           <p>Platform <code>{plan.platform}</code></p>
           <p>Base digest <code className="wrap-anywhere">{plan.baseImageDigest}</code></p>
