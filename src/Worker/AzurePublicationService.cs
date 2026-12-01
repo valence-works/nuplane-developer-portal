@@ -3,7 +3,7 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Worker;
 
-internal sealed class AzurePublicationService(IServiceScopeFactory scopes, ILogger<AzurePublicationService> logger) : BackgroundService
+internal sealed class AzurePublicationService(IServiceScopeFactory scopes, IConfiguration configuration, ILogger<AzurePublicationService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -22,9 +22,12 @@ internal sealed class AzurePublicationService(IServiceScopeFactory scopes, ILogg
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PortalDb>();
-        var operation = await db.Operations.AsNoTracking().Where(op => op.Kind == OperationKind.Publish &&
+        var pending = db.Operations.AsNoTracking().Where(op => op.Kind == OperationKind.Publish &&
                 (op.Status == OperationStatus.Submitted || op.Status == OperationStatus.Running))
-            .OrderBy(op => op.CreatedUtc).FirstOrDefaultAsync(ct);
+            .OrderBy(op => op.CreatedUtc);
+        var operation = configuration["Azure:BatchEndpoint"] is { Length: > 0 }
+            ? await pending.FirstOrDefaultAsync(ct)
+            : (await pending.ToListAsync(ct)).Find(row => ManagedPublicationRunner.IsManaged(PortalJson.Decode<OperationInput>(row.InputJson)));
         if (operation is null) return;
         var input = PortalJson.Decode<OperationInput>(operation.InputJson);
         if (input.OperationId != operation.Id || input.OrganizationId != operation.OrganizationId || input.ProjectId != operation.ProjectId)
@@ -37,15 +40,10 @@ internal sealed class AzurePublicationService(IServiceScopeFactory scopes, ILogg
             error is not HttpRequestException { StatusCode: System.Net.HttpStatusCode.TooManyRequests or >= System.Net.HttpStatusCode.InternalServerError })
         {
             logger.LogWarning("Azure publication {OperationId} failed ({ErrorType}).", operation.Id, error.GetType().Name);
-            var storage = scope.ServiceProvider.GetRequiredService<AzureArtifactStore>();
-            var result = storage.Job(operation.OrganizationId, operation.ProjectId, operation.Id, "result.json");
-            try
-            {
-                await result.UploadAsync(BinaryData.FromObjectAsJson(new RunnerReply(operation.Id.ToString("N"), "Failed",
-                    Error: "Could not publish the verified archive to the configured ACR repository.", Stage: ExecutionStage.PublishingImage),
-                    PortalJson.Options), overwrite: false, cancellationToken: ct);
-            }
-            catch (Azure.RequestFailedException conflict) when (conflict.Status is 409 or 412) { }
+            var storage = scope.ServiceProvider.GetRequiredService<ArtifactStore>();
+            await storage.StorePublicationResultAsync(operation.OrganizationId, operation.ProjectId, operation.Id,
+                new RunnerReply(operation.Id.ToString("N"), "Failed", Error: "Could not publish the verified archive to the configured ACR repository.",
+                    Stage: ExecutionStage.PublishingImage), ct);
         }
     }
 }

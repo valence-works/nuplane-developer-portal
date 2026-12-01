@@ -197,7 +197,7 @@ public static partial class BuildEndpoints
                 row.Id == project.RegistryId && row.Kind == ResourceKind.Registry, ct);
             if (registry is null || project.Repository is null)
                 return Results.Conflict(new { error = "Configure a destination registry before reviewing the plan." });
-            destination = new PublicationTarget(registry.Id, registry.Address, project.Repository);
+            destination = new PublicationTarget(registry.Id, registry.Address, project.Repository, registry.CloudConnectionId.HasValue);
         }
         var platform = config["Portal:Platform"] ?? (RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "linux/arm64" : "linux/amd64");
         var input = new OperationInput(project.OrganizationId, project.Id, Guid.NewGuid(), upload.Id, OperationKind.Plan,

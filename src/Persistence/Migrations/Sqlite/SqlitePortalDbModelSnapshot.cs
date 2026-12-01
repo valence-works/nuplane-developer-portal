@@ -17,6 +17,85 @@ namespace Persistence.Migrations.Sqlite
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.15");
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.CloudOperation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ActiveTarget")
+                        .HasMaxLength(320)
+                        .IsUnicode(false)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("CompletedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Input")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LeaseUntilUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Plan")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RequestedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Result")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ScopeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Target")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .IsUnicode(false)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActiveTarget")
+                        .IsUnique()
+                        .HasFilter("[ActiveTarget] IS NOT NULL");
+
+                    b.HasIndex("OrganizationId", "Kind", "RequestedUtc");
+
+                    b.HasIndex("Status", "LeaseUntilUtc", "RequestedUtc");
+
+                    b.ToTable("CloudOperations");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.ImageProject", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -448,6 +527,9 @@ namespace Persistence.Migrations.Sqlite
                         .HasMaxLength(512)
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("CloudConnectionId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Credential")
                         .HasColumnType("TEXT");
 
@@ -470,6 +552,15 @@ namespace Persistence.Migrations.Sqlite
                         .IsUnique();
 
                     b.ToTable("Resources");
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.CloudOperation", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Nuplane.Portal.Persistence.ImageProject", b =>

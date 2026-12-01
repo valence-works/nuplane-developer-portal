@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 
@@ -13,6 +14,7 @@ internal static class WorkspaceEndpoints
         api.MapGet("/orgs/{org:guid}/workspace/resources", ReadAssignedResourcesAsync);
         var workspace = api.MapGroup("/orgs/{org:guid}/workspace").AddEndpointFilter(RequireOwnerAsync);
         workspace.MapGet("", ReadAsync);
+        workspace.MapCloudRegistries();
         workspace.MapPost("/resources", RegisterAsync);
         workspace.MapPost("/projects", CreateProjectAsync);
         workspace.MapPut("/projects/{project:guid}", UpdateProjectAsync);
@@ -183,6 +185,9 @@ internal static class WorkspaceEndpoints
                 !resources.Exists(row => row.Id == request.FeedId && row.Kind == ResourceKind.Feed)))
             return Bad("Choose resources from this organization, including a base image and a destination registry.");
 
+        if (registry?.CloudConnectionId is not null && !ManagedRegistry.IsRepository(repository!))
+            return Bad("Choose a repository under nuplane/ for a provisioned registry.");
+
         project.Name = name;
         if (baseImage is not null) project.BaseImage = baseImage.Address;
         project.BaseImageId = baseImage?.Id;
@@ -193,7 +198,8 @@ internal static class WorkspaceEndpoints
         return null;
     }
 
-    private static object PublicResource(WorkspaceResource row) => new { row.Id, Kind = row.Kind.ToString(), row.Name, row.Address };
+    internal static object PublicResource(WorkspaceResource row) =>
+        new ResourceView(row.Id, row.Kind.ToString(), row.Name, row.Address, row.CloudConnectionId.HasValue);
     private static object PublicProject(ImageProject row) => new
     {
         row.Id, row.Name, row.BaseImageId, row.FeedId, row.RegistryId, row.Repository, row.ShellSettings, row.Revision
@@ -203,6 +209,8 @@ internal static class WorkspaceEndpoints
     private static IResult DuplicateResource() => Results.Conflict(new { error = "That resource name already exists for this type." });
     private static IResult ProjectChanged() => Results.Conflict(new { error = "The project changed. Reload its settings before saving." });
 
+    private sealed record ResourceView(Guid Id, string Kind, string Name, string Address,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Managed);
     private sealed record RegisterResource(string? Kind, string? Name, string? Address, string? Username, string? Password);
     private sealed record ProjectInput(string? Name, Guid? BaseImageId, Guid? FeedId, Guid? RegistryId, string? Repository, string? ShellSettings, int? Revision);
 }

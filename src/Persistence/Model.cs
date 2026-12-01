@@ -106,6 +106,7 @@ public sealed class WorkspaceResource
     public required string NameKey { get; init; }
     public required string Address { get; init; }
     public string? Credential { get; init; }
+    public Guid? CloudConnectionId { get; init; }
 }
 
 public sealed class PackageVersion
@@ -151,6 +152,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<ImageProject> Projects => Set<ImageProject>();
     public DbSet<ProjectMaintainer> ProjectMaintainers => Set<ProjectMaintainer>();
     public DbSet<ProjectPackageWatch> PackageWatches => Set<ProjectPackageWatch>();
+    public DbSet<CloudOperation> CloudOperations => Set<CloudOperation>();
     public DbSet<StablePromotion> StablePromotions => Set<StablePromotion>();
     public DbSet<WorkspaceResource> Resources => Set<WorkspaceResource>();
     public DbSet<PackageVersion> Packages => Set<PackageVersion>();
@@ -263,6 +265,19 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
                 .OnDelete(DeleteBehavior.Cascade);
             entity.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.OrganizationId, Id = x.MemberId })
                 .HasPrincipalKey(x => new { x.OrganizationId, x.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<CloudOperation>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => x.ActiveTarget).IsUnique().HasFilter("[ActiveTarget] IS NOT NULL");
+            entity.HasIndex(x => new { x.OrganizationId, x.Kind, x.RequestedUtc });
+            entity.HasIndex(x => new { x.Status, x.LeaseUntilUtc, x.RequestedUtc });
+            entity.Property(x => x.ActiveTarget).HasMaxLength(320).IsUnicode(false);
+            entity.Property(x => x.Target).HasMaxLength(320).IsUnicode(false);
+            entity.Property(x => x.ScopeHash).HasMaxLength(64).IsUnicode(false);
+            entity.Property(x => x.Actor).HasMaxLength(254);
+            entity.Property(x => x.Error).HasMaxLength(300);
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<StablePromotion>(entity =>
         {

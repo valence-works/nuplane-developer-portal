@@ -1,0 +1,6 @@
+.git
+.artifacts
+**/bin
+**/obj
+**/node_modules
+src/Web/dist

@@ -1,0 +1,176 @@
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using Azure.Core;
+using Azure.Identity;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+
+namespace Nuplane.Portal.Persistence;
+
+public sealed class CloudConnections(IConfiguration configuration, IEnumerable<CloudConnectionDefinition> definitions)
+{
+    public IEnumerable<CloudConnection> ForOrganization(Guid organization) => configuration.GetSection("Cloud:Connections")
+        .GetChildren().Select(Parse).OfType<CloudConnection>().Where(connection => connection.OrganizationId == organization);
+
+    public CloudConnection? Find(Guid organization, Guid id) => ForOrganization(organization).SingleOrDefault(connection => connection.Id == id);
+
+    // Only operator-configured connections are selectable. A request never supplies a subscription, principal, or cloud URL.
+    private CloudConnection? Parse(IConfigurationSection row)
+    {
+        if (!Guid.TryParse(row.Key, out var id) || !Guid.TryParse(row["OrganizationId"], out var organization) ||
+            row["Name"] is not { Length: > 0 and <= 100 } name || row["Provider"] is not { } provider) return null;
+        var scope = definitions.SingleOrDefault(definition => definition.Provider == provider)?.ReadScope(row);
+        return scope is null ? null : new(id, organization, name, provider, scope);
+    }
+}
+
+public sealed record CloudConnection(Guid Id, Guid OrganizationId, string Name, string Provider, CloudScope Scope)
+{
+    public string ScopeHash => Convert.ToHexStringLower(SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(Scope, Scope.GetType(), PortalJson.Options)));
+}
+
+public abstract class CloudConnectionDefinition
+{
+    public abstract string Provider { get; }
+    public abstract CloudScope? ReadScope(IConfigurationSection settings);
+}
+
+public abstract record CloudScope
+{
+    public abstract string Account { get; }
+    public abstract string Group { get; }
+    public abstract string Region { get; }
+    public abstract CloudDeploymentTarget? DeploymentTarget { get; }
+    public abstract CloudRegistryTarget? RegistryTarget(string name);
+    public abstract string RegistryNameHint { get; }
+}
+
+public sealed record CloudDeploymentTarget(string Id, string Name, string Group, string Container);
+public sealed record CloudRegistryTarget(string Id, string Host, string Description);
+
+public sealed class AzureCloudConnectionDefinition : CloudConnectionDefinition
+{
+    public override string Provider => "azure";
+
+    public override CloudScope? ReadScope(IConfigurationSection settings)
+    {
+        var azure = settings.GetSection("Azure");
+        if (!Guid.TryParse(azure["SubscriptionId"], out var subscription) || !Guid.TryParse(azure["TenantId"], out var tenant) ||
+            !Guid.TryParse(azure["PublisherPrincipalId"], out var publisher) ||
+            azure["Location"] is not { } location || !IsSegment(location) || azure["ResourceGroup"] is not { } group || !IsSegment(group)) return null;
+        Guid.TryParse(azure["ClientId"], out var client);
+        ContainerAppTarget? target = null;
+        if (azure["ContainerApp"] is { } app && IsSegment(app) && azure["Container"] is { } container && IsSegment(container) &&
+            azure["ContainerAppResourceGroup"] is { } appGroup && IsSegment(appGroup) &&
+            Guid.TryParse(azure["PullPrincipalId"], out var pull))
+            target = new(app, appGroup, container, pull);
+        else if (azure["ContainerApp"] is not null) return null;
+        return new AzureCloudScope(subscription, tenant, client, publisher, group, location, target, azure["Authentication"] == "Cli");
+    }
+
+    private static bool IsSegment(string value) => Regex.IsMatch(value, @"\A[A-Za-z0-9._()-]{1,90}\z") && value is not ("." or "..");
+}
+
+public sealed record AzureCloudScope(Guid SubscriptionId, Guid TenantId, Guid ClientId, Guid PublisherPrincipalId,
+    string ResourceGroup, string Location, ContainerAppTarget? ContainerApp, bool CliUser) : CloudScope
+{
+    public string SubscriptionPath => $"/subscriptions/{SubscriptionId}";
+    public string RegistryId(string registry) => $"{SubscriptionPath}/resourceGroups/{ResourceGroup}/providers/Microsoft.ContainerRegistry/registries/{registry}";
+    public string AppId(ContainerAppTarget target) => $"{SubscriptionPath}/resourceGroups/{target.ResourceGroup}/providers/Microsoft.App/containerApps/{target.Name}";
+    public override string Account => SubscriptionId.ToString();
+    public override string Group => ResourceGroup;
+    public override string Region => Location;
+    public override string RegistryNameHint => "Enter 5–50 lowercase letters and digits for the Azure registry name.";
+    public override CloudDeploymentTarget? DeploymentTarget => ContainerApp is { } target
+        ? new(AppId(target), target.Name, target.ResourceGroup, target.Container) : null;
+    public override CloudRegistryTarget? RegistryTarget(string name) => WorkspaceAddresses.IsRegistry(name + ".azurecr.io")
+        ? new(RegistryId(name), name + ".azurecr.io", ContainerApp is null
+            ? "Basic tier. Private images. Publishing access is scoped to repositories under nuplane/."
+            : "Basic tier. Private images. Publishing and app pull access are scoped to repositories under nuplane/.") : null;
+}
+
+public sealed record ContainerAppTarget(string Name, string ResourceGroup, string Container, Guid PullPrincipalId);
+
+public sealed class AzureCloudAuthentication(IConfiguration configuration, IHostEnvironment environment)
+{
+    public TokenCredential Credential(CloudConnection connection) =>
+        configuration[$"Cloud:Connections:{connection.Id}:Azure:Authentication"] switch
+        {
+            "Cli" when environment.IsDevelopment() => new AzureCliCredential(new AzureCliCredentialOptions
+            {
+                Subscription = connection.AzureScope().SubscriptionId.ToString()
+            }),
+            "ManagedIdentity" => new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(connection.AzureScope().ClientId.ToString())),
+            "WorkloadIdentity" => new WorkloadIdentityCredential(new WorkloadIdentityCredentialOptions
+            {
+                TenantId = connection.AzureScope().TenantId.ToString(), ClientId = connection.AzureScope().ClientId.ToString(),
+                TokenFilePath = Setting(connection, "TokenFilePath")
+            }),
+            "ClientSecret" => new ClientSecretCredential(connection.AzureScope().TenantId.ToString(), connection.AzureScope().ClientId.ToString(),
+                Setting(connection, "ClientSecret")),
+            _ => throw new InvalidOperationException("Configure an Azure connection authentication method.")
+        };
+
+    public Dictionary<string, string?> PulumiEnvironment(CloudConnection connection)
+    {
+        var settings = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["ARM_SUBSCRIPTION_ID"] = connection.AzureScope().SubscriptionId.ToString(),
+            ["ARM_TENANT_ID"] = connection.AzureScope().TenantId.ToString(),
+            ["ARM_CLIENT_ID"] = connection.AzureScope().ClientId == Guid.Empty ? "" : connection.AzureScope().ClientId.ToString(),
+            ["ARM_USE_CLI"] = "false", ["ARM_USE_MSI"] = "false", ["ARM_USE_OIDC"] = "false",
+            ["ARM_RESOURCE_PROVIDER_REGISTRATIONS"] = "none", ["ARM_CLIENT_SECRET"] = "", ["ARM_OIDC_TOKEN_FILE_PATH"] = "",
+            ["ARM_OIDC_TOKEN"] = "", ["ARM_CLIENT_CERTIFICATE_PATH"] = ""
+        };
+        switch (Setting(connection, "Authentication"))
+        {
+            case "Cli" when environment.IsDevelopment(): settings["ARM_USE_CLI"] = "true"; break;
+            case "ManagedIdentity": settings["ARM_USE_MSI"] = "true"; break;
+            case "WorkloadIdentity":
+                settings["ARM_USE_OIDC"] = "true";
+                settings["ARM_OIDC_TOKEN_FILE_PATH"] = Setting(connection, "TokenFilePath");
+                break;
+            case "ClientSecret": settings["ARM_CLIENT_SECRET"] = Setting(connection, "ClientSecret"); break;
+            default: throw new InvalidOperationException("Configure an Azure connection authentication method.");
+        }
+        return settings;
+    }
+
+    private string Setting(CloudConnection connection, string key) =>
+        configuration[$"Cloud:Connections:{connection.Id}:Azure:{key}"] is { Length: > 0 } value ? value :
+            throw new InvalidOperationException($"The Azure connection is missing {key}.");
+
+}
+
+public static class AzureCloudConnectionExtensions
+{
+    public static AzureCloudScope AzureScope(this CloudConnection connection) => connection.Scope as AzureCloudScope
+        ?? throw new InvalidOperationException("This connection is not an Azure connection.");
+}
+
+public static class ManagedRegistry
+{
+    public const string RepositoryPrefix = "nuplane/";
+    private static readonly TokenRequestContext RegistryScope = new(["https://containerregistry.azure.net/.default"]);
+    public static bool IsRepository(string value) => value.StartsWith(RepositoryPrefix, StringComparison.Ordinal) && WorkspaceAddresses.IsRepository(value);
+
+    public static Task<string> ExchangeAsync(HttpClient http, string host, Guid tenant, TokenCredential credential, CancellationToken ct) =>
+        ExchangeAsync(http, host, tenant.ToString(), credential, ct);
+
+    public static async Task<string> ExchangeAsync(HttpClient http, string host, string tenant, TokenCredential credential, CancellationToken ct)
+    {
+        if (!WorkspaceAddresses.IsRegistry(host)) throw new InvalidDataException("Invalid Azure registry.");
+        var token = await credential.GetTokenAsync(RegistryScope, ct);
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "access_token", ["service"] = host, ["tenant"] = tenant, ["access_token"] = token.Token
+        });
+        using var response = await http.PostAsync($"https://{host}/oauth2/exchange", form, ct);
+        response.EnsureSuccessStatusCode();
+        var json = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(cancellationToken: ct);
+        return json.ValueKind == System.Text.Json.JsonValueKind.Object && json.TryGetProperty("refresh_token", out var refresh) &&
+            refresh.ValueKind == System.Text.Json.JsonValueKind.String && refresh.GetString() is { Length: > 0 } value
+            ? value : throw new InvalidDataException("ACR returned no token.");
+    }
+}

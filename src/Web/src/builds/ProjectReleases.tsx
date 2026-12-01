@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { request, type Project } from '../api'
+import { ProjectDeployments } from './ProjectDeployments'
 
 type Candidate = {
   id: string; buildId: string; packageId: string; version: string; digest: string; publishedUtc: string
@@ -164,6 +165,9 @@ export function ProjectReleases({ project, token, owner, selectedId, onSelect, b
             : <p role="status">Loading comparison…</p>}
         </section>}
       </>}
+    {owner && <ProjectDeployments root={root} token={token} key={`${root}/${selectedId ?? ''}`} candidate={selected ? {
+      id: selected.proposed.candidate.id, image: `${selected.destination}@${selected.proposed.candidate.digest}`,
+    } : undefined} />}
     {owner && <Maintainers base={base} token={token} />}
     <dialog ref={confirmDialog} aria-labelledby="confirm-stable" onClose={() => setConfirmation(undefined)} onCancel={event => {
       if (busy) event.preventDefault()

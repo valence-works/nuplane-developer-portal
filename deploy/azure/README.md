@@ -42,3 +42,53 @@ Upload `runner.tar` and `batch-task.sh` beneath the same versioned prefix. The t
 - Kill the worker after Batch accepts a build. On restart, check that it adopts the same Batch job and only one execution writes a verified result.
 
 Previously provisioned sample projects continue to use the deployment's feed and registry unless an owner configures workspace resources for them.
+
+## Customer registries and deployment targets
+
+The **Container registries** page offers **Preview with Pulumi** when the operator has configured a cloud connection for the organization. The preview uses a Pulumi stack and saves the update plan. Approving it applies that plan and registers the resulting ACR in the workspace. The ACR uses the Basic SKU, with authenticated access to images and a public service endpoint. Assign it to an image project and set the repository to `nuplane/<project>`. Build and publish a candidate as usual.
+
+If the connection includes a Container App, an organization owner can select a published candidate on **Releases**, choose **Review deployment**, and confirm the registry, repository, digest, and target. The worker verifies the published manifest, updates the named container on the existing app, and records the revision after Azure reports it active and healthy. The deployment uses the app's system-assigned identity to pull the image. Pulumi manages the registry and its access assignments in their own stack. Container App releases update the app through Azure's revision API and preserve its existing application settings.
+
+### Authorize a connection
+
+Have the customer administrator authorize the Azure identity against a dedicated registry resource group, and register the `Microsoft.ContainerRegistry` provider in that subscription. The identity running Pulumi needs permission to create the registry and write the two scoped role assignments. Use Azure role-assignment conditions where applicable to limit which roles and principals it can grant. When connecting an app, grant the identity read and update access on that specific app. Check that the app runs in single-revision mode, has a system-assigned identity, and contains the named container. The registry publisher and Container App identity receive ABAC permissions for `nuplane/*` on the ACR.
+
+Set the following connection in the portal and worker configuration. The GUID key is a stable connection ID. Use the actual organization ID and approved Azure resource IDs and names. The publisher principal is the Entra object ID for the connection identity. The runtime principal is the app identity's object ID. `ContainerApp`, `ContainerAppResourceGroup`, `Container`, and `PullPrincipalId` can be omitted together for registry-only provisioning.
+
+```json
+{
+  "Cloud": {
+    "Connections": {
+      "00000000-0000-0000-0000-000000000001": {
+        "OrganizationId": "00000000-0000-0000-0000-000000000002",
+        "Name": "Workload staging",
+        "Provider": "azure",
+        "Azure": {
+          "SubscriptionId": "00000000-0000-0000-0000-000000000003",
+          "TenantId": "00000000-0000-0000-0000-000000000004",
+          "ResourceGroup": "rg-customer-registries",
+          "Location": "westeurope",
+          "Authentication": "WorkloadIdentity",
+          "ClientId": "00000000-0000-0000-0000-000000000005",
+          "TokenFilePath": "/var/run/secrets/azure/tokens/azure-identity-token",
+          "PublisherPrincipalId": "00000000-0000-0000-0000-000000000006",
+          "ContainerApp": "customer-staging",
+          "ContainerAppResourceGroup": "rg-customer-apps",
+          "Container": "application",
+          "PullPrincipalId": "00000000-0000-0000-0000-000000000007"
+        }
+      }
+    }
+  }
+}
+```
+
+Authentication options are `WorkloadIdentity` with `TokenFilePath`, `ManagedIdentity` with a user-assigned `ClientId`, `ClientSecret` with a deployment secret reference, and `Cli` for local development. Use secret-backed configuration for credentials. The app stores no Azure credentials in the registration, approval, or release records. Use a distinct connection ID for each customer authorization and keep it stable across redeploys.
+
+Configure `Cloud__PulumiBackend` on the worker with a durable Pulumi backend accessible to each worker instance. Use `Cloud__PulumiOrganization` and a secret-backed `Cloud__PulumiAccessToken` for Pulumi Cloud. For a self-managed backend, configure its access separately and provide a Pulumi secrets provider or a secret-backed `Cloud__PulumiPassphrase`. The worker image contains the pinned Pulumi CLI and Azure Classic provider plug-in. Keep the same backend across upgrades so recovered requests can find their existing stacks. For local proof, the browser suite uses a temporary file backend and Azure CLI authentication.
+
+The job service handles approval, restart recovery, and state updates independently of the cloud provider. Each provider supplies its scope validation, Pulumi program and authentication, and rollout verification. The shared Pulumi code runs preview and apply, persists the native plan between them, and reads the provider's outputs. A new provider can use the same flow with its own supported Pulumi provider and registry authentication.
+
+### Verify against Azure
+
+Build the solution and web app, install the Playwright browser, and make `az`, `pulumi`, and `skopeo` available on `PATH`. Sign in to Azure CLI as an operator authorized for a disposable resource group and a dedicated, existing Container App with external ingress on port `8080`. Point `NUPLANE_AZURE_PROOF` at a JSON file with `connectionId`, `subscription`, `tenant`, `location`, `resourceGroup`, `publisher`, `registry`, `app`, `appResourceGroup`, `container`, and `pullPrincipal`. Use a unique registry name and the CLI user's Entra object ID for `publisher`. Set `baseImage` to an optional digest-pinned CShells base image for Linux AMD64. Run `npm --prefix src/Web run test:e2e -- Sqlite`. The test creates a billable ACR, publishes a verified Linux AMD64 sample, updates the connected app, and saves the digest, revision, and HTTP result under `.artifacts/tests`. Use a dedicated test app because the operation changes its running image.

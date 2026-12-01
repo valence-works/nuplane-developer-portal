@@ -14,6 +14,8 @@ public abstract class ArtifactStore
     public abstract Task DeletePackageAsync(Guid org, Guid project, Guid id, CancellationToken ct);
     public abstract Task<Stream?> OpenAsync(Guid org, Guid project, Guid operation, string file, CancellationToken ct);
 
+    public abstract Task StorePublicationResultAsync(Guid org, Guid project, Guid operation, RunnerReply reply, CancellationToken ct);
+
     public static string PackageKey(Guid org, Guid project, Guid id) => $"{org:N}/{project:N}/packages/{id:N}.nupkg";
     public static string JobKey(Guid org, Guid project, Guid operation, string file) => $"{org:N}/{project:N}/jobs/{operation:N}/{file}";
 }
@@ -32,6 +34,21 @@ public sealed class FileArtifactStore(ArtifactPaths paths) : ArtifactStore
     {
         File.Delete(paths.Upload(org, project, id));
         return Task.CompletedTask;
+    }
+
+    public override async Task StorePublicationResultAsync(Guid org, Guid project, Guid operation, RunnerReply reply, CancellationToken ct)
+    {
+        var job = paths.Job(org, project, operation);
+        Directory.CreateDirectory(job);
+        var temporary = Path.Combine(job, $"publication-{Guid.NewGuid():N}.json");
+        var destination = Path.Combine(job, "result.json");
+        try
+        {
+            await File.WriteAllTextAsync(temporary, PortalJson.Encode(reply), ct);
+            try { File.Move(temporary, destination); }
+            catch (IOException) when (File.Exists(destination)) { }
+        }
+        finally { File.Delete(temporary); }
     }
 
     public override Task<Stream?> OpenAsync(Guid org, Guid project, Guid operation, string file, CancellationToken ct)
@@ -60,6 +77,16 @@ public sealed class AzureArtifactStore(BlobServiceClient service) : ArtifactStor
 
     public override async Task DeletePackageAsync(Guid org, Guid project, Guid id, CancellationToken ct) =>
         await Package(org, project, id).DeleteIfExistsAsync(cancellationToken: ct);
+
+    public override async Task StorePublicationResultAsync(Guid org, Guid project, Guid operation, RunnerReply reply, CancellationToken ct)
+    {
+        try
+        {
+            await Job(org, project, operation, "result.json").UploadAsync(
+                BinaryData.FromObjectAsJson(reply, PortalJson.Options), overwrite: false, cancellationToken: ct);
+        }
+        catch (RequestFailedException error) when (error.Status is 409 or 412) { }
+    }
 
     public override async Task<Stream?> OpenAsync(Guid org, Guid project, Guid operation, string file, CancellationToken ct)
     {
