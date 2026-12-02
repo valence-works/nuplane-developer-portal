@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Operation, OperationKind, OperationStage } from '../api'
+import { EntityIcon } from '../design/Primitives'
+import type { EntityArtKey } from '../design/art/art'
 
 type WorkItem = Pick<Operation, 'id' | 'kind' | 'status' | 'stage'> & {
   createdUtc: string; packageId: string; version: string; automatic: boolean; needsExplicitBuild: boolean
@@ -15,6 +17,7 @@ export const stageLabels: Record<OperationStage, string> = {
   PublishingImage: 'Publishing to registry',
 }
 const operationNames = { Plan: 'Plan', Build: 'Build', Publish: 'Publish' }
+const operationIcons = { Plan: 'manifest', Build: 'build', Publish: 'registry' } satisfies Record<OperationKind, EntityArtKey>
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 export function useLiveWork(base: string, id: string | null, kind: OperationKind | 'all' | undefined, showLog: boolean) {
@@ -73,9 +76,12 @@ export function LiveWork({ items, connection, selectedId, publicationsOnly, onSe
       {entries.map(item => <li key={item.id}>
         <button type="button" aria-current={item.id === selectedId ? 'true' : undefined} onClick={() => onSelect(item.kind, item.id)}
           className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-panel-hover aria-current:bg-selected">
-          <span>
-            <strong className="block wrap-anywhere text-sm">{item.automatic && item.kind !== 'Publish' ? 'Automatic ' : ''}{operationNames[item.kind]} · {item.packageId} {item.version}</strong>
-            <time className="text-xs text-muted" dateTime={item.createdUtc}>{timeFormat.format(new Date(item.createdUtc))}</time>
+          <span className="pb-entity-heading min-w-0">
+            <EntityIcon kind={operationIcons[item.kind]} size={35} />
+            <span className="min-w-0">
+              <strong className="block wrap-anywhere text-sm">{item.automatic && item.kind !== 'Publish' ? 'Automatic ' : ''}{operationNames[item.kind]} · {item.packageId} {item.version}</strong>
+              <time className="text-xs text-muted" dateTime={item.createdUtc}>{timeFormat.format(new Date(item.createdUtc))}</time>
+            </span>
           </span>
           <span className="flex flex-wrap items-center justify-end gap-2 text-xs text-muted">
             <QueueMessage status={item.status} />
@@ -88,7 +94,7 @@ export function LiveWork({ items, connection, selectedId, publicationsOnly, onSe
 
   return <section className="panel grid grid-cols-1 gap-3" aria-labelledby="live-work-heading">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 id="live-work-heading">Live work</h2>
+      <div className="pb-entity-heading"><EntityIcon kind="operation" size={40} /><h2 id="live-work-heading">Live work</h2></div>
       {items && <span className="text-sm text-muted" aria-live="polite">{queued} queued · {executing} executing</span>}
     </div>
     {connection === 'reconnecting' && <p role="status" className="text-sm text-muted">Reconnecting to live updates…</p>}
