@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Operation, OperationStage } from '../api'
+import type { Operation, OperationKind, OperationStage } from '../api'
 
 type WorkItem = Pick<Operation, 'id' | 'kind' | 'status' | 'stage'> & {
   createdUtc: string; packageId: string; version: string; automatic: boolean; needsExplicitBuild: boolean
@@ -17,26 +17,29 @@ const stageLabels: Record<OperationStage, string> = {
 const operationNames = { Plan: 'Plan', Build: 'Build', Publish: 'Publish' }
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function useLiveWork(base: string, id: string | null, showLog: boolean) {
-  const [update, setUpdate] = useState<{ snapshot: Snapshot; selectedId: string | null }>()
+export function useLiveWork(base: string, id: string | null, kind: OperationKind | undefined, showLog: boolean) {
+  const [update, setUpdate] = useState<{ snapshot: Snapshot; selectedId: string | null; kind?: OperationKind }>()
   const [connection, setConnection] = useState<Connection>('connecting')
   const [retry, setRetry] = useState(0)
 
   useEffect(() => {
+    if (!kind) return
     const query = new URLSearchParams()
+    query.set('kind', kind)
     if (id) query.set('operation', id)
     if (showLog) query.set('log', 'true')
     const source = new EventSource(`${base}/operations/live?${query}`)
     setConnection('connecting')
     source.addEventListener('work', event => {
-      setUpdate({ snapshot: JSON.parse((event as MessageEvent<string>).data) as Snapshot, selectedId: id })
+      setUpdate({ snapshot: JSON.parse((event as MessageEvent<string>).data) as Snapshot, selectedId: id, kind })
       setConnection('live')
     })
     source.onerror = () => setConnection(source.readyState === EventSource.CLOSED ? 'unavailable' : 'reconnecting')
     return () => source.close()
-  }, [base, id, showLog, retry])
+  }, [base, id, kind, showLog, retry])
 
-  return { snapshot: update?.snapshot, selectedId: update?.selectedId, connection, reconnect: () => setRetry(value => value + 1) }
+  const selectionReady = update?.selectedId === id && update?.kind === kind
+  return { snapshot: update?.snapshot, selectionReady, connection, reconnect: () => setRetry(value => value + 1) }
 }
 
 export function ProgressBadge({ status, stage }: Pick<Operation, 'status' | 'stage'>) {
@@ -54,19 +57,21 @@ export function QueueMessage({ status }: Pick<Operation, 'status'>) {
   return null
 }
 
-export function LiveWork({ items, connection, selectedId, onSelect, onReconnect }: {
+export function LiveWork({ items, connection, selectedId, publicationsOnly, onSelect, onReconnect }: {
   items: WorkItem[] | undefined; connection: Connection; selectedId: string | null
-  onSelect: (id: string) => void; onReconnect: () => void
+  publicationsOnly: boolean
+  onSelect: (kind: OperationKind, id: string) => void; onReconnect: () => void
 }) {
   const active = items?.filter(item => item.status === 'Queued' || item.status === 'Submitted' || item.status === 'Running') ?? []
-  const recent = items?.filter(item => item.status === 'Succeeded' || item.status === 'Failed') ?? []
+  const recent = items?.filter(item =>
+    (item.status === 'Succeeded' || item.status === 'Failed') && (!publicationsOnly || item.kind === 'Publish')) ?? []
   const queued = active.filter(item => item.status !== 'Running').length
   const executing = active.length - queued
 
   function list(entries: WorkItem[]) {
     return <ul className="max-h-80 divide-y divide-line overflow-y-auto rounded-lg border border-line">
       {entries.map(item => <li key={item.id}>
-        <button type="button" aria-current={item.id === selectedId ? 'true' : undefined} onClick={() => onSelect(item.id)}
+        <button type="button" aria-current={item.id === selectedId ? 'true' : undefined} onClick={() => onSelect(item.kind, item.id)}
           className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-panel-hover aria-current:bg-selected">
           <span>
             <strong className="block wrap-anywhere text-sm">{item.automatic && item.kind !== 'Publish' ? 'Automatic ' : ''}{operationNames[item.kind]} · {item.packageId} {item.version}</strong>
@@ -93,7 +98,7 @@ export function LiveWork({ items, connection, selectedId, onSelect, onReconnect 
     {active.length ? list(active) : items ? <p className="text-sm text-muted">No queued or executing work.</p>
       : connection !== 'unavailable' && <p className="text-sm text-muted">Loading work…</p>}
     {recent.length > 0 && <div className="grid grid-cols-1 gap-2">
-      <h3 className="text-sm font-semibold text-ink">Recent results</h3>
+      <h3 className="text-sm font-semibold text-ink">{publicationsOnly ? 'Recent publications' : 'Recent results'}</h3>
       {list(recent)}
     </div>}
   </section>

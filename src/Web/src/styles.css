@@ -107,6 +107,13 @@
   .workspace-nav-link svg { @apply shrink-0 text-brand; }
   .workspace-project-link { @apply min-w-0 wrap-anywhere text-muted md:pl-5; }
   :is(.workspace-nav-link, .workspace-project-link)[aria-current="page"] { @apply bg-selected font-semibold text-brand; }
+  .project-navigation-name { @apply flex basis-full items-center gap-2 px-2.5 py-1 text-sm font-semibold wrap-anywhere; }
+  .project-navigation svg { @apply shrink-0; }
+  .project-navigation .workspace-project-link { @apply px-2.5 md:pl-5; }
+  .project-navigation .workspace-project-link[aria-current="page"] { @apply shadow-[inset_2px_0_0_var(--app-focus)]; }
+  @media (width < 48rem) {
+    .project-navigation .workspace-project-link > svg { @apply hidden; }
+  }
   .workspace-body { @apply min-w-0; }
   .workspace-topbar {
     @apply flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3 sm:px-7 lg:px-9;
@@ -115,9 +122,28 @@
   .workspace-breadcrumb strong { @apply font-semibold text-ink; }
   .workspace-main { @apply mx-auto min-w-0 max-w-[96rem] px-4 py-6 sm:px-7 sm:py-8 lg:px-9; }
   .workspace-columns, .workspace-build { @apply grid min-w-0 grid-cols-1 items-start gap-5; }
+  .project-workspace { @apply grid min-w-0 gap-5; }
+  .project-heading { @apply flex min-w-0 flex-wrap items-center justify-between gap-3; }
+  .project-stage { @apply grid min-w-0 gap-4; }
+  .project-operation { @apply grid min-w-0 grid-cols-1 gap-4; }
+  .project-operation-header { @apply flex flex-wrap items-center justify-between gap-3; }
+  .project-list { @apply divide-y divide-line rounded-xl border border-line bg-surface; }
+  .project-list > li { @apply flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-3 sm:px-4; }
+  .project-list-name { @apply mr-auto flex min-w-0 items-center gap-3 rounded-sm hover:text-brand; }
+  .project-list-actions { @apply flex flex-wrap items-center gap-x-4 gap-y-2; }
+  .project-build-link { @apply flex flex-wrap items-center gap-2 rounded-sm text-sm text-muted hover:text-brand; }
+  .project-resource-icon { @apply grid size-9 shrink-0 place-items-center rounded-lg bg-selected text-brand; }
+  .project-ingredients { @apply divide-y divide-line rounded-lg border border-line bg-canvas; }
+  .project-ingredients > li { @apply flex min-w-0 items-center gap-3 px-3 py-2.5; }
+  .project-destination { @apply grid min-w-0 gap-1 text-sm; }
+  .project-destination dt { @apply font-semibold; }
+  .project-details { @apply min-w-0 border-t border-line pt-3; }
+  .project-details > summary { @apply w-fit; }
+  .project-operation-footer { @apply flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-sm; }
+  .project-text-link { @apply font-semibold text-brand underline underline-offset-2 hover:decoration-2; }
   @media (width >= 75rem) {
     .workspace-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .workspace-columns > :only-child { grid-column: 1 / -1; }
-    .workspace-build-selected { grid-template-columns: minmax(0, 3fr) minmax(18rem, 2fr); }
+    .workspace-build { grid-template-columns: minmax(0, 3fr) minmax(18rem, 2fr); }
   }
 }

@@ -14,20 +14,26 @@ export async function request<T>(path: string, options?: RequestInit): Promise<T
 export interface Session { name: string; csrfToken: string; canProvisionOrganizations: boolean }
 export type MembershipRole = 'Owner' | 'Developer'
 export interface Organization { id: string; name: string; slug: string; role: MembershipRole; canBuild: boolean; canPublish: boolean }
-export interface Project { id: string; organizationId: string; organization: string; name: string; revision: number }
+export interface Project {
+  id: string; organizationId: string; organization: string; name: string; revision: number
+  latestBuild: (Pick<Operation, 'id' | 'status' | 'stage'> & { createdUtc: string }) | null
+}
 export interface StoredPackage { id: string; packageId: string; version: string; sha512: string; sourceFeed?: string }
+export type OperationKind = 'Plan' | 'Build' | 'Publish'
 export type OperationStage = 'ResolvingPackages' | 'BuildingImage' | 'VerifyingImage' | 'SavingImage' | 'PublishingImage'
 export interface Operation {
   id: string
   packageId: string
   automaticBaselineId: string | null
   parentId: string | null
-  kind: 'Plan' | 'Build' | 'Publish'
+  kind: OperationKind
+  rootPackageId?: string | null
   status: 'Queued' | 'Submitted' | 'Running' | 'Succeeded' | 'Failed'
   stage?: OperationStage | null
   error?: string
   result?: {
     plan?: {
+      baseImage?: string
       baseImageDigest?: string
       platform: string
       packages: { id: string; version: string; sha512: string }[]

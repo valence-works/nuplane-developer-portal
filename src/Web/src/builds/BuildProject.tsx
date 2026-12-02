@@ -1,17 +1,23 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { request, type Project, type StoredPackage } from '../api'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { request, type OperationKind, type Project, type StoredPackage } from '../api'
 import { LiveWork, ProgressBadge, QueueMessage, useLiveWork } from './LiveWork'
 import { AutomaticBuildWatch } from './AutomaticBuildWatch'
+import { projectViews, viewForOperation, type ProjectView } from '../workspace/navigation'
+import { NavIcon } from '../workspace/WorkspaceShell'
 
-export function BuildProject({ project, token, view, operationId: id, onSelect, packageAction, releaseAction, projectPicker, canBuild, canPublish }: {
-  project: Project; token: string; view: 'project' | 'packages'; operationId: string | null;
-  onSelect: (id: string) => void; packageAction: ReactNode; releaseAction: (id?: string) => ReactNode
+export function BuildProject({ project, token, view, operationId, onSelect, packageAction, releaseAction, operationLink, projectPicker, canBuild, canPublish }: {
+  project: Project; token: string; view: ProjectView | 'packages'; operationId: string | null;
+  onSelect: (kind: OperationKind, id: string, replace?: boolean) => void
+  packageAction: (primary: boolean) => ReactNode; releaseAction: (id: string) => ReactNode
+  operationLink: (kind: OperationKind, id: string, label: string) => ReactNode
   projectPicker: ReactNode; canBuild: boolean; canPublish: boolean
 }) {
   const [file, setFile] = useState<File>()
-  const [error, setError] = useState('')
-  const [logId, setLogId] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<{ message: string; href: string }>()
+  const [openedLog, setOpenedLog] = useState<{ id: string; view: ProjectView }>()
   const [busy, setBusy] = useState(false)
+  const operationHeading = useRef<HTMLHeadingElement>(null)
+  const focusOperation = useRef(false)
   const base = `/api/orgs/${project.organizationId}/projects/${project.id}`
 
   const [feed, setFeed] = useState<{ enabled: boolean; name: string | null }>()
@@ -21,6 +27,7 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
   const [feedPackage, setFeedPackage] = useState('')
   const [feedVersion, setFeedVersion] = useState('')
   const [versions, setVersions] = useState<string[]>()
+  const error = actionError?.href === location.href ? actionError.message : ''
 
   useEffect(() => {
     const requestScope = new AbortController()
@@ -42,17 +49,31 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
     return () => abort.abort()
   }, [base, view, packageRevision])
 
-  const logsOpen = view === 'project' && id !== null && logId === id
-  const { snapshot, selectedId: receivedId, connection, reconnect } = useLiveWork(base, id, logsOpen)
-  const operation = snapshot?.selected?.id === id ? snapshot?.selected : undefined
-  const operationUnavailable = connection === 'live' && receivedId === id && !operation
-  const log = logsOpen && operation ? snapshot?.log : null
+  const phase = projectViews.find(item => item.view === view)
+  const showLog = openedLog?.view === view && (!operationId || openedLog.id === operationId)
+  const { snapshot, selectionReady, connection, reconnect } = useLiveWork(base, operationId, phase?.kind, showLog)
+  const operation = selectionReady ? snapshot?.selected ?? undefined : undefined
+  const id = operation?.id ?? operationId
+  const logsOpen = showLog && id === openedLog?.id
+  const log = logsOpen ? snapshot?.log : null
   const logPlaceholder = operation?.status === 'Succeeded' || operation?.status === 'Failed'
     ? 'No log output.' : 'Waiting for log output…'
 
-  function select(nextId: string) {
-    if (id !== nextId) setLogId(null)
-    onSelect(nextId)
+  useEffect(() => {
+    if (operationId && operation?.id === operationId && phase && operation.kind !== phase.kind)
+      onSelect(operation.kind, operationId, true)
+  }, [operation, operationId, onSelect, phase])
+
+  useEffect(() => {
+    if (!focusOperation.current) return
+    focusOperation.current = false
+    operationHeading.current?.focus({ preventScroll: true })
+  }, [phase, operationId])
+
+  function select(kind: OperationKind, nextId: string) {
+    setActionError(undefined)
+    if (id !== nextId) setOpenedLog(undefined)
+    onSelect(kind, nextId)
   }
 
   async function post(path: string, upload?: File) {
@@ -63,31 +84,44 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
     })
   }
 
-  async function run(action: () => Promise<{ id: string }>) {
+  async function run(kind: OperationKind, action: () => Promise<{ id: string }>) {
     const from = location.href
     setBusy(true)
-    setError('')
+    setActionError(undefined)
     try {
       const next = await action()
-      if (location.href === from) select(next.id)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Request failed.') }
+      if (location.href === from) {
+        focusOperation.current = next.id !== operationId
+        select(kind, next.id)
+      }
+    } catch (reason) {
+      if (location.href === from)
+        setActionError({ href: from, message: reason instanceof Error ? reason.message : 'Request failed.' })
+    }
     finally { setBusy(false) }
   }
 
   async function findVersions() {
+    const from = location.href
     setBusy(true)
-    setError('')
+    setActionError(undefined)
     setVersions(undefined)
     try {
       const available = await request<string[]>(`${base}/feed/versions?${new URLSearchParams({ packageId: feedPackage })}`)
       setVersions(available)
       if (available.length) setFeedVersion(available[0])
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not read package versions.') }
+    } catch (reason) {
+      if (location.href === from)
+        setActionError({ href: from, message: reason instanceof Error ? reason.message : 'Could not read package versions.' })
+    }
     finally { setBusy(false) }
   }
 
   const plan = operation?.result?.plan
-  const stalePlan = plan && (operation?.result?.projectRevision ?? 0) !== project.revision
+  const rootPackageId = operation?.rootPackageId?.toLowerCase()
+  const rootPackage = plan?.packages.find(pkg => pkg.id.toLowerCase() === rootPackageId)
+  const dependencies = plan?.packages.filter(pkg => pkg !== rootPackage) ?? []
+  const stalePlan = Boolean(plan && (operation?.result?.projectRevision ?? 0) !== project.revision)
   const image = operation?.kind === 'Publish' ? operation.result?.image : undefined
   const registry = image?.split('/')[0]
   const registryLogin = registry?.endsWith('.azurecr.io') ? `az acr login --name ${registry.split('.')[0]}\n` : ''
@@ -101,7 +135,7 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
         <h2>Upload a NuGet package</h2>
         <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => {
           event.preventDefault()
-          if (file) void run(async () => {
+          if (file) void run('Plan', async () => {
             const packageVersion = await post('/packages', file)
             setPackageRevision(count => count + 1)
             return post(`/plans/${packageVersion.id}`)
@@ -118,7 +152,7 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
         <p className="mt-1 text-sm text-muted wrap-anywhere">{feed.name}</p>
         <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => {
           event.preventDefault()
-          void run(async () => {
+          void run('Plan', async () => {
             const pkg = await request<{ id: string }>(`${base}/packages/from-feed`, {
               method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': token },
               body: JSON.stringify({ packageId: feedPackage, version: feedVersion }),
@@ -149,7 +183,7 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
           {packages.map(pkg => <li key={pkg.id} className="grid gap-2 py-3">
             <div className="flex flex-wrap items-center gap-2">
               <strong className="mr-auto wrap-anywhere">{pkg.packageId} <code>{pkg.version}</code></strong>
-              {canBuild && <button type="button" className="secondary" disabled={busy} onClick={() => void run(() => post(`/plans/${pkg.id}`))}
+              {canBuild && <button type="button" className="secondary" disabled={busy} onClick={() => void run('Plan', () => post(`/plans/${pkg.id}`))}
                 aria-label={`Plan from ${pkg.packageId} ${pkg.version}`}>Plan from package</button>}
             </div>
             <p className="wrap-anywhere text-sm text-muted">{pkg.sourceFeed || 'Uploaded archive'}</p>
@@ -159,78 +193,140 @@ export function BuildProject({ project, token, view, operationId: id, onSelect, 
     </section>
   </div>
 
-  return <div className="grid min-w-0 gap-5">
-    <header className="flex flex-wrap items-start justify-between gap-4">
-      <h1 className="min-w-0 wrap-anywhere">{project.name}</h1>
-      <div className="flex flex-wrap gap-2">{releaseAction()}{canBuild && packageAction}</div>
+  const activePhase = projectViews.find(item => item.kind === operation?.kind) ?? phase!
+  const heading = operation?.kind === 'Build' ? 'Build record' : image ? 'Published candidate' : activePhase.label
+  const emptyMessage: Record<OperationKind, string> = {
+    Plan: canBuild ? 'Choose a package to review the inputs for a new image.' : 'No build plans yet.',
+    Build: 'No image builds yet. Builds appear here after a plan is submitted for building.',
+    Publish: 'No candidates yet. Publish a verified image build to create one.',
+  }
+  const loadingMessage = connection === 'unavailable' ? 'Live updates are unavailable.' : 'Loading project work…'
+  const canStartBuild = operation?.kind === 'Plan' && operation.status === 'Succeeded' && plan && canBuild && !operation.automaticBaselineId
+  const canStartPublication = operation?.kind === 'Build' && operation.status === 'Succeeded' && canPublish
+  const needsExplicitBuild = operation && operation.kind !== 'Publish' && operation.automaticBaselineId &&
+    (operation.status === 'Failed' || operation.result?.automaticReviewReason)
+  const latestBuild = snapshot?.items.reduce<Project['latestBuild']>((latest, item) =>
+    item.kind === 'Build' && (!latest || item.id === latest.id || item.createdUtc > latest.createdUtc) ? item : latest,
+  project.latestBuild) ?? project.latestBuild
+
+  return <div className="project-workspace">
+    <header className="project-heading">
+      <h1 className="wrap-anywhere">{project.name}</h1>
+      {activePhase.kind === 'Plan' && canBuild && packageAction(!id)}
     </header>
     {error && <p className="notice" role="alert">{error}</p>}
-    <AutomaticBuildWatch base={base} token={token} />
-    <div className={id ? 'workspace-build workspace-build-selected' : 'workspace-build'}>
-      {id && <section className="panel grid min-w-0 grid-cols-1 gap-3" aria-label="Operation details">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2>{operation?.kind === 'Publish' ? 'Published candidate' : operation?.kind === 'Build' ? 'Build record' : 'Build plan'}</h2>
-          <span aria-live="polite" data-testid="operation-status">
-            {operation?.result?.automaticReviewReason ? 'Needs explicit build' : operation
-              ? <ProgressBadge status={operation.status} stage={operation.stage} /> : operationUnavailable ? 'Operation unavailable' : 'Loading…'}
-          </span>
-        </div>
-        {operation && <div className="text-sm text-muted empty:hidden"><QueueMessage status={operation.status} /></div>}
-        {operation?.error && <p className="notice" role="alert">{operation.error}</p>}
-        {operation?.automaticBaselineId && operation.kind !== 'Publish' && <p className="text-sm text-muted">
-          Automatic build using <button type="button" className="font-semibold text-brand" onClick={() => select(operation.automaticBaselineId!)}>the verified explicit baseline</button>.
-        </p>}
-        {operation?.result?.automaticReviewReason && <div className="grid gap-3">
-          <p className="notice">{operation.result.automaticReviewReason}</p>
-          {!!operation.result.dependencyChanges?.length && <ul aria-label="Dependency changes" className="divide-y divide-line">
-            {operation.result.dependencyChanges.map(change => <li key={change.packageId} className="flex flex-wrap gap-2 py-2">
-              <strong>{change.packageId}</strong> <code>{change.previousVersion ?? 'Absent'} → {change.proposedVersion ?? 'Absent'}</code>
-              {change.archiveChanged && <span>Archive contents changed</span>}
-            </li>)}
-          </ul>}
-        </div>}
-        {canBuild && operation?.automaticBaselineId && operation.kind !== 'Publish' &&
-          (operation.status === 'Failed' || operation.result?.automaticReviewReason) &&
-          <button type="button" className="primary justify-self-start" disabled={busy}
-            onClick={() => void run(() => post(`/plans/${operation.packageId}`))}>Review explicit build</button>}
-        {plan && <>
-          <p>Platform <code>{plan.platform}</code></p>
-          <p>Base digest <code className="wrap-anywhere">{plan.baseImageDigest}</code></p>
-          {operation?.result?.destination && <p>Destination <code className="wrap-anywhere">{operation.result.destination}</code></p>}
-          {stalePlan && <p className="notice">Project settings changed. Review a new plan before building.</p>}
-          <ul className="divide-y divide-line">
-            {plan.packages.map(pkg => <li key={pkg.id} className="wrap-anywhere py-2"><strong>{pkg.id}</strong> <code>{pkg.version}</code></li>)}
-          </ul>
-          <div className="flex flex-wrap gap-3">
-            <a className="secondary" href={`${base}/operations/${id}/inputs`}>Download build inputs</a>
-            {canBuild && !operation?.automaticBaselineId && <button className="primary" disabled={busy || stalePlan}
-              onClick={() => void run(() => post(`/builds/${id}`))}>Build image</button>}
+    <div className="workspace-build">
+      <div className="project-stage">
+        <section className="panel project-operation" aria-label="Operation details">
+          <div className="project-operation-header">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 ref={operationHeading} tabIndex={-1}>{heading}</h2>
+              {id && <span aria-live="polite" data-testid="operation-status">
+                {operation?.result?.automaticReviewReason ? 'Needs explicit build' : operation
+                  ? <ProgressBadge status={operation.status} stage={operation.stage} />
+                  : selectionReady ? 'Operation unavailable' : loadingMessage}
+              </span>}
+            </div>
+            {canStartBuild && <button type="button" className="primary" disabled={busy || stalePlan}
+              onClick={() => void run('Build', () => post(`/builds/${id}`))}>Build image</button>}
+            {canStartPublication && <button type="button" className="primary" disabled={busy}
+              onClick={() => void run('Publish', () => post(`/publications/${id}`))}>Publish candidate</button>}
           </div>
-        </>}
-        {operation?.kind === 'Build' && operation.status === 'Succeeded' && <>
-          <p className="text-success">Host started offline and configured shells activated.</p>
-          {canPublish && <button className="primary justify-self-start" disabled={busy}
-            onClick={() => void run(() => post(`/publications/${id}`))}>Publish candidate</button>}
-        </>}
-        {image && <div>
-          <div className="mb-3">{releaseAction(operation?.id)}</div>
-          <p className="mb-2 font-semibold">Run locally</p>
-          <pre data-testid="candidate-commands">{`${registryLogin}docker pull ${image}\ndocker run --rm -p 127.0.0.1:8080:8080 ${image}`}</pre>
-          <a className="secondary mt-3 inline-block" href="http://127.0.0.1:8080/demo/hello" target="_blank" rel="noreferrer">
-            Open sample endpoint
-          </a>
-        </div>}
-        {operation && <details key={id} open={logsOpen} onToggle={event => setLogId(event.currentTarget.open ? id : null)}>
-          <summary>View operation logs</summary>
-          <div className="mt-2 grid grid-cols-1 gap-2">
-            <pre aria-label="Live operation log" className="max-h-72 overflow-auto">{log ? log.text || logPlaceholder : 'Loading log…'}</pre>
-            <a className="justify-self-start text-sm font-semibold text-brand" href={`${base}/operations/${id}/logs`} target="_blank" rel="noreferrer">
-              {log?.truncated ? 'Showing the latest output. Open full log' : 'Open full log'}
-            </a>
-          </div>
-        </details>}
-      </section>}
-      <LiveWork items={snapshot?.items} connection={connection} selectedId={id} onSelect={select} onReconnect={reconnect} />
+          {!id && <p className="text-sm text-muted" role="status">{selectionReady ? emptyMessage[activePhase.kind] : loadingMessage}</p>}
+          {operation && <div className="text-sm text-muted empty:hidden"><QueueMessage status={operation.status} /></div>}
+          {operation?.error && <p className="notice" role="alert">{operation.error}</p>}
+          {operation?.parentId && operation.kind !== 'Plan' && <div className="text-sm">
+            {operation.kind === 'Build' ? operationLink('Plan', operation.parentId, 'Review source plan')
+              : operationLink('Build', operation.parentId, 'View source build')}
+          </div>}
+          {operation?.automaticBaselineId && operation.kind !== 'Publish' && <p className="text-sm text-muted">
+            Automatic build using {operationLink('Build', operation.automaticBaselineId, 'the verified explicit baseline')}.
+          </p>}
+          {operation?.result?.automaticReviewReason && <div className="grid gap-3">
+            <p className="notice">{operation.result.automaticReviewReason}</p>
+            {!!operation.result.dependencyChanges?.length && <ul aria-label="Dependency changes" className="divide-y divide-line">
+              {operation.result.dependencyChanges.map(change => <li key={change.packageId} className="flex flex-wrap gap-2 py-2">
+                <strong>{change.packageId}</strong> <code>{change.previousVersion ?? 'Absent'} → {change.proposedVersion ?? 'Absent'}</code>
+                {change.archiveChanged && <span>Archive contents changed</span>}
+              </li>)}
+            </ul>}
+          </div>}
+          {canBuild && needsExplicitBuild &&
+            <button type="button" className="primary justify-self-start" disabled={busy}
+              onClick={() => void run('Plan', () => post(`/plans/${operation.packageId}`))}>Review explicit build</button>}
+          {canBuild && operation?.status === 'Failed' && operation.kind !== 'Plan' && !needsExplicitBuild &&
+            <button type="button" className="secondary justify-self-start" disabled={busy}
+              onClick={() => void run('Plan', () => post(`/plans/${operation.packageId}`))}>Review a new plan</button>}
+          {plan && id && <>
+            {stalePlan && <p className="notice">Project settings changed. Review a new plan before building.</p>}
+            <h3 className="text-sm font-semibold">Image ingredients</h3>
+            <ul className="project-ingredients">
+              <li>
+                <span className="project-resource-icon"><NavIcon view="base-images" /></span>
+                <div className="min-w-0 wrap-anywhere">
+                  <strong>{plan.baseImage ?? plan.baseImageDigest?.split('@')[0] ?? 'Base image'}</strong>
+                  <p className="text-sm text-muted">Base image · <code>{plan.platform}</code></p>
+                </div>
+              </li>
+              {rootPackage && <li>
+                <span className="project-resource-icon"><NavIcon view="packages" /></span>
+                <div className="min-w-0 wrap-anywhere">
+                  <strong>{rootPackage.id}</strong>
+                  <p className="text-sm text-muted">NuGet package · <code>{rootPackage.version}</code></p>
+                </div>
+              </li>}
+            </ul>
+            {operation?.result?.destination && <dl className="project-destination">
+              <dt>Destination</dt><dd><code className="wrap-anywhere">{operation.result.destination}</code></dd>
+            </dl>}
+            <details className="project-details" key={`technical-${id}`}>
+              <summary>Technical details</summary>
+              <div className="grid gap-3 pt-2">
+                {plan.baseImageDigest && <dl className="grid gap-1">
+                  <dt className="text-sm text-muted">Base image digest</dt><dd><code className="wrap-anywhere">{plan.baseImageDigest}</code></dd>
+                </dl>}
+                {dependencies.length > 0 && <div>
+                  <h4 className="mb-1 text-sm font-semibold">Resolved {rootPackage ? 'dependencies' : 'packages'} ({dependencies.length})</h4>
+                  <ul className="divide-y divide-line border-y border-line">
+                    {dependencies.map(pkg => <li key={pkg.id} className="flex flex-wrap justify-between gap-x-3 py-1.5 text-sm wrap-anywhere">
+                      <span>{pkg.id}</span><code>{pkg.version}</code>
+                    </li>)}
+                  </ul>
+                </div>}
+                <a className="secondary justify-self-start" href={`${base}/operations/${id}/inputs`}>Download build inputs</a>
+              </div>
+            </details>
+          </>}
+          {operation?.kind === 'Build' && operation.status === 'Succeeded' &&
+            <p className="text-success">Host started offline and configured shells activated.</p>}
+          {image && id && <div className="min-w-0">
+            <p className="mb-2 font-semibold">Run locally</p>
+            <pre data-testid="candidate-commands" className="whitespace-pre-wrap wrap-anywhere">{`${registryLogin}docker pull ${image}\ndocker run --rm -p 127.0.0.1:8080:8080 ${image}`}</pre>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {releaseAction(id)}
+              <a className="secondary" href="http://127.0.0.1:8080/demo/hello" target="_blank" rel="noreferrer">Open sample endpoint</a>
+            </div>
+          </div>}
+          {operation && id && <details className="project-details" key={id} open={logsOpen} onToggle={event => {
+            setOpenedLog(event.currentTarget.open ? { id, view } : undefined)
+          }}>
+            <summary>View operation logs</summary>
+            <div className="mt-2 grid grid-cols-1 gap-2">
+              <pre aria-label="Live operation log" className="max-h-72 overflow-auto">{log ? log.text || logPlaceholder : 'Loading log…'}</pre>
+              <a className="justify-self-start text-sm font-semibold text-brand" href={`${base}/operations/${id}/logs`} target="_blank" rel="noreferrer">
+                {log?.truncated ? 'Showing the latest output. Open full log' : 'Open full log'}
+              </a>
+            </div>
+          </details>}
+          {activePhase.kind === 'Plan' && latestBuild && <div className="project-operation-footer">
+            <div className="flex flex-wrap items-center gap-2 text-sm">Latest build <ProgressBadge {...latestBuild} /></div>
+            {operationLink('Build', latestBuild.id, 'View build')}
+          </div>}
+        </section>
+        {activePhase.kind !== 'Publish' && <AutomaticBuildWatch base={base} token={token} />}
+      </div>
+      <LiveWork items={snapshot?.items} connection={connection} selectedId={id} publicationsOnly={activePhase.kind === 'Publish'}
+        onSelect={select} onReconnect={reconnect} />
     </div>
   </div>
 }
