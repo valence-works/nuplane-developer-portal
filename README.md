@@ -2,7 +2,7 @@
 
 Packboat turns your development workspace into an interactive harbor. Build and verify images from NuGet packages and CShells settings, or deploy an existing OCI image directly from an authorized registry. Both paths let you review the exact digest and operate the resulting container at its Berth.
 
-[Run locally](#run-locally) · [See the running application](docs/reviews/handcrafted-portal/README.md) · [Product roadmap](https://github.com/valence-works/packboat/issues/15) · [Azure deployment guide](deploy/azure/README.md)
+[Run locally](#run-locally) · [See the running application](docs/reviews/handcrafted-portal/README.md) · [Product and architecture reviews](docs/product/README.md) · [Roadmap](docs/product/roadmap.md) · [Azure deployment guide](deploy/azure/README.md)
 
 ![Packboat’s Artisan Harbor in the running portal, with a selected Docker Berth and its inspector](docs/reviews/handcrafted-portal/harbor.jpg)
 
