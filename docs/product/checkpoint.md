@@ -1,5 +1,11 @@
 # Implementation checkpoint
 
+## Reconnect monitoring after an application restart · 2 December 2026
+
+The owner approved automatic reconnection for the original application container and its reviewed HTTP route. On controlled Docker, the worker restored the same relay after a restart. Its original monitor kept running, its stored sample survived, and the five completed deployment receipts kept their identities. Replacing the application suspended the old binding. The operator could review the new container before provisioning anything. Version 1 approvals retain their original scope.
+
+[Implementation and exact revision](../reviews/connected-monitoring/architecture-review.md) · [Rendered review, failure, recovery and replacement](../reviews/connected-monitoring/README.md) · [Real Orchard, PostgreSQL and Kuma](../reviews/connected-monitoring/applications/README.md)
+
 ## Reopening an interrupted monitoring deployment · 2 December 2026
 
 An organization member can find approved, unfinished executions in **Open monitoring deployments** on the Workbench and Harbor monitoring entry pages. The list reads the database even while the target is unreachable. The receipt identifies the application, selected route and recorded result of each action. Only the owner who approved the execution can reconcile a failed or unacknowledged action. Completed monitoring placements remain discoverable in the Business map. [Architecture review](decisions/0004-connected-monitoring.md#approval-and-recovery-review) · [Approved journal API](../../src/Portal/MonitoringEndpoints.cs) · [Operator journey](../../tests/connected-monitoring.mjs)

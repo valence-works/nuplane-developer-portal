@@ -1,0 +1,455 @@
+{
+  "schemaVersion": 1,
+  "fault": "Stop the reviewed application before its HTTP relay connects; lose the first acknowledgement after restarting it",
+  "path": "/v2/",
+  "application": "5ad03c8b-9fbb-4c68-8b59-69655ef47815",
+  "environment": "588da2a0-e26e-41bb-8bc6-eb63270b751b",
+  "monitorPlacement": "9ade7e6d-f1c8-84de-90a6-f1d5a7a847b4",
+  "source": "organization-berth",
+  "beforeConnect": {
+    "execution": "b6b46b24-54eb-b008-a289-91d353c9c8e9",
+    "fingerprint": "sha256:f83976855c5895bfdf4c3e5a86e0cf21d216f06a2bc47764079fa572bb6bd214",
+    "status": "Failed",
+    "availability": {
+      "state": "Down",
+      "observedAt": "2026-12-02T20:51:49.768174+00:00",
+      "httpStatus": 503,
+      "connection": null
+    },
+    "steps": [
+      {
+        "id": "application",
+        "state": "Succeeded",
+        "providerId": "c2814a2c3051dec874b40e9dbcef8dfae928990f7762a83ac1da426228d5508a",
+        "detail": null,
+        "attempts": 0,
+        "completedUtc": "2026-12-02T20:51:41.063621"
+      },
+      {
+        "id": "history",
+        "state": "Succeeded",
+        "providerId": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-history@2026-12-02T21:51:41+01:00",
+        "detail": null,
+        "attempts": 1,
+        "completedUtc": "2026-12-02T20:51:41.672882"
+      },
+      {
+        "id": "binding",
+        "state": "Succeeded",
+        "providerId": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-binding@2026-12-02T21:51:48+01:00",
+        "detail": null,
+        "attempts": 1,
+        "completedUtc": "2026-12-02T20:51:48.8693"
+      },
+      {
+        "id": "monitor",
+        "state": "Succeeded",
+        "providerId": "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8",
+        "detail": null,
+        "attempts": 1,
+        "completedUtc": "2026-12-02T20:51:49.746668"
+      },
+      {
+        "id": "connect",
+        "state": "Failed",
+        "providerId": null,
+        "detail": "The target could not start this action. Existing resources were retained.",
+        "attempts": 0,
+        "completedUtc": null
+      }
+    ],
+    "monitor": {
+      "id": "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8",
+      "created": "2026-12-02T20:51:49.441423513Z",
+      "startedAt": "2026-12-02T20:51:49.601685494Z",
+      "restarts": 0,
+      "state": "running"
+    },
+    "relay": null,
+    "volumes": {
+      "history": {
+        "name": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-history",
+        "created": "2026-12-02T21:51:41+01:00",
+        "driver": "local",
+        "claim": "e7d01145-b9e4-4540-b9ab-71aa90a40b15"
+      },
+      "binding": {
+        "name": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-binding",
+        "created": "2026-12-02T21:51:48+01:00",
+        "driver": "local",
+        "claim": "9c8b23bc-db32-4eed-a076-67a557602407"
+      }
+    },
+    "firstRetainedSample": {
+      "id": 1,
+      "observed": "2026-12-02T20:51:49.768174+00:00",
+      "status": 503
+    },
+    "containerCreateEvents": {
+      "monitor": [
+        "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8"
+      ],
+      "connect": []
+    }
+  },
+  "before": {
+    "execution": "b6b46b24-54eb-b008-a289-91d353c9c8e9",
+    "fingerprint": "sha256:f83976855c5895bfdf4c3e5a86e0cf21d216f06a2bc47764079fa572bb6bd214",
+    "status": "Failed",
+    "availability": {
+      "state": "Down",
+      "observedAt": "2026-12-02T20:51:49.768174+00:00",
+      "httpStatus": 503,
+      "connection": null
+    },
+    "steps": [
+      {
+        "id": "application",
+        "state": "Succeeded",
+        "providerId": "c2814a2c3051dec874b40e9dbcef8dfae928990f7762a83ac1da426228d5508a",
+        "detail": null,
+        "attempts": 0,
+        "completedUtc": "2026-12-02T20:51:41.063621"
+      },
+      {
+        "id": "history",
+        "state": "Succeeded",
+        "providerId": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-history@2026-12-02T21:51:41+01:00",
+        "detail": null,
+        "attempts": 1,
+        "completedUtc": "2026-12-02T20:51:41.672882"
+      },
+      {
+        "id": "binding",
+        "state": "Succeeded",
+        "providerId": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-binding@2026-12-02T21:51:48+01:00",
+        "detail": null,
+        "attempts": 1,
+        "completedUtc": "2026-12-02T20:51:48.8693"
+      },
+      {
+        "id": "monitor",
+        "state": "Succeeded",
+        "providerId": "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8",
+        "detail": null,
+        "attempts": 1,
+        "completedUtc": "2026-12-02T20:51:49.746668"
+      },
+      {
+        "id": "connect",
+        "state": "Failed",
+        "providerId": null,
+        "detail": "The application is stopped. Start the reviewed instance, then reconcile and resume.",
+        "attempts": 1,
+        "completedUtc": null
+      }
+    ],
+    "monitor": {
+      "id": "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8",
+      "created": "2026-12-02T20:51:49.441423513Z",
+      "startedAt": "2026-12-02T20:51:49.601685494Z",
+      "restarts": 0,
+      "state": "running"
+    },
+    "relay": null,
+    "volumes": {
+      "history": {
+        "name": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-history",
+        "created": "2026-12-02T21:51:41+01:00",
+        "driver": "local",
+        "claim": "e7d01145-b9e4-4540-b9ab-71aa90a40b15"
+      },
+      "binding": {
+        "name": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-binding",
+        "created": "2026-12-02T21:51:48+01:00",
+        "driver": "local",
+        "claim": "9c8b23bc-db32-4eed-a076-67a557602407"
+      }
+    },
+    "firstRetainedSample": {
+      "id": 1,
+      "observed": "2026-12-02T20:51:49.768174+00:00",
+      "status": 503
+    },
+    "containerCreateEvents": {
+      "monitor": [
+        "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8"
+      ],
+      "connect": []
+    }
+  },
+  "afterFreshSignInAndWorkerRestart": {
+    "execution": "b6b46b24-54eb-b008-a289-91d353c9c8e9",
+    "fingerprint": "sha256:f83976855c5895bfdf4c3e5a86e0cf21d216f06a2bc47764079fa572bb6bd214",
+    "status": "Failed",
+    "availability": {
+      "state": "Down",
+      "observedAt": "2026-12-02T20:51:59.774402+00:00",
+      "httpStatus": 503,
+      "connection": null
+    },
+    "steps": [
+      {
+        "id": "application",
+        "state": "Succeeded",
+        "providerId": "c2814a2c3051dec874b40e9dbcef8dfae928990f7762a83ac1da426228d5508a",
+        "detail": null,
+        "attempts": 0,
+        "completedUtc": "2026-12-02T20:51:41.063621"
+      },
+      {
+        "id": "history",
+        "state": "Succeeded",
+        "providerId": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-history@2026-12-02T21:51:41+01:00",
+        "detail": null,
+        "attempts": 1,
+        "completedUtc": "2026-12-02T20:51:41.672882"
+      },
+      {
+        "id": "binding",
+        "state": "Succeeded",
+        "providerId": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-binding@2026-12-02T21:51:48+01:00",
+        "detail": null,
+        "attempts": 1,
+        "completedUtc": "2026-12-02T20:51:48.8693"
+      },
+      {
+        "id": "monitor",
+        "state": "Succeeded",
+        "providerId": "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8",
+        "detail": null,
+        "attempts": 1,
+        "completedUtc": "2026-12-02T20:51:49.746668"
+      },
+      {
+        "id": "connect",
+        "state": "Failed",
+        "providerId": null,
+        "detail": "The application is stopped. Start the reviewed instance, then reconcile and resume.",
+        "attempts": 1,
+        "completedUtc": null
+      }
+    ],
+    "monitor": {
+      "id": "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8",
+      "created": "2026-12-02T20:51:49.441423513Z",
+      "startedAt": "2026-12-02T20:51:49.601685494Z",
+      "restarts": 0,
+      "state": "running"
+    },
+    "relay": null,
+    "volumes": {
+      "history": {
+        "name": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-history",
+        "created": "2026-12-02T21:51:41+01:00",
+        "driver": "local",
+        "claim": "e7d01145-b9e4-4540-b9ab-71aa90a40b15"
+      },
+      "binding": {
+        "name": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-binding",
+        "created": "2026-12-02T21:51:48+01:00",
+        "driver": "local",
+        "claim": "9c8b23bc-db32-4eed-a076-67a557602407"
+      }
+    },
+    "firstRetainedSample": {
+      "id": 1,
+      "observed": "2026-12-02T20:51:49.768174+00:00",
+      "status": 503
+    },
+    "containerCreateEvents": {
+      "monitor": [
+        "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8"
+      ],
+      "connect": []
+    }
+  },
+  "lostAcknowledgement": {
+    "execution": "b6b46b24-54eb-b008-a289-91d353c9c8e9",
+    "fingerprint": "sha256:f83976855c5895bfdf4c3e5a86e0cf21d216f06a2bc47764079fa572bb6bd214",
+    "status": "Uncertain",
+    "availability": {
+      "state": "Down",
+      "observedAt": "2026-12-02T20:51:59.774402+00:00",
+      "httpStatus": 503,
+      "connection": null
+    },
+    "steps": [
+      {
+        "id": "application",
+        "state": "Succeeded",
+        "providerId": "c2814a2c3051dec874b40e9dbcef8dfae928990f7762a83ac1da426228d5508a",
+        "detail": null,
+        "attempts": 0,
+        "completedUtc": "2026-12-02T20:51:41.063621"
+      },
+      {
+        "id": "history",
+        "state": "Succeeded",
+        "providerId": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-history@2026-12-02T21:51:41+01:00",
+        "detail": null,
+        "attempts": 1,
+        "completedUtc": "2026-12-02T20:51:41.672882"
+      },
+      {
+        "id": "binding",
+        "state": "Succeeded",
+        "providerId": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-binding@2026-12-02T21:51:48+01:00",
+        "detail": null,
+        "attempts": 1,
+        "completedUtc": "2026-12-02T20:51:48.8693"
+      },
+      {
+        "id": "monitor",
+        "state": "Succeeded",
+        "providerId": "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8",
+        "detail": null,
+        "attempts": 1,
+        "completedUtc": "2026-12-02T20:51:49.746668"
+      },
+      {
+        "id": "connect",
+        "state": "Uncertain",
+        "providerId": null,
+        "detail": "The target did not confirm the outcome. Reconcile before retrying.",
+        "attempts": 2,
+        "completedUtc": null
+      }
+    ],
+    "monitor": {
+      "id": "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8",
+      "created": "2026-12-02T20:51:49.441423513Z",
+      "startedAt": "2026-12-02T20:51:49.601685494Z",
+      "restarts": 0,
+      "state": "running"
+    },
+    "relay": {
+      "id": "3e7329620044f86aa025e9f31bb5e890506d560b6accb58b494db0bc92411498",
+      "created": "2026-12-02T20:52:05.200961487Z",
+      "startedAt": "2026-12-02T20:52:05.402763226Z",
+      "restarts": 0,
+      "state": "running"
+    },
+    "volumes": {
+      "history": {
+        "name": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-history",
+        "created": "2026-12-02T21:51:41+01:00",
+        "driver": "local",
+        "claim": "e7d01145-b9e4-4540-b9ab-71aa90a40b15"
+      },
+      "binding": {
+        "name": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-binding",
+        "created": "2026-12-02T21:51:48+01:00",
+        "driver": "local",
+        "claim": "9c8b23bc-db32-4eed-a076-67a557602407"
+      }
+    },
+    "firstRetainedSample": {
+      "id": 1,
+      "observed": "2026-12-02T20:51:49.768174+00:00",
+      "status": 503
+    },
+    "containerCreateEvents": {
+      "monitor": [
+        "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8"
+      ],
+      "connect": [
+        "3e7329620044f86aa025e9f31bb5e890506d560b6accb58b494db0bc92411498"
+      ]
+    }
+  },
+  "recovered": {
+    "execution": "b6b46b24-54eb-b008-a289-91d353c9c8e9",
+    "fingerprint": "sha256:f83976855c5895bfdf4c3e5a86e0cf21d216f06a2bc47764079fa572bb6bd214",
+    "status": "Succeeded",
+    "availability": {
+      "state": "Up",
+      "observedAt": "2026-12-02T20:52:09.78399+00:00",
+      "httpStatus": 200,
+      "connection": null
+    },
+    "steps": [
+      {
+        "id": "application",
+        "state": "Succeeded",
+        "providerId": "c2814a2c3051dec874b40e9dbcef8dfae928990f7762a83ac1da426228d5508a",
+        "detail": null,
+        "attempts": 0,
+        "completedUtc": "2026-12-02T20:51:41.063621"
+      },
+      {
+        "id": "history",
+        "state": "Succeeded",
+        "providerId": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-history@2026-12-02T21:51:41+01:00",
+        "detail": null,
+        "attempts": 1,
+        "completedUtc": "2026-12-02T20:51:41.672882"
+      },
+      {
+        "id": "binding",
+        "state": "Succeeded",
+        "providerId": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-binding@2026-12-02T21:51:48+01:00",
+        "detail": null,
+        "attempts": 1,
+        "completedUtc": "2026-12-02T20:51:48.8693"
+      },
+      {
+        "id": "monitor",
+        "state": "Succeeded",
+        "providerId": "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8",
+        "detail": null,
+        "attempts": 1,
+        "completedUtc": "2026-12-02T20:51:49.746668"
+      },
+      {
+        "id": "connect",
+        "state": "Succeeded",
+        "providerId": "3e7329620044f86aa025e9f31bb5e890506d560b6accb58b494db0bc92411498",
+        "detail": null,
+        "attempts": 2,
+        "completedUtc": "2026-12-02T20:52:12.855374"
+      }
+    ],
+    "monitor": {
+      "id": "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8",
+      "created": "2026-12-02T20:51:49.441423513Z",
+      "startedAt": "2026-12-02T20:51:49.601685494Z",
+      "restarts": 0,
+      "state": "running"
+    },
+    "relay": {
+      "id": "3e7329620044f86aa025e9f31bb5e890506d560b6accb58b494db0bc92411498",
+      "created": "2026-12-02T20:52:05.200961487Z",
+      "startedAt": "2026-12-02T20:52:05.402763226Z",
+      "restarts": 0,
+      "state": "running"
+    },
+    "volumes": {
+      "history": {
+        "name": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-history",
+        "created": "2026-12-02T21:51:41+01:00",
+        "driver": "local",
+        "claim": "e7d01145-b9e4-4540-b9ab-71aa90a40b15"
+      },
+      "binding": {
+        "name": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-binding",
+        "created": "2026-12-02T21:51:48+01:00",
+        "driver": "local",
+        "claim": "9c8b23bc-db32-4eed-a076-67a557602407"
+      }
+    },
+    "firstRetainedSample": {
+      "id": 1,
+      "observed": "2026-12-02T20:51:49.768174+00:00",
+      "status": 503
+    },
+    "containerCreateEvents": {
+      "monitor": [
+        "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8"
+      ],
+      "connect": [
+        "3e7329620044f86aa025e9f31bb5e890506d560b6accb58b494db0bc92411498"
+      ]
+    }
+  }
+}

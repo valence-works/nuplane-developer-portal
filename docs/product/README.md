@@ -11,6 +11,8 @@ Start here for a discovery conversation or architecture review. [Vision](vision.
 
 ## Start the next architecture review
 
+Open the [connected monitoring review packet](../reviews/connected-monitoring/architecture-review.md) for the exact revision, rendered execution, retained receipts, compatibility evidence and questions about reconnection.
+
 > Open the [implementation checkpoint](checkpoint.md) at the reviewed revision. Trace the HTTP binding from its [approved inputs](decisions/0004-connected-monitoring.md) through the [worker](../../src/Worker/MonitoringExecutionService.cs) and its [signed-in recovery proof](../../tests/connected-monitoring.mjs). Which evidence distinguishes a stopped application, a connection whose acknowledgement was lost, and a replaced provider object? Identify which states the original owner can retry and which require a new review.
 
 Use [#50](https://github.com/valence-works/packboat/issues/50) for approval and recovery evidence. Connected-service qualification and its impact on other workloads belong to [#51](https://github.com/valence-works/packboat/issues/51) and [#52](https://github.com/valence-works/packboat/issues/52).
