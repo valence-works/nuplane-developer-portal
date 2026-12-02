@@ -1,0 +1,31 @@
+:root {
+  --pb-canvas: light-dark(#f5f2e9, #101d2b);
+  --pb-panel: light-dark(#fffdf6, #1d2c3e);
+  --pb-raised: light-dark(#eeeada, #26394d);
+  --pb-inset: light-dark(#f1eddf, #142333);
+  --pb-line: light-dark(#d5d0bb, #34465b);
+  --pb-control-line: light-dark(#968e73, #52677b);
+  --pb-ink: light-dark(#233d3a, #edf2f2);
+  --pb-muted: light-dark(#50655e, #b0bec9);
+  --pb-gold: #edc17a;
+  --pb-gold-hover: #f7d494;
+  --pb-on-gold: #282b25;
+  --pb-teal: light-dark(#285e58, #8dcab6);
+  --pb-accent-text: light-dark(#715415, #eac57f);
+  --pb-selected: light-dark(#dce9df, #35554f);
+  --pb-focus: light-dark(#0d7368, #f8d491);
+  --pb-success: light-dark(#1e664a, #a4dcca);
+  --pb-success-bg: light-dark(#dceee0, #244c40);
+  --pb-warning: light-dark(#76531e, #edce92);
+  --pb-warning-bg: light-dark(#f9efcc, #463a28);
+  --pb-danger: light-dark(#8a3026, #ffc4af);
+  --pb-danger-bg: light-dark(#f9dfd4, #523537);
+  --pb-header: #182737;
+  --pb-rail: #172635;
+  --pb-radius: 9px;
+  --pb-gap: 16px;
+  --pb-inspector-width: clamp(254px, 22vw, 360px);
+  --pb-ui: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --pb-display: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --pb-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+}

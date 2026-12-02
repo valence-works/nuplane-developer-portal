@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { request, type Project } from '../api'
+import { EmptyState, EntityIcon, StatusBadge } from '../design/Primitives'
 import { ProjectDeployments } from './ProjectDeployments'
 
 type Candidate = {
@@ -103,12 +104,14 @@ export function ProjectReleases({ project, token, owner, selectedId, onSelect, b
 
   return <div className="grid min-w-0 gap-5">
     <header className="flex flex-wrap items-start justify-between gap-3">
-      <div><h1>Releases</h1><p className="mt-1 text-sm text-muted wrap-anywhere">{project.name}</p></div>
+      <div className="pb-entity-heading"><EntityIcon kind="release" size={54} />
+        <div><h1>Releases</h1><p className="mt-1 text-sm text-muted wrap-anywhere">{project.name}</p></div></div>
       {back}
     </header>
     {error && <p className="notice" role="alert">{error}</p>}
     {promotionError && <p className="notice" role="alert">{promotionError}</p>}
-    {!state ? <p role="status">Loading releases…</p> : !state.destination ? <p className="panel">Configure a destination registry to manage releases.</p>
+    {!state ? <p role="status">Loading releases…</p> : !state.destination ? <div className="panel">
+      <EmptyState title="No release destination" icon="registry">Configure a destination registry to manage releases.</EmptyState></div>
       : <>
         <section className="panel grid min-w-0 gap-3" aria-labelledby="stable-tag">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -126,30 +129,31 @@ export function ProjectReleases({ project, token, owner, selectedId, onSelect, b
             <h2 id="candidate-history">Published candidates</h2>
             {state.candidates?.length ? <ul className="mt-3 divide-y divide-line">
               {state.candidates.map(item => <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <div className="min-w-0">
-                  <p className="font-semibold wrap-anywhere">{item.packageId} {item.version}{item.digest === state.stableDigest && <span className="ml-2 text-sm text-success">Stable</span>}</p>
+                <div className="pb-entity-heading min-w-0"><EntityIcon kind="candidate" size={42} /><div className="min-w-0">
+                  <p className="font-semibold wrap-anywhere">{item.packageId} {item.version}{item.digest === state.stableDigest && <span className="ml-2"><StatusBadge tone="success">Stable</StatusBadge></span>}</p>
                   <p className="text-sm text-muted"><code title={item.digest}>{shortDigest(item.digest)}</code> · {formatDate(item.publishedUtc)}</p>
-                </div>
+                </div></div>
                 <button type="button" className="secondary" aria-pressed={selectedId === item.id} onClick={() => {
                   setCompareError('')
                   setPromotionError('')
                   onSelect(item.id)
                 }}>Compare <span className="sr-only">{item.packageId} {item.version} {shortDigest(item.digest)}</span></button>
               </li>)}
-            </ul> : <p className="mt-3 text-muted">Publish a verified candidate to start a release.</p>}
+            </ul> : <EmptyState title="No published candidates" icon="candidate">Publish a verified candidate to start a release.</EmptyState>}
           </section>
 
           <section className="panel min-w-0" aria-labelledby="promotion-history">
             <h2 id="promotion-history">Promotion history</h2>
             {state.promotions?.length ? <ol className="mt-3 divide-y divide-line" aria-live="polite">
               {state.promotions.map(item => <li key={item.id} className="grid min-w-0 gap-1 py-3">
-                <p className="font-semibold wrap-anywhere">{item.actorName} <span className="text-sm text-muted">· {item.status}</span></p>
+                <p className="flex flex-wrap items-center gap-2 font-semibold wrap-anywhere">{item.actorName}
+                  <StatusBadge tone={item.status === 'Succeeded' ? 'success' : item.status === 'Failed' ? 'error' : 'neutral'}>{item.status}</StatusBadge></p>
                 <p className="text-sm"><code title={item.previousDigest ?? undefined}>{item.previousDigest ? shortDigest(item.previousDigest) : 'No stable digest'}</code>
                   {' → '}<code title={item.digest}>{shortDigest(item.digest)}</code></p>
                 {item.completedUtc && <time dateTime={item.completedUtc} className="text-sm text-muted">{formatDate(item.completedUtc)}</time>}
                 {item.error && <p className="notice" role="alert">{item.error}</p>}
               </li>)}
-            </ol> : <p className="mt-3 text-muted">No promotions recorded for this project.</p>}
+            </ol> : <EmptyState title="No promotions recorded for this project." icon="release" />}
           </section>
         </div>
 

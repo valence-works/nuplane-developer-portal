@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState, type DragEvent, type ReactNode, type Ref } from 'react'
 import { request, type Project } from '../api'
+import { EmptyState, EntityIcon, StatusBadge } from '../design/Primitives'
 import { workspaceHref } from '../workspace/navigation'
 import type { WorkshopSelection } from './workshopSelection'
 
@@ -168,11 +169,12 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
 
   return <section className="workshop-inspector grid min-w-0 gap-4" aria-label="Cargo Yard">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div><h2>Cargo Yard</h2>{cargo?.destination && <p className="text-sm text-muted wrap-anywhere">{cargo.destination}</p>}</div>
+      <div className="pb-entity-heading"><EntityIcon kind="registry" size={54} /><div><h2>Cargo Yard</h2>
+        {cargo?.destination && <p className="text-sm text-muted wrap-anywhere">{cargo.destination}</p>}</div></div>
       <button type="button" className="secondary" onClick={() => { setAvailability(undefined); setRevision(value => value + 1) }}>Refresh registry</button>
     </div>
     {error && <p className="notice" role="alert">{error}</p>}
-    {!cargo ? !error && <p role="status">Loading images…</p> : !images.length ? <p>Published images will appear here.</p> : <>
+    {!cargo ? !error && <p role="status">Loading images…</p> : !images.length ? <EmptyState title="Published images will appear here." icon="candidate" /> : <>
       <label className="grid max-w-md gap-1">Search images
         <input type="search" className="field" placeholder="Package, version, tag, or digest" value={filter}
           onChange={event => { setFilter(event.target.value); setPage(0) }} />
@@ -183,7 +185,7 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
             draggable={ready && selected?.digest === candidate.digest}
             onDragStart={event => dragCargoImage(event, dragDigest === candidate.digest ? dragDigest : undefined)}
             onClick={() => { if (candidate.digest !== selection.digest) update({ digest: candidate.digest, review: undefined }) }}>
-            <span className="workshop-sprite workshop-sprite-image" aria-hidden="true" />
+            <EntityIcon kind="candidate" size={48} />
             <span className="min-w-0">
               <strong className="block wrap-anywhere">{candidate.packageId} {candidate.version}</strong>
               <small>{candidate.digest === cargo.stableDigest ? 'Stable · ' : ''}{candidate.digest.slice(0, 19)}…</small>
@@ -200,13 +202,14 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
       {selected && image && <div className="panel grid min-w-0 gap-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="font-bold wrap-anywhere">{selected.packageId} {selected.version}</h3>
-          <p role="status" className="text-sm text-muted">{availabilityStatus === 'Available' ? 'Available in registry' :
+          <p role="status"><StatusBadge tone={availabilityStatus === 'Available' ? 'success' : availabilityStatus ? 'warning' : 'neutral'}>
+            {availabilityStatus === 'Available' ? 'Available in registry' :
             availabilityStatus === 'Missing' ? 'Digest missing from registry' :
-              availabilityStatus === 'Unavailable' ? 'Registry availability unknown' : 'Checking registry…'}</p>
+              availabilityStatus === 'Unavailable' ? 'Registry availability unknown' : 'Checking registry…'}</StatusBadge></p>
         </div>
-        <p className="text-sm text-muted">Verified build · Published {new Date(selected.publishedUtc).toLocaleString()}</p>
+        <p className="text-sm text-muted">Published <time dateTime={selected.publishedUtc}>{new Date(selected.publishedUtc).toLocaleString()}</time></p>
         <a className="project-text-link justify-self-start" href={workspaceHref({ view: 'builds', project: project.id,
-          organization: project.organizationId, operation: selected.buildId })}>View verified build</a>
+          organization: project.organizationId, operation: selected.buildId })}>View source build</a>
         <span className="text-sm wrap-anywhere">Published tag · <code>{tag(selected)}</code></span>
         <code className="text-sm wrap-anywhere">docker pull {image}</code>
         <div className="flex flex-wrap gap-2">
@@ -273,13 +276,13 @@ export function BerthInspector({ base, runtime, onBrowse }: {
 
   return <section className="workshop-inspector grid min-w-0 grid-cols-1 gap-3" aria-label="Berth">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2>Berth</h2>
+      <div className="pb-entity-heading"><EntityIcon kind="target" size={48} /><h2>Berth</h2></div>
       <button type="button" className="secondary" onClick={onBrowse}>View images</button>
     </div>
     {runtime.error && <p className="notice" role="alert">{runtime.error}{runtime.state && ' Showing the last known state.'}</p>}
     {!runtime.state ? !runtime.error && <p role="status">Connecting to Local Docker…</p> : !runtime.state.enabled
-      ? <p>Local Docker is available in the local Packboat workspace.</p>
-      : !run ? !runtime.error && <p>Choose an image from the Cargo Yard to launch a container.</p> : <>
+      ? <p>Local Docker is unavailable in this workspace.</p>
+      : !run ? !runtime.error && <EmptyState title="Empty berth" icon="candidate">Choose an image from the Cargo Yard to launch a container.</EmptyState> : <>
         <p><strong>{berthLabel(run)}</strong> · Local Docker{run.exitCode != null && <> · Exit code {run.exitCode}</>}</p>
         <code className="text-sm wrap-anywhere">{run.image}</code>
         <p className="text-sm wrap-anywhere">Container port {run.launch.containerPort}/tcp · App path <code>{run.launch.appPath}</code></p>

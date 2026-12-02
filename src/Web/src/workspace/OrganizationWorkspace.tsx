@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { request, type Organization, type Project } from '../api'
+import type { EntityArtKey } from '../design/art/art'
+import { EmptyState, EntityIcon } from '../design/Primitives'
 import { ProjectList } from './ProjectList'
 import { RegistryProvisioning } from './RegistryProvisioning'
 import type { WorkspaceLocation } from './navigation'
@@ -13,6 +15,7 @@ type Settings = {
 type Workspace = { resources: Resource[]; projects: Settings[]; suggestedBaseImage: string; starterSettings: string; developmentRegistry: string | null }
 type Section = 'Projects' | Kind
 const labels: Record<Section, string> = { Projects: 'Projects', BaseImage: 'Base images', Feed: 'Package feeds', Registry: 'Container registries' }
+const resourceIcons: Record<Kind, EntityArtKey> = { BaseImage: 'baseImage', Feed: 'feed', Registry: 'registry' }
 
 function save<T>(url: string, token: string, body: object, method = 'POST') {
   return request<T>(url, {
@@ -95,12 +98,15 @@ export function MemberResources({ organization, kind, label }: { organization: O
 
 function ResourceList({ resources, kind, assigned }: { resources: Resource[]; kind: Kind; assigned?: boolean }) {
   const visible = resources.filter(resource => resource.kind === kind).sort((left, right) => left.name.localeCompare(right.name))
-  return <section className="panel min-w-0" aria-label={labels[kind]}>
-    {visible.length ? <ul className="divide-y divide-line">
-      {visible.map(resource => <li key={resource.id} className="grid gap-1 py-3 first:pt-0 last:pb-0">
-        <strong className="wrap-anywhere">{resource.name}</strong><code className="wrap-anywhere text-sm text-muted">{resource.address}</code>
+  return <section className="min-w-0" aria-label={labels[kind]}>
+    {visible.length ? <ul className="entity-list">
+      {visible.map(resource => <li key={resource.id} className="entity-list-row">
+        <span className="entity-list-art"><EntityIcon kind={resourceIcons[kind]} size={44} /></span>
+        <div><strong>{resource.name}</strong><code className="text-sm text-muted">{resource.address}</code></div>
       </li>)}
-    </ul> : <p className="text-sm text-muted">{assigned ? 'Your projects have no resources of this type assigned.' : 'No resources of this type registered yet.'}</p>}
+    </ul> : <EmptyState icon={resourceIcons[kind]} title={`No ${labels[kind].toLowerCase()}`}>
+      {assigned ? 'Your projects have no resources of this type assigned.' : 'No resources of this type registered yet.'}
+    </EmptyState>}
   </section>
 }
 

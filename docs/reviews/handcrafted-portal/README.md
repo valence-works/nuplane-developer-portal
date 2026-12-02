@@ -1,0 +1,41 @@
+# Packboat application review
+
+These are browser captures of the signed-in local application. The main walkthrough uses Acme Engineering. The stopped Berth and project-growth sequence use the isolated Pilot Engineering end-to-end fixture. The same navigation, entity artwork and project context carry across World, Harbor, Workbench and Marketplace. The owner has approved the three supplied UX references. This implementation is in draft for a separate visual review. [Review pull request](https://github.com/valence-works/packboat/pull/30) · [Visual milestone](https://github.com/valence-works/packboat/issues/17)
+
+## World
+
+![An empty teal sea, a Create environment action and an inspector showing zero environments](world-empty.jpg)
+
+The opening view follows the empty-workspace reference. Its count and selection come from a layout stored in this browser for the signed-in user and organization. Create an island, choose an accessible project and use **Enter Harbor**. Reloading preserves the island. Real environment provisioning is a future capability. [Created island and project link](world-island.jpg)
+
+## Harbor
+
+![A modular coastal district and the inspector for its running Docker container](harbor.jpg)
+
+The Harbor takes the main workspace and places its inspector alongside it. The scene uses connected terrain, streets and quay pieces with separately positioned facilities and a sleeping cat. Project, image inventory and container observations determine which operational controls are available. The process state and HTTP readiness have separate readings. The additional waterfront bay is a layout preview. [Overview and extended quay](harbor-extended.jpg) · [Phone layout](harbor-phone.jpg) · [Illustrated Berth state comparison](berth-studies.jpg)
+
+The same permanent station keeps its container when Docker reports **Stopped**. Removing that instance leaves a vacant pad. Creating a second image project in Workbench adds a second Workshop. The first Workshop keeps its identity and place, and the Supply Depot continues to represent the assigned feed. [Stopped container](harbor-stopped.jpg) · [Before project creation](project-growth-before.jpg) · [After project creation](project-growth-after.jpg)
+
+## Marketplace
+
+![Six illustrated sample ingredients with Elsa 4, Aster and CShells selected in the recipe](marketplace.jpg)
+
+The catalog follows the six-card reference with a searchable grid, category filter, cream artwork wells and a recipe inspector. The inspector identifies versions, dependencies and configuration as unresolved. **Review draft recipe** works on this page. The **Package library** link opens the authorized project where real build input is reviewed. [Phone layout](marketplace-phone.jpg)
+
+## Workbench and shared surfaces
+
+![A real build plan showing the project’s image ingredients, build action and operation history](workbench.jpg)
+
+The Workbench uses the same rail, breadcrumb, palette and entity illustrations for a project’s technical work. The Package library shows actual versions and checksums, and project rows open the underlying resource. The Release Workshop presents the existing commands and draggable cargo in the same visual language. [Package library](packages.jpg) · [Project list in light appearance](projects-light.jpg) · [Release Workshop](release-workshop.jpg)
+
+## Extending the visual language
+
+| When adding a surface | Use |
+| --- | --- |
+| A signed-in route | Use the shared shell, preserve organization and project in its links, label the active destination and provide a breadcrumb. Keep World and Workbench one click apart. |
+| A resource list or inspector | Use the same typed entity icon at list and detail sizes. Put its accessible name on the link or control. Use native buttons, fields and technical text for the action or value. |
+| A catalog, empty state or pending operation | Give the user a specific next action. Use the actual API result to select the state and label local drafts in place. |
+| Runtime status | Show process state and readiness independently. Keep the durable container identifier and image digest available to inspect. Use a written status beside each semantic color. |
+| A theme or narrow viewport | Use the surface, text, action, focus and state tokens. The inspector follows the primary surface on narrow screens. Honor the existing light, dark and system preference and reduced motion. |
+
+The reusable components are `WorkspaceShell`, `WorkspaceLink`, `Panel`, `Inspector`, `EntityIcon`, `StatusBadge` and `EmptyState`. The art manifest records source bounds, anchors, footprints and connections for the supplied artwork. The construction study describes projection, layout ownership and rendering options. [Tokens](../../../src/Web/src/design/tokens.css) · [UI components](../../../src/Web/src/design/Primitives.tsx) · [Asset sizing and Berth registration studies](../../../src/Web/src/design/art/README.md) · [Asset manifest](../../../src/Web/src/design/art/art.ts) · [Construction architecture](../artisan-harbor/construction-architecture.md)

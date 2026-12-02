@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { request, type MembershipRole, type Organization } from '../api'
+import { EmptyState, EntityIcon, StatusBadge } from '../design/Primitives'
 
 type Member = {
   id: string; displayName: string | null; email: string | null; role: MembershipRole
@@ -99,7 +100,7 @@ export function OrganizationMembers({ organization, token, invitationsRevision, 
     {notice && <p className="text-sm text-success" role="status">{notice}</p>}
     <section className="panel" aria-labelledby="access-members-title">
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="access-members-title">Members</h2>
+        <div className="pb-entity-heading"><EntityIcon kind="team" size={48} /><h2 id="access-members-title">Members</h2></div>
         <button type="button" className="secondary" disabled={busy} onClick={refresh}>Refresh access</button>
       </header>
       {access ? <ul className="mt-2 divide-y divide-line">
@@ -111,7 +112,7 @@ export function OrganizationMembers({ organization, token, invitationsRevision, 
               {member.email && member.email !== memberName(member) && <p className="text-sm text-muted wrap-anywhere">{member.email}</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-md bg-inset px-2 py-1 text-sm font-medium">{member.role}</span>
+              <StatusBadge>{member.role}</StatusBadge>
               <button type="button" className="secondary" disabled={busy} onClick={() => {
                 setConfirmation(undefined)
                 setEditing(editing === member.id ? undefined : member.id)
@@ -136,7 +137,7 @@ export function OrganizationMembers({ organization, token, invitationsRevision, 
       </ul> : !error && <p className="mt-3 text-sm text-muted" role="status">Loading members…</p>}
     </section>
     <section className="panel" aria-labelledby="access-invitations-title">
-      <h2 id="access-invitations-title">Pending invitations</h2>
+      <div className="pb-entity-heading"><EntityIcon kind="organization" size={44} /><h2 id="access-invitations-title">Pending invitations</h2></div>
       {access ? access.invitations.length ? <ul className="mt-2 divide-y divide-line">
         {access.invitations.map(invite => <li key={invite.id} className="grid gap-3 py-3 last:pb-0" aria-label={invite.email}>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -159,7 +160,7 @@ export function OrganizationMembers({ organization, token, invitationsRevision, 
             Revoke the invitation for <strong>{invite.email}</strong>?
           </Confirm>}
         </li>)}
-      </ul> : <p className="mt-3 text-sm text-muted">No pending invitations.</p> : !error && <p className="mt-3 text-sm text-muted">Loading invitations…</p>}
+      </ul> : <EmptyState title="No pending invitations." /> : !error && <p className="mt-3 text-sm text-muted">Loading invitations…</p>}
     </section>
   </>
 }
