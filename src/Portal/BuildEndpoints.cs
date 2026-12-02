@@ -33,7 +33,7 @@ public static partial class BuildEndpoints
     }
 
     internal static async Task<IResult> PackagesAsync(HttpContext http, PortalDb db, ArtifactStore artifacts,
-        ILogger<PackageVersion> logger, CancellationToken ct)
+        ILogger<PackageVersion> logger, ConfiguredFeed feed, CancellationToken ct)
     {
         var project = Project(http);
         var packages = await db.Packages
@@ -57,9 +57,11 @@ public static partial class BuildEndpoints
             }
         }
         if (db.ChangeTracker.HasChanges()) await db.SaveChangesAsync(ct);
+        var sources = await ProfileFeeds.AvailableAsync(http, db, feed, ct);
         return Results.Ok(packages.Select(item => new
         {
             item.Id, item.PackageId, item.Version, item.Sha512, item.SourceFeed,
+            FeedId = item.SourceFeed is null ? null : sources.FirstOrDefault(s => (s.Resource?.Address ?? feed.IndexUrl) == item.SourceFeed)?.Id,
             Title = item.Title ?? PackageManifest.TitleFromId(item.PackageId), item.Description
         }));
     }
@@ -96,7 +98,7 @@ public static partial class BuildEndpoints
         }
     }
 
-    internal static async Task<IResult> FeedVersionsAsync(string? packageId, Guid? feedId, HttpContext http, PortalDb db, ConfiguredFeed feed, CancellationToken ct)
+    internal static async Task<IResult> FeedVersionsAsync(string? packageId, Guid? feedId, bool? prerelease, int? skip, HttpContext http, PortalDb db, ConfiguredFeed feed, CancellationToken ct)
     {
         var id = packageId?.Trim().ToLowerInvariant();
         if (id is null || !PackageIdPattern().IsMatch(id)) return Results.BadRequest(new { error = "Enter a valid NuGet package ID." });
@@ -110,7 +112,7 @@ public static partial class BuildEndpoints
         try
         {
             var versions = await feed.ReadVersionsAsync(id, resource, timeout.Token);
-            return versions is null ? Results.NotFound(new { error = $"The package was not found in {resource?.Name ?? "the portal default feed"}." }) : Results.Ok(versions.Reverse().Take(200));
+            return versions is null ? Results.NotFound(new { error = $"The package was not found in {resource?.Name ?? "the portal default feed"}." }) : Results.Ok(ConfiguredFeed.EligibleVersions(versions, prerelease ?? true).Skip(Math.Max(0, skip ?? 0)).Take(200).Select(v => v.ToNormalizedString()));
         }
         catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or CryptographicException ||
             (error is OperationCanceledException && !ct.IsCancellationRequested))

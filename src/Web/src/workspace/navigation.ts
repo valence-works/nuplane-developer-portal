@@ -23,8 +23,11 @@ export type HarborLocation = {
   facility?: string; resource?: string; registry?: string; digest?: string; publication?: string
   zoom?: number; study?: 'studies' | 'construction'; launch?: string; berthTab?: 'history'
 }
+export const planSections = ['packages', 'discover', 'features', 'configuration', 'manifest'] as const
+export type PlanSection = typeof planSections[number]
+
 export type WorkspaceLocation = {
-  view: WorkspaceView; catalog?: 'applications'; template?: 'orchard-core'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }
+  view: WorkspaceView; planSection?: PlanSection; packageQuery?: string; catalog?: 'applications'; template?: 'orchard-core'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }
 }
 
 export function isProjectView(view: WorkspaceView): view is ProjectView {
@@ -42,6 +45,8 @@ export function readWorkspaceLocation(): WorkspaceLocation {
   return {
     view: view === 'profile' || view === 'business-map' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'workshop' || view === 'releases' ? view
       : projectViews.find(item => item.view === view)?.view ?? sections.find(section => section.view === view)?.view ?? defaultView,
+    planSection: view === 'profile' ? planSections.find(section => section === query.get('section')) : undefined,
+    packageQuery: view === 'profile' ? query.get('q')?.slice(0, 100) : undefined,
     catalog: view === 'marketplace' && query.get('catalog') === 'applications' ? 'applications' : undefined,
     template: view === 'deployments' && query.get('template') === 'orchard-core' ? 'orchard-core' : undefined,
     organization: query.get('organization') ?? undefined,
@@ -70,6 +75,8 @@ function readHarborLocation(query: URLSearchParams): HarborLocation {
 export function workspaceHref(route: WorkspaceLocation) {
   const query = new URLSearchParams()
   if (route.view !== 'project') query.set('view', route.view)
+  if (route.view === 'profile' && route.planSection) query.set('section', route.planSection)
+  if (route.view === 'profile' && route.packageQuery) query.set('q', route.packageQuery)
   if (route.view === 'marketplace' && route.catalog) query.set('catalog', route.catalog)
   if (route.view === 'deployments' && route.template) query.set('template', route.template)
   if (route.organization) query.set('organization', route.organization)

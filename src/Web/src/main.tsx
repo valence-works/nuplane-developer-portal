@@ -111,7 +111,7 @@ function App() {
     : (locationState.view === 'access' && !canManageAccess) ||
       (projectContext && !project) ? 'projects' : locationState.view
   const route: WorkspaceLocation = {
-    view, organization: organization?.id, project: project?.id,
+    view, organization: organization?.id, project: project?.id, planSection: locationState.planSection, packageQuery: locationState.packageQuery,
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
     environment: locationState.environment, business: locationState.business, deployment: view === 'blueprint' ? locationState.deployment : undefined, catalog: locationState.catalog, template: locationState.template,
     harbor: view === 'harbor-review' || view === 'deployments' ? locationState.harbor : undefined,
@@ -148,9 +148,10 @@ function App() {
         harbor: { facility: 'yard', digest: candidate.digest, publication: candidate.id } }} navigate={navigate} className="project-text-link">Show in Harbor</WorkspaceLink>}
       owner={owner} selectedId={route.operation} onSelect={operation => navigate({ ...route, view: 'releases', operation })}
       back={<WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink>} />
-    : project && view === 'profile' && organization.canBuild ? <section className="panel grid max-w-3xl gap-5">
-      <h1>Edit profile</h1><ProfileEditor key={[project.id, route.operation].join('/')} project={project} subject={session.subject}
-        token={session.csrfToken} planId={route.operation} reviewed={operation => navigate({ ...route, view: 'project', operation })}/>
+    : project && view === 'profile' && organization.canBuild ? <section className="plan-editor">
+      <header className="plan-title"><h1>Build plan</h1><span>Draft in this tab</span></header><ProfileEditor key={[project.id, route.operation].join('/')} project={project} subject={session.subject}
+        token={session.csrfToken} planId={route.operation} initialQuery={route.packageQuery} section={route.planSection ?? 'packages'}
+        navigate={planSection => navigate({ ...route, planSection, packageQuery: undefined })} reviewed={operation => navigate({ ...route, view: 'project', operation })}/>
     </section>
     : project && (isProjectView(view) || view === 'workshop' || view === 'packages') ? <BuildProject key={project.id} subject={session.subject} project={project} token={session.csrfToken}
       canBuild={organization.canBuild} canPublish={organization.canPublish}

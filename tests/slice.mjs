@@ -221,6 +221,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const watchArchives = new Map(await Promise.all(['0.1.2', '0.1.3']
     .map(async version => [version, await readFile(resolve(directory, `watch-${version}.nupkg`))])))
   let watchVersions = []
+  let composing = false
+  const feedScenario = { unavailable: false, differentArchive: false, corruptDependency: false }
   let holdWatchVersions
   let workspaceReads = 0
   const feedToken = randomBytes(24).toString('hex')
@@ -240,30 +242,48 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       }))
     } else if (request.url.startsWith(prefix + '/query?')) {
       const query = new URL(request.url, feedOrigin).searchParams
-      const found = prefix === '/decisions' && query.get('prerelease') === 'true' && 'acme.decisions'.includes(query.get('q').toLowerCase())
-      response.writeHead(200).end(JSON.stringify({ data: found ? [{ id: 'Acme.Decisions', version: '1.0.0-preview' }] : [] }))
+      const search = query.get('q').toLowerCase()
+      if (composing && prefix === '/workspace' && feedScenario.unavailable) {
+        response.writeHead(503).end(); return
+      }
+      if (composing && prefix === '/workspace' && search === 'slow' && feedScenario.slowStarted) {
+        feedScenario.slowStarted(() => response.writeHead(200).end(JSON.stringify({data:[{id:'Acme.Superseded',version:'1.0.0'}]})))
+        return
+      }
+      const records = []
+      if (composing && prefix === '/workspace' && search === 'long') records.push({id:'Acme.' + 'LongName'.repeat(11),version:'1.0.10'})
+      if (composing && prefix === '/decisions' && search === 'acme.hello') records.push({ id: 'Acme.Hello', version: '0.1.0' })
+      if (prefix === '/decisions' && query.get('prerelease') === 'true')
+        records.push({ id: 'Acme.Decisions', version: '1.0.0-preview' })
+      if (composing && prefix === '/workspace') {
+        records.push({ id: 'Acme.Hello', title: 'Hello endpoint', description: 'Adds a greeting at /hello to a CShells host.',
+          version: '0.1.3', versions: [{ version: '0.1.0' }, { version: '0.1.3' }] })
+      }
+      response.writeHead(200).end(JSON.stringify({ data: records.filter(p => p.id.toLowerCase().includes(search)) }))
     } else if (request.url === '/decisions/packages/acme.decisions/index.json') {
       response.writeHead(200).end(JSON.stringify({ versions: ['1.0.0-preview'] }))
     } else if (request.url === '/decisions/packages/acme.decisions/1.0.0-preview/acme.decisions.1.0.0-preview.nupkg') {
       response.writeHead(200).end(decisions)
     } else if (request.url === prefix + '/packages/acme.hello/index.json') {
-      const body = JSON.stringify({ versions: prefix ? ['0.1.0', ...watchVersions] : ['0.1.0'] })
+      const body = JSON.stringify({ versions: composing && prefix === '/workspace'
+        ? ['0.1.3', '0.1.0', '0.1.2', ...Array.from({ length: 205 }, (_, i) => '1.0.0-rc.' + i)] : prefix ? ['0.1.0', ...watchVersions] : ['0.1.0'] })
       const send = () => response.writeHead(200, { 'Content-Type': 'application/json' }).end(body)
       if (prefix && holdWatchVersions) holdWatchVersions(send)
       else send()
     } else if (request.url === '/workspace/packages/elsa.activities.bpmn/index.json') {
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ versions: ['4.0.38-preview', '4.0.39-preview'] }))
     } else if (request.url === prefix + '/packages/acme.hello/0.1.0/acme.hello.0.1.0.nupkg') {
-      const selected = prefix ? workspaceArchive : archive
+      const selected = prefix && !(prefix === '/decisions' && feedScenario.differentArchive) ? workspaceArchive : archive
       response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': selected.length }).end(selected)
     } else if (request.url === '/workspace/packages/acme.feedonly/index.json') {
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ versions: ['1.0.0'] }))
     } else if (request.url === '/workspace/packages/acme.feedonly/1.0.0/acme.feedonly.1.0.0.nupkg') {
-      response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': feedOnly.length }).end(feedOnly)
+      const content = feedScenario.corruptDependency ? Buffer.from('Incomplete package archive') : feedOnly
+      response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': content.length }).end(content)
     } else {
       const version = /^\/workspace\/packages\/acme\.hello\/(0\.1\.[23])\/acme\.hello\.\1\.nupkg$/.exec(request.url)?.[1]
       const updated = watchArchives.get(version)
-      if (updated && watchVersions.includes(version))
+      if (updated && (composing || watchVersions.includes(version)))
         response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': updated.length }).end(updated)
       else response.writeHead(404).end()
     }
@@ -499,7 +519,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.deepEqual(await projectViews.getByRole('link').allTextContents(), ['Build plan', 'Builds', 'Candidates', 'Release Workshop', 'Releases'])
   const currentProjectView = () => projectViews.locator('[aria-current="page"]').innerText()
   await developer.page.getByRole('link', { name: 'Build a new version' }).click()
-  await developer.page.getByRole('heading', { name: 'Edit profile', exact: true }).waitFor()
+  await developer.page.getByRole('heading', { name: 'Build plan', exact: true }).waitFor()
   await projectNav.getByRole('link', { name: 'Packages', exact: true }).click()
   await developer.page.getByRole('heading', { name: 'Packages', exact: true }).waitFor()
   await developer.page.getByLabel('Package ID').fill('Acme.Hello')
@@ -1111,11 +1131,14 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal((await managed.context.request.get(managed.api + '/feeds/search?q=decisions&prerelease=true&feedId=' + decisionFeedId)).status(), 404)
   const profilePage = await owner.context.newPage()
   try {
-    await composeProfile(profilePage, portalUrl, configured.id, directory, decisionFeedId)
+    composing = true
+    await composeProfile(profilePage, portalUrl, configured.id, directory, decisionFeedId, feedScenario)
     await managed.page.goto(profilePage.url())
-  } finally { await profilePage.close() }
+  } finally { composing = false; await profilePage.close() }
   const reviewed = await waitNewOperation(managed, stale)
   await waitStatus(managed, reviewed)
+  await managed.page.getByRole('heading', { name: 'Build Manifest', exact: true }).waitFor()
+  await managed.page.screenshot({path: resolve(directory, 'composition-resolved.png'), fullPage: true})
   const approved = await managed.context.request.get(managed.api + '/operations/' + reviewed + '/inputs')
   assert.equal(approved.status(), 200)
   const approvedFile = resolve(directory, 'offline-inputs.zip')
@@ -1135,7 +1158,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const afterPlanning = workspaceReads
   await managed.page.getByRole('button', { name: 'Build image' }).click()
   const managedBuild = await waitNewOperation(managed, reviewed)
-  await waitStatus(managed, managedBuild)
+  const verifiedBuild = await waitStatus(managed, managedBuild)
+  assert.equal(verifiedBuild.parentId, reviewed)
+  await managed.page.getByText('Host started offline and configured shells activated.').waitFor()
+  await managed.page.screenshot({path: resolve(directory, 'composition-verified.png'), fullPage: true})
   assert.equal(workspaceReads, afterPlanning)
   await setDestination('workspace/future')
   await managed.page.getByRole('button', { name: 'Publish candidate' }).click()
@@ -1150,6 +1176,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     const response = await fetch(managedEndpoint)
     return response.ok && await response.text()
   }, 'The workspace image did not serve the sample endpoint'), 'Hello from the composed profile.')
+  await writeFile(resolve(directory, 'composition-receipt.json'), JSON.stringify({ provider, reviewed, managedBuild, status: verifiedBuild.status,
+    roots: recipe.packages, dependency: { id: dependency.id, version: dependency.version }, greeting: shells.CShells.Shells.demo.Features.Hello.Greeting,
+    imageDigest: managedImage.split('@')[1], route: '/demo/hello', publication: managedPublish }, null, 2))
   console.log(`${provider}: owner setup, private feed selection, project isolation, stale plan rejection, and publication to the reviewed destination passed.`)
 
   const accessPath = portalUrl + `/api/orgs/${owner.project.organizationId}/access`

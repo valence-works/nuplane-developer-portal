@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { request, type Operation, type OperationKind, type Project, type StoredPackage } from '../api'
 import { LiveWork, ProgressBadge, QueueMessage, useLiveWork } from './LiveWork'
 import { ReleaseWorkshop } from './ReleaseWorkshop'
+import { reviewedShells } from './FeatureSettings'
 import { AutomaticBuildWatch } from './AutomaticBuildWatch'
 import { projectViews, viewForOperation, type ProjectView } from '../workspace/navigation'
 import { EmptyState, EntityIcon } from '../design/Primitives'
@@ -42,23 +43,21 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
     return () => requestScope.abort()
   }, [base, project.revision])
 
+  const phase = projectViews.find(item => item.view === view)
+  const showLog = openedLog?.view === view && (!operationId || openedLog.id === operationId)
+  const { snapshot, selectionReady, connection, reconnect } = useLiveWork(base, operationId, inWorkshop ? 'all' : phase?.kind, showLog)
+  const operation = selectionReady ? snapshot?.selected ?? undefined : undefined
   useEffect(() => {
-    if (view !== 'packages') {
-      setFile(undefined)
-      return
-    }
+    if (view !== 'packages') setFile(undefined)
+    if (view !== 'packages' && !operation?.isProfile) return
     const abort = new AbortController()
     request<StoredPackage[]>(`${base}/packages`, { signal: abort.signal }).then(values => {
       setLibraryError('')
       setPackages(values)
     }, reason => { if (!abort.signal.aborted) setLibraryError(reason instanceof Error ? reason.message : 'Could not load packages.') })
     return () => abort.abort()
-  }, [base, view, packageRevision])
+  }, [base, view, packageRevision, operation?.isProfile])
 
-  const phase = projectViews.find(item => item.view === view)
-  const showLog = openedLog?.view === view && (!operationId || openedLog.id === operationId)
-  const { snapshot, selectionReady, connection, reconnect } = useLiveWork(base, operationId, inWorkshop ? 'all' : phase?.kind, showLog)
-  const operation = selectionReady ? snapshot?.selected ?? undefined : undefined
   const id = operation?.id ?? operationId
   const logsOpen = showLog && id === openedLog?.id
   const log = logsOpen ? snapshot?.log : null
@@ -217,7 +216,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
   </div>
 
   const activePhase = projectViews.find(item => item.kind === operation?.kind) ?? phase ?? projectViews[0]
-  const heading = inWorkshop && plan ? 'Build Manifest' : operation?.kind === 'Build' ? 'Build record' : image ? 'Published candidate' : activePhase.label
+  const heading = (inWorkshop || operation?.isProfile) && plan ? 'Build Manifest' : operation?.kind === 'Build' ? 'Build record' : image ? 'Published candidate' : activePhase.label
   const emptyMessage: Record<OperationKind, string> = {
     Plan: canBuild ? 'Choose a package to review the inputs for a new image.' : 'No build plans yet.',
     Build: 'No image builds yet. Builds appear here after a plan is submitted for building.',
@@ -311,11 +310,17 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
               {roots.map(rootPackage => <li key={rootPackage.id}>
                 <span className="project-resource-icon"><EntityIcon kind="package" size={40}/></span>
                 <div className="min-w-0 wrap-anywhere">
-                  <strong>{rootPackage.id}</strong>
-                  <p className="text-sm text-muted">NuGet package · <code>{rootPackage.version}</code></p>
+                  <strong>{operation.isProfile ? packages?.find(p => p.packageId.toLowerCase() === rootPackage.id.toLowerCase() && p.version === rootPackage.version)?.title ?? rootPackage.id : rootPackage.id}</strong>
+                  {operation.isProfile && <small className="block text-muted">{rootPackage.id}</small>}
+                  <p className="text-sm text-muted">Resolved version · <code>{rootPackage.version}</code></p>
                 </div>
               </li>)}
             </ul>
+            {operation?.isProfile && dependencies.length > 0 && <details className="project-details"><summary>Resolved dependencies ({dependencies.length})</summary>
+              <ul>{dependencies.map(pkg => <li key={pkg.id} className="flex flex-wrap justify-between gap-2"><span>{pkg.id}</span><strong>{pkg.version}</strong></li>)}</ul></details>}
+            {operation?.isProfile && operation.shellSettings && <section aria-label="Enabled features"><h3>Enabled features</h3>
+              {reviewedShells(operation.shellSettings).map(shell => <p key={shell.name}><strong>{shell.name}</strong> · {shell.enabled?.join(', ') || (shell.enabled ? 'None enabled' : 'See reviewed shell settings')}</p>)}
+            </section>}
             {operation?.shellSettings && <details className="project-details"><summary>Reviewed shell features and settings</summary>
               <pre className="mt-2 whitespace-pre-wrap wrap-anywhere">{JSON.stringify(JSON.parse(operation.shellSettings), null, 2)}</pre></details>}
             {operation?.result?.destination && <dl className="project-destination">
@@ -327,7 +332,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
                 {plan.baseImageDigest && <dl className="grid gap-1">
                   <dt className="text-sm text-muted">Base image digest</dt><dd><code className="wrap-anywhere">{plan.baseImageDigest}</code></dd>
                 </dl>}
-                {dependencies.length > 0 && <div>
+                {!operation?.isProfile && dependencies.length > 0 && <div>
                   <h4 className="mb-1 text-sm font-semibold">Resolved {roots.length ? 'dependencies' : 'packages'} ({dependencies.length})</h4>
                   <ul className="divide-y divide-line border-y border-line">
                     {dependencies.map(pkg => <li key={pkg.id} className="flex flex-wrap justify-between gap-x-3 py-1.5 text-sm wrap-anywhere">

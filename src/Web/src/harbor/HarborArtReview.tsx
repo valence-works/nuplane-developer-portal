@@ -5,7 +5,6 @@ import { useHostedDeployments } from '../builds/hostedDeployments'
 import { hostedArtwork, HostedBerthInspector } from './HostedBerthInspector'
 import { useWorkshopSelection } from '../builds/workshopSelection'
 import { FeedSearch, type Feed } from '../builds/FeedSearch'
-import { ProfileEditor } from '../builds/ProfileEditor'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import { viewForOperation, workspaceHref, type HarborLocation, type WorkspaceLocation } from '../workspace/navigation'
 import { EntityIcon, Inspector, StatusBadge } from '../design/Primitives'
@@ -29,7 +28,7 @@ const origin = { x: 0, y: 0 }
 function readLayout(key: string) {
   try { return restoreDistrict(localStorage.getItem(key)) } catch { return initialDistrict() }
 }
-export function HarborArtReview({ organization, token, subject, project, workshopLayout, layoutScope, base, runtime, registry, registryError, feed, route, navigate }: HarborProps) {
+export function HarborArtReview({ organization, token, project, workshopLayout, layoutScope, base, runtime, registry, registryError, feed, route, navigate }: HarborProps) {
   const inventory = useRegistryFacilities(organization)
   const hasYard = Boolean(registry || inventory.facilities?.length)
   const key = 'packboat.construction.v1.' + layoutScope
@@ -167,7 +166,7 @@ export function HarborArtReview({ organization, token, subject, project, worksho
         {runtime.state?.enabled && runtime.state.canManage && !runtime.state.canLaunchHere &&
           <p className="harbor-explanation">Local Docker can launch only images published to the local registry.</p>}
         <CargoYard project={project} base={base} selection={{ digest: harbor.digest, review: cargoDraft.review }} update={updateCargoDraft}
-          searchFeeds={feed?.available.length ? query => { setFeedQuery(query); choose('supply') } : undefined}
+          searchFeeds={feed?.available.length ? query => { if (organization.canBuild) navigate({ ...workbench('profile'), planSection: 'discover', packageQuery: query }); else { setFeedQuery(query); choose('supply') } } : undefined}
           exactSelection publication={harbor.publication} onChooseImage={chooseImage} targetRef={cargoTarget} onTargetReady={setDragDigest}
           canLaunch={Boolean(runtime.state?.enabled && runtime.state.canManage && runtime.state.canLaunchHere && !runtime.error)}
           berthOccupied={berthReserved(runtime.state?.run)} launchBusy={runtime.busy}
@@ -195,8 +194,7 @@ export function HarborArtReview({ organization, token, subject, project, worksho
           <div className="harbor-actions"><WorkspaceLink route={workbench('project', linkedProject.id)} navigate={navigate} className="harbor-primary-action">Open workbench</WorkspaceLink></div>}
       </Inspector> : selected?.placement.kind === 'supply' ? <Inspector eyebrow="Package feed" title="Supply Depot" className="harbor-inspector">
         <EntityIcon kind="feed" size={48}/><dl className="harbor-facts"><dt>Assigned feed</dt><dd>{feed?.name ?? 'No default feed assigned'}</dd></dl>
-        {organization.canBuild ? <ProfileEditor key={project.id} project={project} subject={subject} token={token}
-          initialQuery={feedQuery} reviewed={id => navigate(workbench('project', project.id, id))}/> : <FeedSearch base={base} feeds={feed?.available ?? []}
+        {organization.canBuild ? <WorkspaceLink route={{ ...workbench('profile'), planSection: 'discover' }} navigate={navigate} className="harbor-primary-action">Find packages</WorkspaceLink> : <FeedSearch base={base} feeds={feed?.available ?? []}
           token={token} initialQuery={feedQuery} disabled={false}/>}
         <div className="harbor-actions"><WorkspaceLink route={workbench('packages')} navigate={navigate} className="harbor-primary-action">Open packages</WorkspaceLink></div>
       </Inspector> : selected?.placement.planned ? <Inspector eyebrow={selected.description} title={selected.title} className="harbor-inspector">

@@ -1,39 +1,65 @@
-import { useEffect, useState } from 'react'
-import { request, type Project } from '../api'
-import { FeedSearch, type Feed, type PackageChoice } from './FeedSearch'
-import { FeatureSettings, removeFeatures, type Feature, type PackageFeatures } from './FeatureSettings'
+import { useEffect, useRef, useState } from 'react'
+import { HttpError, request, type Project, type StoredPackage } from '../api'
+import { FeedSearch, newSearch, PackageAvailability, type Discovery, type Feed } from './FeedSearch'
+import { FeatureSettings, removeFeatures, settingsIssue, type FieldEdit, type FeatureMemory, type Feature, type PackageFeatures } from './FeatureSettings'
+import type { PlanSection } from '../workspace/navigation'
+import './profile-editor.css'
 
-interface Draft { packageIds: string[]; shellSettings: string }
-interface Profile extends Draft { planId: string | null; profilePlanId: string | null; projectRevision: number; feeds: Feed[] }
+interface Draft { packageIds: string[]; shellSettings: string; fieldEdits?: Record<string, string>; remembered?: FeatureMemory }
+interface Profile extends Draft { planId: string | null; planStatus?: string; profilePlanId: string | null; projectRevision: number; feeds: Feed[] }
+interface EditorContext { discovery: Discovery; shell: string; feature: string }
+interface Saved { profilePlanId?: string | null; edited?: boolean; submitted?: boolean; planId: string | null; revision: number; draft: Draft; context?: EditorContext }
+const sections = { packages: 'Packages', features: 'Features', configuration: 'Configuration', manifest: 'Manifest' } as const
 
-export function ProfileEditor({ project, subject, token, planId, initialQuery, reviewed }: {
+export function ProfileEditor({ project, subject, token, planId, initialQuery, reviewed, section, navigate }: {
   project: Project; subject?: string | null; token: string; planId?: string; initialQuery?: string; reviewed: (id: string) => void
+  section: PlanSection; navigate: (section: PlanSection) => void
 }) {
   const base = `/api/orgs/${project.organizationId}/projects/${project.id}`
   const key = JSON.stringify(['packboat.profile', subject, base])
   const [profile, setProfile] = useState<Profile>()
-  const [library, setLibrary] = useState<PackageChoice[]>([])
+  const [library, setLibrary] = useState<StoredPackage[]>([])
   const [draft, setDraft] = useState<Draft>()
   const [groups, setGroups] = useState<PackageFeatures[]>()
+  const [context, setContext] = useState<EditorContext>({ discovery: newSearch, shell: '', feature: '' })
+  const [recovery, setRecovery] = useState<Saved>()
+  const [conflict, setConflict] = useState(false)
+  const [originChoice, setOriginChoice] = useState<StoredPackage>()
+  const [removing, setRemoving] = useState<StoredPackage>()
+  const [file, setFile] = useState<File>()
   const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [useCurrent, setUseCurrent] = useState(false)
   const [revision, retry] = useState(0)
+  const libraryOptions = useRef<HTMLDetailsElement>(null)
+  const libraryPicker = useRef<HTMLSelectElement>(null)
+  const archiveInput = useRef<HTMLInputElement>(null)
+  const findButton = useRef<HTMLButtonElement>(null)
+  const enteringQuery = useRef(initialQuery)
   useEffect(() => {
     const abort = new AbortController()
-    setError(''); setProfile(undefined); setDraft(undefined)
-    Promise.all([request<Profile>(base + '/profile' + (planId ? '?planId=' + encodeURIComponent(planId) : ''), { signal: abort.signal }),
-      request<PackageChoice[]>(base + '/packages', { signal: abort.signal })]).then(([source, packages]) => {
+    setError(''); setRecovery(undefined); setConflict(false); setProfile(undefined); setDraft(undefined)
+    Promise.all([request<Profile>(base + '/profile' + (planId && !useCurrent ? '?planId=' + encodeURIComponent(planId) : ''), { signal: abort.signal }),
+      request<StoredPackage[]>(base + '/packages', { signal: abort.signal })]).then(([source, packages]) => {
+      if (abort.signal.aborted) return
       let initial: Draft = { packageIds: source.packageIds, shellSettings: source.shellSettings }
+      let ui: EditorContext = { discovery: newSearch, shell: '', feature: '' }
       try {
-        const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null')
-        if (saved && saved.planId === source.planId && saved.revision === source.projectRevision &&
-          typeof saved.draft?.shellSettings === 'string' && Array.isArray(saved.draft.packageIds) &&
-          saved.draft.packageIds.every((id: string) => packages.some(row => row.id === id))) initial = saved.draft
-      } catch { /* Start from the reviewed inputs when tab storage is unavailable. */ }
-      if (!abort.signal.aborted) { setLibrary(packages); setProfile(source); setDraft(initial) }
+        const saved: Saved | null = JSON.parse(sessionStorage.getItem(key) ?? 'null')
+        if (saved?.submitted && saved.planId === source.planId && source.planStatus === 'Succeeded') sessionStorage.removeItem(key)
+        else if (saved && typeof saved.draft?.shellSettings === 'string' && Array.isArray(saved.draft.packageIds)) {
+          if (saved.planId === source.planId && (saved.profilePlanId === undefined || saved.profilePlanId === source.profilePlanId) && saved.revision === source.projectRevision && saved.draft.packageIds.every(id => packages.some(p => p.id === id))) {
+            initial = saved.draft
+            if (saved.context) ui = saved.context
+          } else if (saved.edited !== false) setRecovery(saved)
+        }
+      } catch { /* Tab storage can be unavailable. */ }
+      if (enteringQuery.current) ui = { ...ui, discovery: { ...ui.discovery, q: enteringQuery.current, picked: undefined } }
+      setContext(ui); setLibrary(packages); setProfile(source); setDraft(initial)
     }, reason => { if (!abort.signal.aborted) setError(reason.message) })
     return () => abort.abort()
-  }, [base, key, planId, project.revision, revision])
+  }, [base, key, planId, project.revision, revision, useCurrent])
 
   const selectedIds = draft?.packageIds
   useEffect(() => {
@@ -49,28 +75,53 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
     })).then(value => { if (!abort.signal.aborted) setGroups(value) })
     return () => abort.abort()
   }, [base, selectedIds, library])
-  function update(next: Draft) {
-    setDraft(next)
-    try { sessionStorage.setItem(key, JSON.stringify({ planId: profile?.planId, revision: profile?.projectRevision, draft: next })) }
-    catch { /* The in-memory draft can still be reviewed. */ }
+  function persist(next: Draft, ui: EditorContext, sourceId = profile?.planId, submitted = false) {
+    const edited = next.shellSettings !== profile?.shellSettings || !!Object.keys(next.fieldEdits ?? {}).length ||
+      JSON.stringify(next.packageIds) !== JSON.stringify(profile?.packageIds)
+    try { sessionStorage.setItem(key, JSON.stringify({ planId: sourceId, profilePlanId: submitted ? sourceId : profile?.profilePlanId, submitted, edited, revision: profile?.projectRevision, draft: next, context: ui })) }
+    catch { /* Keep editing in memory. */ }
   }
-  function add(pkg: PackageChoice) {
+  function update(next: Draft) { setError(''); setDraft(next); persist(next, context) }
+  function changeContext(next: EditorContext) { setContext(next); if (draft) persist(draft, next) }
+  function changeSettings(shellSettings: string, edit?: FieldEdit, remembered = draft?.remembered) {
     if (!draft) return
-    if (!library.some(p => p.id === pkg.id)) setLibrary(list => [...list, pkg])
+    const fieldEdits = { ...draft.fieldEdits }
+    if (edit?.text !== undefined) fieldEdits[edit.key] = edit.text
+    else if (edit) delete fieldEdits[edit.key]
+    update({ ...draft, shellSettings, fieldEdits, remembered })
+  }
+  function select(pkg: StoredPackage) {
+    if (!draft) return
+    setError('')
     const same = draft.packageIds.find(id => library.find(p => p.id === id)?.packageId.toLowerCase() === pkg.packageId.toLowerCase())
     update({ ...draft, packageIds: same ? draft.packageIds.map(id => id === same ? pkg.id : id) : [...draft.packageIds, pkg.id] })
+    setOriginChoice(undefined); setMessage((pkg.title || pkg.packageId) + ' ' + pkg.version + ' selected.')
   }
-  function remove(pkg: PackageChoice) {
-    if (!draft || !groups) return
+  async function imported(receipt: { id: string }, requestedFeed?: string) {
+    const rows = await request<StoredPackage[]>(base + '/packages')
+    const pkg = rows.find(p => p.id === receipt.id)
+    if (!pkg) throw Error('This package is unavailable in the project library.')
+    setLibrary(rows)
+    if (requestedFeed && requestedFeed !== pkg.feedId) setOriginChoice(pkg)
+    else select(pkg)
+  }
+  function removedSettings(pkg: StoredPackage) {
+    if (!groups || !draft || groups.some(g => g.error)) return { settings: draft?.shellSettings ?? '', affected: [] }
     const others = new Set(groups.filter(g => g.name !== pkg.packageId).flatMap(g => g.features.map(f => f.id.toLowerCase())))
     const retired = groups.find(g => g.name === pkg.packageId)?.features.map(f => f.id).filter(id => !others.has(id.toLowerCase())) ?? []
-    update({ packageIds: draft.packageIds.filter(id => id !== pkg.id), shellSettings: removeFeatures(draft.shellSettings, retired) })
+    return removeFeatures(draft.shellSettings, retired)
   }
-  async function upload(file?: File) {
+  function remove(pkg: StoredPackage) {
+    if (!draft) return
+    update({ ...draft, packageIds: draft.packageIds.filter(id => id !== pkg.id), shellSettings: removedSettings(pkg).settings }); setRemoving(undefined)
+    setMessage((pkg.title || pkg.packageId) + ' removed from the draft.')
+  }
+  async function upload() {
     if (!file) return
     setBusy(true); setError('')
     try {
-      add(await request<PackageChoice>(base + '/packages', { method: 'POST', headers: { 'X-CSRF': token, 'Content-Type': 'application/octet-stream' }, body: file }))
+      await imported(await request<{ id: string }>(base + '/packages', { method: 'POST', headers: { 'X-CSRF': token, 'Content-Type': 'application/octet-stream' }, body: file }))
+      setFile(undefined); if (archiveInput.current) archiveInput.current.value = ''
     } catch (reason) { setError((reason as Error).message) }
     finally { setBusy(false) }
   }
@@ -79,41 +130,83 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
     const from = location.href
     setBusy(true); setError('')
     try {
+      if (Object.keys(draft.fieldEdits ?? {}).length) throw Error('Finish or discard incomplete JSON fields in Configuration before reviewing.')
+      const issue = settingsIssue(draft.shellSettings, groups ?? [])
+      if (issue) throw Error(issue)
       const shellSettings = JSON.parse(draft.shellSettings)
-      if (!shellSettings || Array.isArray(shellSettings) || typeof shellSettings !== 'object') throw Error('Enter a JSON object for shell settings.')
+      if (!shellSettings || Array.isArray(shellSettings) || typeof shellSettings !== 'object') throw Error('Enter a JSON object in Configuration before reviewing.')
       const plan = await request<{ id: string }>(base + '/profile/plans', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': token },
         body: JSON.stringify({ packageIds: draft.packageIds, shellSettings, projectRevision: profile.projectRevision, profilePlanId: profile.profilePlanId }) })
-      try { sessionStorage.removeItem(key) } catch { /* Draft is saved in the plan. */ }
+      persist(draft, context, plan.id, true)
       if (location.href === from) reviewed(plan.id)
-    } catch (reason) { setError(reason instanceof SyntaxError ? 'Check the shell settings JSON before reviewing.' : (reason as Error).message) }
-    finally { setBusy(false) }
+    } catch (reason) {
+      setError(reason instanceof SyntaxError ? 'Check the shell settings JSON in Configuration before reviewing.' : (reason as Error).message)
+      setConflict(reason instanceof HttpError && reason.status === 409)
+    } finally { setBusy(false) }
   }
   if (!draft || !profile) return error ? <div role="alert">{error} <button type="button" className="secondary" onClick={() => retry(v => v + 1)}>Retry</button></div>
-    : <p role="status">Loading profile…</p>
-  const available = library.filter(p => !draft.packageIds.includes(p.id))
-  return <div className="grid min-w-0 gap-5">
-    <FeedSearch base={base} feeds={profile.feeds} token={token} initialQuery={initialQuery} disabled={busy} add={add} onBusy={setBusy}/>
-    <section className="grid gap-2" aria-label="Profile packages"><h3>Profile packages</h3>
-      {!draft.packageIds.length && <p className="text-sm text-muted">Choose a package from a feed or the project library.</p>}
-      {draft.packageIds.map(id => {
-        const pkg = library.find(p => p.id === id)!
-        return <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line py-2" key={id}>
-          <div className="min-w-0 wrap-anywhere"><strong>{pkg.packageId}</strong> <code>{pkg.version}</code></div>
-          <button type="button" className="secondary" disabled={busy || !groups} aria-label={'Remove ' + pkg.packageId}
-            onClick={() => remove(pkg)}>Remove</button></div>
-      })}
-      {available.length > 0 && <label className="grid gap-1">Add from project library<select value="" disabled={busy} onChange={e => add(library.find(p => p.id === e.target.value)!)}>
-        <option value="" disabled>Select a package version</option>{available.map(p => <option key={p.id} value={p.id}>{p.packageId} {p.version}</option>)}</select></label>}
-      <label className="grid gap-1">Add a package archive<input type="file" accept=".nupkg" disabled={busy}
-        onChange={event => { void upload(event.target.files?.[0]); event.target.value = '' }} /></label>
-    </section>
-    <form className="grid gap-4" onSubmit={e => { e.preventDefault(); void review() }}>
-      <fieldset disabled={busy} className="grid min-w-0 gap-4">
-        {groups ? <FeatureSettings groups={groups} settings={draft.shellSettings} onChange={shellSettings => update({ ...draft, shellSettings })}/>
-          : <p role="status">Reading package features…</p>}
-        <button className="primary justify-self-start" disabled={!draft.packageIds.length || !groups}>Review profile build plan</button>
-      </fieldset>
-    </form>
-    {error && <p className="notice" role="alert">{error}</p>}
+    : <p role="status">Loading build plan…</p>
+  const selected = draft.packageIds.map(id => library.find(p => p.id === id)!)
+  const sourceName = (pkg: StoredPackage) => profile.feeds.find(f => f.id === pkg.feedId)?.name ?? (pkg.sourceFeed ? 'Previously imported feed' : 'Uploaded archive')
+  function openVersions(pkg: StoredPackage) {
+    if (!pkg.feedId) {
+      if (libraryOptions.current) libraryOptions.current.open = true
+      libraryPicker.current?.focus()
+      return
+    }
+    changeContext({ ...context, discovery: { ...context.discovery, q: pkg.packageId, source: pkg.feedId, picked: { feedId: pkg.feedId!, id: pkg.packageId, version: pkg.version } } })
+    navigate('discover')
+  }
+  if (recovery) return <div className="panel grid gap-3"><h2>This draft has a different starting plan</h2>
+    <p>Review your saved choices before applying them to the current project settings.</p>
+    <ul>{recovery.draft.packageIds.map(id => { const p = library.find(row => row.id === id); return <li key={id}>{p ? p.packageId + ' ' + p.version : 'Unavailable package · ' + id}</li> })}</ul>
+    <details><summary>Saved shell settings</summary><pre className="whitespace-pre-wrap">{recovery.draft.shellSettings}</pre></details>
+    <div className="plan-actions"><button className="primary" disabled={!recovery.draft.packageIds.every(id => library.some(p => p.id === id))}
+      onClick={() => { update(recovery.draft); setRecovery(undefined) }}>Apply saved draft</button>
+      <button className="secondary" onClick={() => { update(draft); setRecovery(undefined) }}>Discard saved draft and use current plan</button></div></div>
+  return <div className="grid min-w-0 gap-4">
+    <nav aria-label="Build plan sections" className="plan-nav">{Object.entries(sections).map(([id, label]) =>
+      <button key={id} disabled={busy} aria-current={(section === 'discover' ? 'packages' : section) === id ? 'page' : undefined}
+        onClick={() => navigate(id as PlanSection)}>{label}</button>)}</nav>
+    <div className="panel grid min-w-0 gap-4">
+      {section === 'discover' && <FeedSearch base={base} feeds={profile.feeds} token={token} disabled={busy} selected={selected}
+        discovery={context.discovery} change={discovery => { setOriginChoice(undefined); changeContext({ ...context, discovery }) }}
+        importPackage={imported} onImporting={setBusy} done={() => { navigate('packages'); requestAnimationFrame(() => findButton.current?.focus()) }}/>}
+      {originChoice && section === 'discover' && <div role="alert" className="notice grid gap-2"><p>This exact archive is already stored from {sourceName(originChoice)}. Use that stored copy in this plan?</p>
+        <div className="plan-actions"><button className="secondary" onClick={() => select(originChoice)}>Use stored copy</button><button className="secondary" onClick={() => setOriginChoice(undefined)}>Cancel</button></div></div>}
+      {section === 'packages' && <section aria-label="Selected packages"><div className="plan-heading"><h2>Selected packages</h2>
+        <button ref={findButton} className="primary" onClick={() => navigate('discover')}>Find packages</button></div>
+        {!selected.length && <p>Choose your first package to start this plan.</p>}
+        {selected.map(pkg => <article className="plan-package" key={pkg.id}><div><h3>{pkg.title || pkg.packageId}</h3>
+          {pkg.description && <p>{pkg.description}</p>}<small>{pkg.packageId} · {sourceName(pkg)}</small></div>
+          <div><small>Selected</small><strong>{pkg.version}</strong></div><div><small>Latest eligible</small>
+            <PackageAvailability key={pkg.id + context.discovery.prerelease} base={base} pkg={pkg} prerelease={context.discovery.prerelease}/></div>
+          <div className="plan-actions">{(pkg.feedId || library.some(p => p.packageId === pkg.packageId && p.id !== pkg.id)) &&
+              <button className="secondary" onClick={() => openVersions(pkg)}>Change version</button>}
+            <button className="plan-text" disabled={busy || !groups} aria-label={'Remove ' + pkg.packageId} onClick={() => {
+              if (removedSettings(pkg).affected.length) setRemoving(pkg); else remove(pkg)
+            }}>Remove</button></div></article>)}
+        {removing && <div className="notice" role="alert"><p>Remove {removing.title} and its package-specific feature settings from the draft?</p><ul>{removedSettings(removing).affected.map(name => <li key={name}>{name}</li>)}</ul><div className="plan-actions">
+          <button className="secondary" onClick={() => remove(removing)}>Remove package and settings</button><button className="secondary" onClick={() => setRemoving(undefined)}>Keep package</button></div></div>}
+        <p className="plan-policy">{context.discovery.prerelease ? 'Includes prerelease versions.' : 'Showing stable releases.'}</p>
+        <details className="plan-extra" ref={libraryOptions}><summary>Project library and archives</summary><div className="grid gap-3">
+          <label>Add from project library<select ref={libraryPicker} value="" aria-label="Add from project library" disabled={busy} onChange={e => select(library.find(p => p.id === e.target.value)!)}>
+            <option value="" disabled>Select a stored package</option>{library.filter(p => !draft.packageIds.includes(p.id)).map(p => <option key={p.id} value={p.id}>{p.title} · {p.packageId} {p.version} · {sourceName(p)}</option>)}</select></label>
+          <label>Package archive<input ref={archiveInput} type="file" accept=".nupkg" onChange={e => setFile(e.target.files?.[0])}/></label>
+          <button className="secondary justify-self-start" disabled={busy || !file} onClick={() => void upload()}>Import archive into project library{file && ' · ' + file.name}</button></div></details>
+      </section>}
+      {(section === 'features' || section === 'configuration') && (groups ? <FeatureSettings groups={groups} settings={draft.shellSettings}
+        configuration={section === 'configuration'} pickedShell={context.shell} pickShell={shell => changeContext({ ...context, shell })}
+        pickedFeature={context.feature} pickFeature={feature => changeContext({ ...context, feature })}
+        configure={feature => { changeContext({ ...context, feature }); navigate('configuration') }}
+        onChange={changeSettings} remembered={draft.remembered ?? {}} edits={draft.fieldEdits ?? {}} pending={edit => changeSettings(draft.shellSettings, edit)}/> : <p role="status">Reading package features…</p>)}
+      {section === 'manifest' && <section><div className="plan-heading"><h2>Build Manifest</h2>
+        <button className="primary" disabled={busy || !selected.length || !groups} onClick={() => void review()}>Review draft</button></div>
+        <p>Review this draft to resolve its packages and freeze its shell settings.</p>
+        {selected.map(p => <div key={p.id} className="plan-result"><div><strong>{p.title}</strong><small>{p.packageId} · {sourceName(p)}</small></div><div><small>Selected</small><strong>{p.version}</strong></div></div>)}
+        {profile.planId && <button className="plan-text" onClick={() => reviewed(profile.planId!)}>Open previous plan record</button>}</section>}
+      {error && <div className="notice" role="alert">{error} {conflict && <button className="secondary" onClick={() => { setUseCurrent(true); retry(v => v + 1) }}>Reopen current settings</button>}</div>}
+      {message && <p role="status" className="text-sm">{message}</p>}
+    </div>
   </div>
 }
