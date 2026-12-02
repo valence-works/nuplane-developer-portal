@@ -1247,7 +1247,17 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     assert.equal(response.status(), 202, await response.text())
     return waitStatus(managed, (await response.json()).id)
   }
-  const planTwo = await releaseOperation('/plans/' + secondPackage)
+  await managed.page.goto(portalUrl + '?view=packages&project=' + configured.id)
+  await managed.page.getByRole('button', { name: 'Plan from package Hello endpoint, version 0.1.1' }).click()
+  const planTwo = await waitStatus(managed, await waitNewOperation(managed, null))
+  const savedProfile = await (await managed.context.request.get(managed.api + '/profile')).json()
+  assert.equal(savedProfile.profilePlanId, reviewed)
+  assert.equal(savedProfile.planId, reviewed)
+  assert.equal(savedProfile.packageIds.length, 2)
+  const staleProfile = await command(owner, new URL(managed.api + '/profile/plans').pathname, {
+    profilePlanId: null, projectRevision: savedProfile.projectRevision, packageIds: [secondPackage], shellSettings: settingsTwo,
+  })
+  assert.equal(staleProfile.status(), 409)
   const buildTwo = await releaseOperation('/builds/' + planTwo.id)
   const publishTwo = await releaseOperation('/publications/' + buildTwo.id)
   const secondDigest = publishTwo.result.digest
