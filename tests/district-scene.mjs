@@ -161,3 +161,17 @@ test('storage round-trip reproduces the full scene and strips unrelated metadata
   assert.equal(full.facilities.filter(f => f.kind === 'berth').length, MAX_QUAY_BAYS)
   assert.ok(full.cells.length < 7000)
 })
+
+test('linked supply and second workshop occupy level reserved sites; the sleeping cat and courtyard leave their approaches open', () => {
+  const occupied = buildDistrict(initialDistrict(), { supply: true, secondWorkshop: true })
+  for (const id of ['supply', 'secondWorkshop']) {
+    assert.ok(!base.facilities.some(f => f.id === id))
+    const added = occupied.facilities.find(f => f.id === id)
+    assert.ok(added)
+    assert.equal(validatePlacement({ ...occupied, facilities: occupied.facilities.filter(f => f !== added) }, added), undefined)
+    assert.ok(!occupied.props.some(p => p.x >= added.x && p.x < added.x + added.width && p.y >= added.y && p.y < added.y + added.depth))
+  }
+  assert.deepEqual(occupied.cells, base.cells)
+  assert.equal(occupied.props.filter(p => p.kind === 'cat').length, 1)
+  assert.equal(occupied.props.filter(p => p.kind === 'fountain').length, 1)
+})
