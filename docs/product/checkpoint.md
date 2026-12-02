@@ -1,6 +1,12 @@
 # Implementation checkpoint
 
-## Staging release and next review · 2 December 2026
+## HTTP monitoring change preview · 2 December 2026
+
+**Journey.** From Workbench → Releases or the Harbor map, open **Preview monitoring**, choose an environment and application, then select **Preview changes**. The Business map can also open a draft for its selected placement. Workbench lists the ordered changes. Harbor lets you select the same application, monitor, HTTP connection and proposed storage in a construction study. Switching surfaces and reopening the review preserve the selections and plan fingerprint. A changed source requires an explicit refresh.
+
+**Architecture.** The [review at `b2cca6a`](decisions/0003-deployment-change-preview.md) traces which placement, approval and template evidence can be reused. The [server projection](../../src/Portal/HttpMonitoringPreviewV1.cs) resolves a single authorized snapshot. Both surfaces display the endpoint, artifact and storage requirements that still need verification. Choosing an existing monitor preserves its storage. The next decision is how to authorize and recover individual confirmed actions in [#50](https://github.com/valence-works/packboat/issues/50). [API checks](../../tests/deployment-preview-api.mjs) · [Signed-in browser scenario](../../tests/deployment-preview-browser.mjs)
+
+## Previous staging release · 2 December 2026
 
 **Running revision.** Staging serves [`d7a8f85`](https://github.com/valence-works/packboat/commit/d7a8f85f1558b1969edfab4f05a86adde83c52dc), including the environment and service map, resource registration, package library and profile composer, and [the Berth completion fix](https://github.com/valence-works/packboat/pull/70). The portal and worker reached Healthy, and the portal received all staging traffic.
 

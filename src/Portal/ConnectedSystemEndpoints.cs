@@ -35,6 +35,7 @@ internal static class ConnectedSystemEndpoints
             return await OnboardingEndpoints.ValidateRequestAsync(context, next);
         });
         system.MapGet("", ReadAsync);
+        system.MapGet("/deployment-previews/http-monitor/v1", HttpMonitoringPreviewV1.ReadAsync);
         system.MapPut("/environments/{id:guid}", PutIdentityAsync<ServiceEnvironment>);
         system.MapPut("/services/{id:guid}", PutIdentityAsync<LogicalService>);
         system.MapPut("/placements/{id:guid}", PutPlacementAsync);

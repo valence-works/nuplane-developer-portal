@@ -18,13 +18,17 @@ export const projectViews = [
 export type ProjectView = typeof projectViews[number]['view']
 export const resourceSections = { 'base-images': 'BaseImage', feeds: 'Feed', registries: 'Registry' } as const
 export type ResourceView = keyof typeof resourceSections
-export type WorkspaceView = typeof sections[number]['view'] | ProjectView | 'profile' | 'releases' | 'workshop' | 'harbor-review' | 'business-map' | 'system-configuration' | 'blueprint' | 'world' | 'marketplace' | 'access'
+export type WorkspaceView = typeof sections[number]['view'] | ProjectView | 'profile' | 'releases' | 'workshop' | 'harbor-review' | 'business-map' | 'deployment-preview' | 'harbor-change-preview' | 'system-configuration' | 'blueprint' | 'world' | 'marketplace' | 'access'
 export type HarborLocation = {
   facility?: string; resource?: string; registry?: string; digest?: string; publication?: string
   zoom?: number; study?: 'studies' | 'construction'; launch?: string; berthTab?: 'history'
 }
+export type PreviewLocation = { environment?: string; application?: string; monitor?: string; fingerprint?: string }
+export function isPreviewView(view: string | null) {
+  return view === 'deployment-preview' || view === 'harbor-change-preview'
+}
 export type WorkspaceLocation = {
-  view: WorkspaceView; catalog?: 'applications'; template?: 'orchard-core'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }
+  view: WorkspaceView; catalog?: 'applications'; template?: 'orchard-core'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }; preview?: PreviewLocation
 }
 
 export function isProjectView(view: WorkspaceView): view is ProjectView {
@@ -40,7 +44,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
   const view = query.get('view')
   const defaultView = !view && !query.has('project') && !query.has('operation') ? 'world' : 'project'
   return {
-    view: view === 'profile' || view === 'business-map' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'workshop' || view === 'releases' ? view
+    view: isPreviewView(view) || view === 'profile' || view === 'business-map' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'workshop' || view === 'releases' ? view
       : projectViews.find(item => item.view === view)?.view ?? sections.find(section => section.view === view)?.view ?? defaultView,
     catalog: view === 'marketplace' && query.get('catalog') === 'applications' ? 'applications' : undefined,
     template: view === 'deployments' && query.get('template') === 'orchard-core' ? 'orchard-core' : undefined,
@@ -49,6 +53,10 @@ export function readWorkspaceLocation(): WorkspaceLocation {
     environment: query.get('environment') ?? undefined,
     operation: query.get('operation')?.toLowerCase(),
     ...((query.has('mapEnvironment') || query.has('mapNode')) && { business: { environment: query.get('mapEnvironment') ?? undefined, node: query.get('mapNode') ?? undefined } }),
+    ...(isPreviewView(view) && { preview: {
+      environment: query.get('previewEnv') ?? undefined, application: query.get('previewApplication') ?? undefined,
+      monitor: query.get('previewMonitor') ?? undefined, fingerprint: query.get('reviewedPlan') ?? undefined,
+    } }),
     deployment: view === 'blueprint' ? query.get('deployment') ?? undefined : undefined,
     ...(view === 'harbor-review' && { harbor: readHarborLocation(query) }),
     ...(view === 'deployments' && { harbor: { launch: query.get('launch') ?? undefined, berthTab: query.get('berthTab') === 'history' ? 'history' : undefined } }),
@@ -77,6 +85,12 @@ export function workspaceHref(route: WorkspaceLocation) {
   if (route.environment) query.set('environment', route.environment)
   if (route.business?.environment) query.set('mapEnvironment', route.business.environment)
   if (route.business?.node) query.set('mapNode', route.business.node)
+  if (isPreviewView(route.view) && route.preview) {
+    if (route.preview.environment) query.set('previewEnv', route.preview.environment)
+    if (route.preview.application) query.set('previewApplication', route.preview.application)
+    if (route.preview.monitor) query.set('previewMonitor', route.preview.monitor)
+    if (route.preview.fingerprint) query.set('reviewedPlan', route.preview.fingerprint)
+  }
   if (route.operation) query.set('operation', route.operation)
   if (route.view === 'blueprint' && route.deployment) query.set('deployment', route.deployment)
   if (route.view === 'harbor-review' && route.harbor) {
