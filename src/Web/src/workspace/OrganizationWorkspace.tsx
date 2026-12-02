@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { request, type Organization } from '../api'
+import { RegistryProvisioning } from './RegistryProvisioning'
 
 type Kind = 'BaseImage' | 'Feed' | 'Registry'
-type Resource = { id: string; kind: Kind; name: string; address: string }
+type Resource = { id: string; kind: Kind; name: string; address: string; managed?: boolean }
 type Settings = {
   id: string; name: string; baseImageId: string | null; feedId: string | null; registryId: string | null;
   repository: string | null; shellSettings: string; revision: number
@@ -37,6 +38,10 @@ export function OrganizationWorkspace({ organization, section, token, onOpenProj
     return () => abort.abort()
   }, [url])
 
+  const refreshWorkspace = useCallback(() => {
+    void request<Workspace>(url).then(setWorkspace, reason => setError(errorText(reason)))
+  }, [url])
+
   function projectSaved(project: Settings) {
     setWorkspace(state => state && ({ ...state, projects: [...state.projects.filter(row => row.id !== project.id), project] }))
     setEditing(undefined)
@@ -61,8 +66,11 @@ export function OrganizationWorkspace({ organization, section, token, onOpenProj
             workspace={workspace} token={token} url={`${url}/projects`} onSave={projectSaved} onCancel={() => setEditing(undefined)} />}
         </> : <div className="workspace-columns">
           <ResourceList resources={workspace.resources} kind={section} />
-          <ResourceForm key={section} kind={section} workspace={workspace} token={token} url={`${url}/resources`}
-            onSave={resource => setWorkspace(state => state && ({ ...state, resources: [...state.resources, resource] }))} />
+          <div className="grid min-w-0 gap-4">
+            <ResourceForm key={section} kind={section} workspace={workspace} token={token} url={`${url}/resources`}
+              onSave={resource => setWorkspace(state => state && ({ ...state, resources: [...state.resources, resource] }))} />
+            {section === 'Registry' && <RegistryProvisioning key={organization.id} workspaceUrl={url} token={token} onRegistryCreated={refreshWorkspace} />}
+          </div>
         </div>}
   </div>
 }
@@ -146,6 +154,8 @@ function ProjectForm({ value, workspace, token, url, onSave, onCancel }: {
   const [busy, setBusy] = useState(false)
   const resources = (kind: Kind) => workspace.resources.filter(resource => resource.kind === kind)
   const canKeepDefaults = !!value && !value.baseImageId && !value.registryId
+  const [registryId, setRegistryId] = useState(value?.registryId ?? '')
+  const managed = resources('Registry').some(resource => resource.id === registryId && resource.managed)
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -172,11 +182,12 @@ function ProjectForm({ value, workspace, token, url, onSave, onCancel }: {
       <div className="grid gap-1"><label htmlFor="workspace-package-feed">Package feed</label><select id="workspace-package-feed" name="feedId" defaultValue={value?.feedId ?? ''}>
         <option value="">{canKeepDefaults ? 'Use portal default feed' : 'Use uploaded packages'}</option>{resources('Feed').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select></div>
-      <div className="grid gap-1"><label htmlFor="workspace-registry">Destination registry</label><select id="workspace-registry" name="registryId" required={!canKeepDefaults} defaultValue={value?.registryId ?? ''}>
+      <div className="grid gap-1"><label htmlFor="workspace-registry">Destination registry</label><select id="workspace-registry" name="registryId" required={!canKeepDefaults} value={registryId} onChange={event => setRegistryId(event.target.value)}>
         <option value="">{canKeepDefaults ? 'Keep current registry' : 'Select a registry'}</option>{resources('Registry').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
       </select></div>
       <label className="grid gap-1">Destination repository<input name="repository" className="field" required={!canKeepDefaults} maxLength={200}
-        defaultValue={value?.repository ?? undefined} placeholder="team/hello-host" /></label>
+        defaultValue={value?.repository ?? undefined} placeholder={managed ? 'nuplane/hello-host' : 'team/hello-host'} />
+        {managed && <span className="text-sm text-muted">Use a repository under <code>nuplane/</code>.</span>}</label>
     </div>
     <label className="grid gap-1">CShells settings JSON<textarea className="field font-mono" rows={6} required maxLength={65536}
       value={settings} onChange={event => setSettings(event.currentTarget.value)} spellCheck={false} /></label>

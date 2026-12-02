@@ -5,7 +5,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Azure.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -18,9 +17,8 @@ public sealed record ReleaseDestination(Guid? RegistryId, string Host, string Re
 }
 
 public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb db, WorkspaceCredentials credentials,
-    IConfiguration config, IHostEnvironment environment)
+    IConfiguration config, IHostEnvironment environment, CloudConnections cloud, AzureCloudAuthentication azure)
 {
-    private static readonly TokenRequestContext RegistryScope = new(["https://containerregistry.azure.net/.default"]);
     private static readonly string[] ManifestTypes =
     [
         "application/vnd.oci.image.manifest.v1+json",
@@ -73,12 +71,13 @@ public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb 
 
         var host = destination.Host;
         var scope = $"repository:{destination.Repository}:" + (write ? "pull,push" : "pull");
+        var resource = destination.RegistryId is { } registry
+            ? await db.Resources.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == organization &&
+                row.Id == registry && row.Kind == ResourceKind.Registry && row.Address == host, ct)
+            : null;
         string bearer;
-        if (destination.RegistryId is { } registry)
+        if (resource?.Credential is not null)
         {
-            var resource = await db.Resources.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == organization &&
-                row.Id == registry && row.Kind == ResourceKind.Registry && row.Address == host, ct);
-            if (resource?.Credential is null) throw new InvalidDataException("Registry credentials are unavailable.");
             var account = credentials.Read(resource);
             var auth = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{account.Username}:{account.Password}"));
             using var request = new HttpRequestMessage(HttpMethod.Get,
@@ -89,17 +88,17 @@ public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb 
         }
         else
         {
-            if (host != config["Azure:RegistryHost"]) throw new InvalidDataException("The default registry is unavailable.");
-            var identity = AzureArtifactStore.ManagedIdentity(config, write ? "Azure:PublisherIdentityClientId" : "Azure:IdentityClientId");
-            var token = await identity.GetTokenAsync(RegistryScope, ct);
-            using var exchange = new FormUrlEncodedContent(new Dictionary<string, string>
+            string refresh;
+            if (resource?.CloudConnectionId is { } connectionId && cloud.Find(organization, connectionId) is { } connection &&
+                ManagedRegistry.IsRepository(destination.Repository))
+                refresh = await ManagedRegistry.ExchangeAsync(http, host, connection.AzureScope().TenantId, azure.RegistryCredential(connection, write), ct);
+            else if (destination.RegistryId is null && host == config["Azure:RegistryHost"])
             {
-                ["grant_type"] = "access_token", ["service"] = host,
-                ["tenant"] = config["Azure:TenantId"] ?? throw new InvalidOperationException("Set Azure:TenantId."),
-                ["access_token"] = token.Token
-            });
-            using var exchanged = await http.PostAsync($"https://{host}/oauth2/exchange", exchange, ct);
-            var refresh = await ReadTokenAsync(exchanged, "refresh_token", ct);
+                var identity = AzureArtifactStore.ManagedIdentity(config, write ? "Azure:PublisherIdentityClientId" : "Azure:IdentityClientId");
+                var tenant = config["Azure:TenantId"] ?? throw new InvalidOperationException("Set Azure:TenantId.");
+                refresh = await ManagedRegistry.ExchangeAsync(http, host, tenant, identity, ct);
+            }
+            else throw new InvalidDataException("Registry credentials are unavailable.");
             using var form = new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["grant_type"] = "refresh_token", ["service"] = host, ["scope"] = scope, ["refresh_token"] = refresh

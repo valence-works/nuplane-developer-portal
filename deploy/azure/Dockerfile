@@ -21,10 +21,22 @@ USER $APP_UID
 ENTRYPOINT ["dotnet", "Nuplane.Portal.dll"]
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS worker
-RUN apt-get update && apt-get install -y --no-install-recommends skopeo && rm -rf /var/lib/apt/lists/*
+ARG TARGETARCH
+ARG PULUMI_VERSION=3.278.0
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl skopeo && rm -rf /var/lib/apt/lists/* \
+ && cd /tmp \
+ && case "$TARGETARCH" in amd64) pulumi_arch=x64 ;; arm64) pulumi_arch=arm64 ;; *) exit 1 ;; esac \
+ && archive="pulumi-v${PULUMI_VERSION}-linux-${pulumi_arch}.tar.gz" \
+ && curl -fsSLO "https://get.pulumi.com/releases/sdk/${archive}" \
+ && curl -fsSL "https://get.pulumi.com/releases/sdk/pulumi-${PULUMI_VERSION}-checksums.txt" | grep " ${archive}$" | sha256sum --check \
+ && tar -xzf "$archive" -C /usr/local/bin --strip-components=1 pulumi/pulumi \
+ && rm "$archive"
+ENV PULUMI_HOME=/opt/pulumi
+RUN mkdir -p "$PULUMI_HOME" && chown "$APP_UID" "$PULUMI_HOME"
 WORKDIR /app
 COPY --from=build /publish/worker/ ./
 USER $APP_UID
+RUN pulumi plugin install resource azure 6.40.2
 ENTRYPOINT ["dotnet", "Nuplane.Portal.Worker.dll"]
 
 FROM docker:28-cli AS docker-tools

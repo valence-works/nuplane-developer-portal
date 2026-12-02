@@ -14,7 +14,7 @@ public sealed record OperationInput(
 public sealed record AutomaticBuild(Guid BaselineBuildId, Guid BaselinePlanId, int WatchRevision);
 public sealed record DependencyChange(string PackageId, string? PreviousVersion, string? ProposedVersion, bool ArchiveChanged);
 
-public sealed record PublicationTarget(Guid RegistryId, string Host, string Repository);
+public sealed record PublicationTarget(Guid RegistryId, string Host, string Repository, bool Managed = false);
 public sealed record RunnerFeedAccess(Uri Endpoint, string Grant);
 
 public static partial class PackageIdentity

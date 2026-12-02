@@ -1,0 +1,96 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { request } from '../api'
+
+type Connection = { id: string; name: string; provider: string; account: string; group: string; region: string; app?: string }
+type RegistryOperation = {
+  id: string; connectionId: string; target: string; status: string; error?: string;
+  input: { name: string; registryName: string }; description?: string; host?: string; preview?: { changes: Record<string, number> }
+}
+type RegistryState = { connections: Connection[]; operations: RegistryOperation[] }
+
+const statusLabels: Record<string, string> = {
+  PreviewQueued: 'Generating Pulumi preview…', ReadyToApply: 'Awaiting approval', ApplyQueued: 'Creating registry…',
+  Succeeded: 'Ready to use', Failed: 'Failed', Discarded: 'Discarded',
+}
+
+export function RegistryProvisioning({ workspaceUrl, token, onRegistryCreated }: {
+  workspaceUrl: string; token: string; onRegistryCreated: () => void
+}) {
+  const url = `${workspaceUrl}/registry-provisioning`
+  const [state, setState] = useState<RegistryState>()
+  const [connectionId, setConnectionId] = useState('')
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+  const [refresh, setRefresh] = useState(0)
+
+  useEffect(() => {
+    const abort = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let previous: RegistryOperation[] | undefined
+    async function read() {
+      try {
+        const value = await request<RegistryState>(url, { signal: abort.signal })
+        if (abort.signal.aborted) return
+        if (value.operations.some(job => job.status === 'Succeeded' && previous?.find(old => old.id === job.id)?.status !== 'Succeeded'))
+          onRegistryCreated()
+        previous = value.operations
+        setState(value)
+        if (value.operations.some(job => job.status === 'PreviewQueued' || job.status === 'ApplyQueued')) timer = setTimeout(() => void read(), 2000)
+      } catch (reason) {
+        if (!abort.signal.aborted) setError(reason instanceof Error ? reason.message : 'Registry provisioning is unavailable.')
+      }
+    }
+    void read()
+    return () => { abort.abort(); clearTimeout(timer) }
+  }, [url, refresh, onRegistryCreated])
+
+  async function submit(path: string, data?: object) {
+    setError('')
+    setPending(true)
+    try {
+      await request(url + path, { method: 'POST', headers: { 'X-CSRF': token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(data ?? {}) })
+      setRefresh(count => count + 1)
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'The request failed.') }
+    finally { setPending(false) }
+  }
+
+  function preview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    void submit('', { name: fields.get('name'), registryName: fields.get('registryName'), connectionId: fields.get('connectionId') })
+  }
+
+  const connection = state?.connections.find(item => item.id === connectionId) ?? state?.connections[0]
+  if (!connection && !state?.operations.length && !error) return null
+
+  return <section className="panel grid min-w-0 gap-4" aria-labelledby="create-registry">
+    <h2 id="create-registry">Create a container registry</h2>
+    {connection && <form className="grid gap-3" onSubmit={preview}>
+      <label className="grid gap-1">Cloud connection<select name="connectionId" value={connection.id} onChange={event => setConnectionId(event.target.value)}>
+        {state?.connections.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
+      </select></label>
+      <p className="text-sm text-muted wrap-anywhere">Azure subscription {connection.account} · {connection.group} · {connection.region}</p>
+      <label className="grid gap-1">Display name<input className="field" name="name" required maxLength={100} /></label>
+      <label className="grid gap-1">Azure registry name<input className="field" name="registryName" required minLength={5} maxLength={50} pattern="[a-z0-9]{5,50}" /></label>
+      <button className="secondary justify-self-start" disabled={pending}>Preview with Pulumi</button>
+    </form>}
+    {error && <p className="notice" role="alert">{error}</p>}
+    {!!state?.operations.length && <ul className="divide-y divide-line" aria-live="polite">
+      {state.operations.map(job => <li key={job.id} className="grid gap-2 py-3 last:pb-0">
+        <p className="wrap-anywhere"><strong>{job.input.name}</strong> · {statusLabels[job.status] ?? job.status}</p>
+        <code className="text-sm text-muted wrap-anywhere">{job.host ?? job.input.registryName}</code>
+        {job.status === 'ReadyToApply' && <>
+          {job.description && <p>{job.description}</p>}
+          <code className="text-sm text-muted wrap-anywhere">{job.target}</code>
+          <p className="text-sm">Pulumi preview: {Object.entries(job.preview?.changes ?? {}).map(([action, count]) => `${count} ${action.toLowerCase()}`).join(', ') || 'No changes'}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="primary" disabled={pending} onClick={() => void submit(`/${job.id}/apply`)}>Approve and create</button>
+            <button type="button" className="secondary" disabled={pending} onClick={() => void submit(`/${job.id}/discard`)}>Discard preview</button>
+          </div>
+        </>}
+        {job.error && <p className="notice" role="alert">{job.error} <code>{job.id}</code></p>}
+      </li>)}
+    </ul>}
+  </section>
+}

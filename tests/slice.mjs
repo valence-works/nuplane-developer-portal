@@ -9,12 +9,26 @@ import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
+import { proveAzureProvisioning } from './azure-provisioning.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const require = createRequire(new URL('../src/Web/package.json', import.meta.url))
 const { chromium } = require('playwright')
 const provider = process.argv[2] ?? 'Sqlite'
 assert.ok(['Sqlite', 'SqlServer'].includes(provider))
+const acmeOrganization = '11111111-1111-4111-8111-111111111111'
+const cloud = process.env.NUPLANE_AZURE_PROOF ? JSON.parse(await readFile(process.env.NUPLANE_AZURE_PROOF, 'utf8')) : null
+let cloudEnv = {}
+if (cloud) {
+  assert.equal(provider, 'Sqlite')
+  const prefix = `Cloud__Connections__${cloud.connectionId}__`
+  cloudEnv = Object.fromEntries(Object.entries({ OrganizationId: acmeOrganization, Name: 'Customer workload staging', Provider: 'azure',
+    Azure__SubscriptionId: cloud.subscription, Azure__TenantId: cloud.tenant, Azure__PublisherPrincipalId: cloud.publisher,
+    Azure__ResourceGroup: cloud.resourceGroup, Azure__Location: cloud.location, Azure__Authentication: 'Cli', Azure__ContainerApp: cloud.app,
+    Azure__Container: cloud.container, Azure__ContainerAppResourceGroup: cloud.appResourceGroup, Azure__PullPrincipalId: cloud.pullPrincipal,
+  }).map(([key, value]) => [prefix + key, value]))
+  cloudEnv.Portal__Platform = 'linux/amd64'
+}
 const tests = resolve(root, '.artifacts/tests')
 await mkdir(tests, { recursive: true })
 const directory = await mkdtemp(resolve(tests, provider.toLowerCase() + '-'))
@@ -104,7 +118,7 @@ const portalUrl = `http://127.0.0.1:${portalPort}`
 const runnerUrl = `http://127.0.0.1:${runnerPort}`
 let browser
 let feed
-try {
+qualification: try {
   const keycloakSource = JSON.parse(await readFile(resolve(root, 'src/AppHost/Realms/nuplane-realm.json'), 'utf8'))
   keycloakSource.clients[0].redirectUris = [portalUrl + '/signin-oidc']
   keycloakSource.clients[0].attributes['post.logout.redirect.uris'] = portalUrl + '/signout-callback-oidc'
@@ -147,7 +161,7 @@ try {
     }
   }
   const common = {
-    ConnectionStrings__Portal: connection, Portal__Database: provider, Portal__Artifacts: artifacts,
+    ...cloudEnv, ConnectionStrings__Portal: connection, Portal__Database: provider, Portal__Artifacts: artifacts,
     Runner__Token: token, Logging__LogLevel__Default: 'Warning',
     Logging__LogLevel__Microsoft_EntityFrameworkCore_Database_Command: 'Warning',
   }
@@ -224,7 +238,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   feedOrigin = `http://127.0.0.1:${feed.address().port}`
   await checkHttp(issuer + '/.well-known/openid-configuration')
   const releaseVerification = resolve(directory, 'release-verification.txt')
-  start('Runner', runnerPort, { ...common, Runner__Registry: repositoryHost, Testing__ReleaseVerificationFile: releaseVerification })
+  start('Runner', runnerPort, { ...common, Runner__Registry: repositoryHost,
+    ...(cloud ? {} : { Testing__ReleaseVerificationFile: releaseVerification }) })
   await checkHttp(runnerUrl + '/health')
   const workspaceKey = randomBytes(32).toString('base64')
   start('Portal', portalPort, {
@@ -237,7 +252,17 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const marker = resolve(directory, 'accepted-before-crash.txt')
   const workerEnv = { ...common, Runner__Endpoint: runnerUrl + '/', Runner__PortalEndpoint: portalUrl + '/',
     Workspace__CredentialKey: workspaceKey, Workspace__DevelopmentRegistry: repositoryHost }
-  const worker = start('Worker', workerPort, { ...workerEnv, Testing__PauseDispatchFile: marker })
+  if (cloud) {
+    const { DatabaseSync } = await import('node:sqlite')
+    const db = new DatabaseSync(sqlite)
+    try { assert.equal(db.prepare('UPDATE Memberships SET Role = 1 WHERE OrganizationId = ? COLLATE NOCASE').run(acmeOrganization).changes, 1) }
+    finally { db.close() }
+    const state = resolve(directory, 'pulumi-state')
+    await mkdir(state)
+    workerEnv.Cloud__PulumiBackend = `file://${state}`
+    workerEnv.Cloud__PulumiPassphrase = randomBytes(32).toString('base64')
+  }
+  const worker = start('Worker', workerPort, cloud ? workerEnv : { ...workerEnv, Testing__PauseDispatchFile: marker })
   await checkHttp(`http://127.0.0.1:${workerPort}/health`)
 
   browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE || undefined })
@@ -319,6 +344,12 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal((await fetch(portalUrl + provisionPath, { method: 'POST' })).status, 401)
   const acme = await workspace(await login('acme-dev'), 'Acme Engineering')
   const contoso = await workspace(await login('contoso-dev'), 'Contoso Engineering')
+  if (cloud) {
+    await proveAzureProvisioning({ actor: acme, other: contoso, portalUrl, cloud, directory, until, run })
+    break qualification
+  }
+  assert.equal((await acme.context.request.get(portalUrl + `/api/orgs/${acme.project.organizationId}/workspace/registry-provisioning`)).status(), 403)
+  assert.equal((await acme.context.request.get(acme.api + '/deployments')).status(), 403)
   assert.equal((await command(acme, provisionPath, orgBody)).status(), 403)
   assert.equal((await command(acme, `/api/orgs/${acme.project.organizationId}/invitations`, { email: orgBody.ownerEmail })).status(), 403)
   const operator = await login('portal-operator')
