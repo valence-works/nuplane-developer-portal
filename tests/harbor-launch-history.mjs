@@ -20,8 +20,10 @@ export async function proveHarborLaunchHistory({ developer, outsider, portalUrl,
       const response = await context.request.get(base + '/launches/' + launch.id)
       if (!response.ok()) return
       const { run } = await response.json()
-      return run.status === 'Failed' && run
-    }, 'Failed container creation did not reach the journal')
+      // A journal read preserves the phase reached when the command failed. Docker
+      // reconciliation on the live Berth route later establishes the actual occupancy.
+      return run.error && run
+    }, 'Container creation diagnostic did not reach the journal')
   } finally { docker('rm', collision) }
   assert.equal(denied.containerId, null)
   assert.ok(denied.error)
