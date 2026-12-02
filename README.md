@@ -98,6 +98,8 @@ Aspire runs the React and Tailwind UI, the ASP.NET Core and CShells API, the Wol
 
 ### Inspect or provision a registry from the Harbor
 
+For the loopback proof of separate publisher and reader permissions, see [Protected image distribution](docs/protected-distribution.md).
+
 Open **Cargo Yard → Registry facilities** to see registered hosts and the projects configured to use each repository. Owners can see all organization registries. Members see registries assigned to their visible projects.
 
 With an authorized Azure connection, select **Layout → Draft registry facility**. Enter the registry name, choose the connection and request a Pulumi preview. Inspect the subscription, region, Basic SKU, resource target and proposed changes before choosing **Approve and create**. The resulting facility shows the recorded provider operation and its configured consumers. A changed cloud connection requires a fresh preview.

@@ -10,6 +10,12 @@ using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal;
 using Nuplane.Portal.Persistence;
 
+if (args is ["--protected-reader"])
+{
+    await ProtectedReader.CheckAsync();
+    return;
+}
+
 // Exercise the real metadata resolver with scoped SQLite credentials and controlled
 // Distribution responses. All HTTP traffic, including the private token service, stays in memory.
 var org = Guid.NewGuid();

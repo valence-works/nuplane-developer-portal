@@ -27,6 +27,11 @@ jobs:
         if: matrix.database == 'Sqlite'
       - run: dotnet run --project tests/OciRegistryChecks
         if: matrix.database == 'Sqlite'
+      - name: Verify protected publication and pull scopes
+        if: matrix.database == 'Sqlite'
+        run: |
+          if ! command -v skopeo > /dev/null; then sudo apt-get update && sudo apt-get install -y skopeo; fi
+          node tests/protected-distribution.mjs
       - run: node tests/berth-lifecycle.mjs
         if: matrix.database == 'Sqlite'
       - run: node tests/orchard-template.mjs
