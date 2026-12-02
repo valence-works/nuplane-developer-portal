@@ -4,7 +4,7 @@ import { LiveWork, ProgressBadge, QueueMessage, useLiveWork } from './LiveWork'
 import { ReleaseWorkshop } from './ReleaseWorkshop'
 import { AutomaticBuildWatch } from './AutomaticBuildWatch'
 import { projectViews, viewForOperation, type ProjectView } from '../workspace/navigation'
-import { NavIcon } from '../workspace/WorkspaceShell'
+import { EmptyState, EntityIcon } from '../design/Primitives'
 
 export function BuildProject({ project, subject, token, view, operationId, onSelect, packageAction, releaseAction, operationLink, projectPicker, canBuild, canPublish }: {
   project: Project; subject: string | null; token: string; view: ProjectView | 'packages' | 'workshop'; operationId: string | null;
@@ -184,19 +184,19 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
     </div>}
     {error && <p className="notice" role="alert">{error}</p>}
     <section className="panel min-w-0" aria-label="Package library">
-      <h2>Package library</h2>
+      <h2 className="pb-entity-heading"><EntityIcon kind="feed" size={36}/>Package library</h2>
       {libraryError ? <p className="notice mt-3" role="alert">{libraryError}</p> : packages ?
         packages.length > 0 ? <ul className="mt-2 divide-y divide-line">
           {packages.map(pkg => <li key={pkg.id} className="grid gap-2 py-3">
             <div className="flex flex-wrap items-center gap-2">
-              <strong className="mr-auto wrap-anywhere">{pkg.packageId} <code>{pkg.version}</code></strong>
+              <EntityIcon kind="package" size={39}/><strong className="mr-auto wrap-anywhere">{pkg.packageId} <code>{pkg.version}</code></strong>
               {canBuild && <button type="button" className="secondary" disabled={busy} onClick={() => void run('Plan', () => post(`/plans/${pkg.id}`))}
                 aria-label={`Plan from ${pkg.packageId} ${pkg.version}`}>Plan from package</button>}
             </div>
             <p className="wrap-anywhere text-sm text-muted">{pkg.sourceFeed || 'Uploaded archive'}</p>
             <code className="wrap-anywhere text-xs text-muted" aria-label="SHA-512 checksum">SHA-512 {pkg.sha512}</code>
           </li>)}
-        </ul> : <p className="mt-2">No packages in this project yet.</p> : <p className="mt-2" role="status">Loading packages…</p>}
+        </ul> : <EmptyState title="No packages in this project yet." icon="package"/> : <p className="mt-2" role="status">Loading packages…</p>}
     </section>
   </div>
 
@@ -218,7 +218,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
 
   return <div className="project-workspace">
     <header className="project-heading">
-      <h1 className="wrap-anywhere">{project.name}</h1>
+      <h1 className="pb-entity-heading wrap-anywhere"><EntityIcon kind="project" size={44}/>{project.name}</h1>
       {!inWorkshop && activePhase.kind === 'Plan' && canBuild && packageAction(!id)}
     </header>
     {inWorkshop && <ReleaseWorkshop project={project} subject={subject} base={base} token={token} releaseAction={releaseAction}
@@ -240,7 +240,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
         <section className="panel project-operation" aria-label="Operation details">
           <div className="project-operation-header">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 ref={operationHeading} tabIndex={-1}>{heading}</h2>
+              <EntityIcon kind={activePhase.kind === 'Plan' ? 'manifest' : activePhase.kind === 'Build' ? 'build' : 'candidate'} size={36}/><h2 ref={operationHeading} tabIndex={-1}>{heading}</h2>
               {id && <span aria-live="polite" data-testid="operation-status">
                 {operation?.result?.automaticReviewReason ? 'Needs explicit build' : operation
                   ? <ProgressBadge status={operation.status} stage={operation.stage} />
@@ -282,14 +282,14 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
             <h3 className="text-sm font-semibold">Image ingredients</h3>
             <ul className="project-ingredients">
               <li>
-                <span className="project-resource-icon"><NavIcon view="base-images" /></span>
+                <span className="project-resource-icon"><EntityIcon kind="baseImage" size={40}/></span>
                 <div className="min-w-0 wrap-anywhere">
                   <strong>{plan.baseImage ?? plan.baseImageDigest?.split('@')[0] ?? 'Base image'}</strong>
                   <p className="text-sm text-muted">Base image · <code>{plan.platform}</code></p>
                 </div>
               </li>
               {rootPackage && <li>
-                <span className="project-resource-icon"><NavIcon view="packages" /></span>
+                <span className="project-resource-icon"><EntityIcon kind="package" size={40}/></span>
                 <div className="min-w-0 wrap-anywhere">
                   <strong>{rootPackage.id}</strong>
                   <p className="text-sm text-muted">NuGet package · <code>{rootPackage.version}</code></p>

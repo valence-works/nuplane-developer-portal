@@ -9,8 +9,12 @@ import { ProjectList } from './workspace/ProjectList'
 import { EntryShell, WorkspaceLink, WorkspaceShell } from './workspace/WorkspaceShell'
 import { isProjectView, readWorkspaceLocation, resourceSections, sections, viewForOperation, workspaceHref,
   type WorkspaceLocation, type ResourceView } from './workspace/navigation'
+import { EmptyState } from './design/Primitives'
 import './styles.css'
+import './design/shell.css'
 
+const World = lazy(() => import('./workspace/World').then(module => ({ default: module.World })))
+const IngredientCatalog = lazy(() => import('./workspace/IngredientCatalog'))
 const ProjectHarborReview = lazy(() => import('./harbor/ProjectHarborReview'))
 
 function App() {
@@ -103,24 +107,24 @@ function App() {
   const route: WorkspaceLocation = {
     view, organization: organization?.id, project: project?.id,
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
+    environment: locationState.environment,
   }
 
   const resourceView = view in resourceSections ? view as ResourceView : undefined
   const resourceLabel = resourceView && sections.find(item => item.view === resourceView)!.label
-  if (organization && project && view === 'harbor-review') return <main className="harbor-world">
-    <Suspense fallback={<p role="status">Loading Harbor review…</p>}>
-      <ProjectHarborReview key={project.id} project={project} projects={organizationProjects} organizationName={organization.name} subject={session.subject} token={session.csrfToken}
-        navigate={navigate} />
-    </Suspense>
-  </main>
-
   return <WorkspaceShell session={session} organization={organization} organizations={organizations} projects={organizationProjects}
     project={project} route={route} navigate={navigate}>
-    {view === 'access' ? <div className="grid max-w-3xl gap-5">
+    {organization && view === 'world' ? <Suspense fallback={<p role="status">Opening World…</p>}>
+      <World key={organization.id + session.subject} organization={organization} projects={organizationProjects} subject={session.subject} route={route} navigate={navigate}/>
+    </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><IngredientCatalog/></Suspense>
+    : organization && project && view === 'harbor-review' ? <Suspense fallback={<p role="status">Opening Harbor…</p>}>
+      <ProjectHarborReview key={project.id} project={project} projects={organizationProjects} organizationName={organization.name} subject={session.subject} token={session.csrfToken}
+        navigate={next => navigate({ ...next, environment: route.environment })}/>
+    </Suspense> : view === 'access' ? <div className="grid max-w-3xl gap-5">
       <h1>Organization access</h1>
       <OrganizationSetup key={organization?.id} session={session} organization={organization}
         onMembershipChanged={() => setMembershipRevision(value => value + 1)} />
-    </div> : !organization ? <p>Your account has no organization memberships.</p>
+    </div> : !organization ? <EmptyState title="Your account has no organization memberships." icon="organization"/>
     : project && view === 'releases' ? <ProjectReleases key={project.id} project={project} token={session.csrfToken}
       owner={owner} selectedId={route.operation} onSelect={operation => navigate({ ...route, view: 'releases', operation })}
       back={<WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink>} />
@@ -141,7 +145,7 @@ function App() {
       projects={organizationProjects} navigate={navigate} onProjectsChanged={() => setMembershipRevision(value => value + 1)} />
     : resourceView && resourceLabel ? <MemberResources key={organization.id} organization={organization}
       kind={resourceSections[resourceView]} label={resourceLabel} />
-    : view === 'packages' ? <><h1>Packages</h1><p className="mt-4 text-muted">Create an image project to upload or import packages.</p></>
+    : view === 'packages' ? <><h1>Packages</h1><EmptyState title="No project selected" icon="package">Create an image project to upload or import packages.</EmptyState></>
     : <div className="grid gap-5">
       <h1>Projects</h1>
       {projectContext && locationState.project && <p className="notice" role="status">This project is unavailable.</p>}

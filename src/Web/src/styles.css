@@ -1,32 +1,34 @@
 @import "tailwindcss";
 
+@import "./design/tokens.css";
+
 :root {
   color-scheme: light dark;
-  --app-canvas: light-dark(#f8fafc, #0d1422);
-  --app-surface: light-dark(#ffffff, #141e2e);
-  --app-control: light-dark(#ffffff, #101a29);
-  --app-inset: light-dark(#f1f5f9, #0e1726);
-  --app-rail: light-dark(#f0f3f9, #111b2b);
-  --app-hover: light-dark(#f1f5f9, #1c293b);
-  --app-selected: light-dark(#eef2ff, #263653);
-  --app-line: light-dark(#e2e8f0, #354762);
-  --app-control-line: light-dark(#64748b, #677b98);
-  --app-ink: light-dark(#0f172a, #f1f5f9);
-  --app-muted: light-dark(#475569, #b6c4da);
-  --app-brand: light-dark(#4338ca, #b4c2ff);
-  --app-brand-title: light-dark(#1e1b4b, #e7ebff);
-  --app-focus: light-dark(#4f46e5, #a5b4fc);
-  --app-action: light-dark(#4338ca, #4f46e5);
-  --app-action-hover: light-dark(#3730a3, #4338ca);
-  --app-running-background: light-dark(#e0e7ff, #293b68);
-  --app-running-text: light-dark(#312e81, #dce3ff);
-  --app-success-background: light-dark(#d1fae5, #183c35);
-  --app-success-text: light-dark(#065f46, #a7f3d0);
-  --app-failure-background: light-dark(#fee2e2, #4c2a37);
-  --app-failure-text: light-dark(#991b1b, #fecaca);
-  --app-warning-background: light-dark(#fef3c7, #45361e);
-  --app-warning-text: light-dark(#78350f, #fde68a);
-  --app-warning-line: light-dark(#d6a339, #906e35);
+  --app-canvas: var(--pb-canvas);
+  --app-surface: var(--pb-panel);
+  --app-control: var(--pb-raised);
+  --app-inset: var(--pb-inset);
+  --app-rail: var(--pb-rail);
+  --app-hover: var(--pb-raised);
+  --app-selected: var(--pb-selected);
+  --app-line: var(--pb-line);
+  --app-control-line: var(--pb-control-line);
+  --app-ink: var(--pb-ink);
+  --app-muted: var(--pb-muted);
+  --app-brand: var(--pb-teal);
+  --app-brand-title: var(--pb-ink);
+  --app-focus: var(--pb-focus);
+  --app-action: var(--pb-gold);
+  --app-action-hover: var(--pb-gold-hover);
+  --app-running-background: var(--pb-selected);
+  --app-running-text: var(--pb-teal);
+  --app-success-background: var(--pb-success-bg);
+  --app-success-text: var(--pb-success);
+  --app-failure-background: var(--pb-danger-bg);
+  --app-failure-text: var(--pb-danger);
+  --app-warning-background: var(--pb-warning-bg);
+  --app-warning-text: var(--pb-warning);
+  --app-warning-line: var(--pb-control-line);
 }
 
 :root[data-appearance="light"] { color-scheme: light; }
@@ -65,7 +67,7 @@
 
 @layer components {
   .panel { @apply rounded-xl border border-line bg-surface p-5 shadow-xs; }
-  .primary { @apply rounded-md bg-action px-3 py-2 text-sm font-semibold text-white hover:bg-action-hover disabled:cursor-default disabled:opacity-50; }
+  .primary { @apply rounded-md bg-action px-3 py-2 text-sm font-semibold text-[var(--pb-on-gold)] hover:bg-action-hover disabled:cursor-default disabled:opacity-50; }
   .secondary { @apply rounded-md border border-control-line bg-surface px-3 py-2 text-sm font-semibold text-brand hover:bg-selected; }
   .field { @apply rounded-md border border-control-line bg-control px-3 py-2 text-sm; }
   .notice {
@@ -83,44 +85,6 @@
   .work-badge[data-status="Succeeded"] { background: var(--app-success-background); color: var(--app-success-text); }
   .work-badge[data-status="Failed"] { background: var(--app-failure-background); color: var(--app-failure-text); }
 
-  .workspace-shell { @apply grid min-h-dvh min-w-0 md:grid-cols-[14.5rem_minmax(0,1fr)]; }
-  .workspace-sidebar {
-    @apply min-w-0 border-b border-line px-4 py-4 md:sticky md:top-0 md:max-h-dvh md:self-start md:overflow-y-auto md:border-r md:border-b-0 md:py-6;
-    background: var(--app-rail);
-  }
-  @media (width >= 48rem) {
-    .workspace-sidebar { min-height: 100dvh; }
-  }
-  .workspace-brand { @apply inline-flex items-center gap-2.5 text-2xl font-extrabold tracking-tight text-brand-title; }
-  .workspace-mark { @apply relative block h-6 w-6 shrink-0; }
-  .workspace-mark i { @apply absolute block h-[7px] w-[10px] rounded-[2px] bg-brand; }
-  .workspace-mark i:nth-child(1) { inset: 14px auto auto 0; }
-  .workspace-mark i:nth-child(2) { inset: 7px auto auto 7px; opacity: .8; }
-  .workspace-mark i:nth-child(3) { inset: 0 auto auto 14px; opacity: .65; }
-  .workspace-org { @apply mt-2 text-sm text-muted md:mt-3; }
-  .workspace-org select { @apply w-full text-ink; }
-  .workspace-navigation, .workspace-projects { @apply mt-3 flex flex-wrap gap-1 border-t border-line pt-3 md:mt-4 md:grid md:pt-4; }
-  .workspace-navigation:empty { display: none; }
-  .workspace-nav-link, .workspace-project-link {
-    @apply flex min-h-10 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm font-medium text-ink hover:bg-panel-hover;
-  }
-  .workspace-nav-link svg { @apply shrink-0 text-brand; }
-  .workspace-project-link { @apply min-w-0 wrap-anywhere text-muted md:pl-5; }
-  :is(.workspace-nav-link, .workspace-project-link)[aria-current="page"] { @apply bg-selected font-semibold text-brand; }
-  .project-navigation-name { @apply flex basis-full items-center gap-2 px-2.5 py-1 text-sm font-semibold wrap-anywhere; }
-  .project-navigation svg { @apply shrink-0; }
-  .project-navigation .workspace-project-link { @apply px-2.5 md:pl-5; }
-  .project-navigation .workspace-project-link[aria-current="page"] { @apply shadow-[inset_2px_0_0_var(--app-focus)]; }
-  @media (width < 48rem) {
-    .project-navigation .workspace-project-link > svg { @apply hidden; }
-  }
-  .workspace-body { @apply min-w-0; }
-  .workspace-topbar {
-    @apply flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-3 sm:px-7 lg:px-9;
-  }
-  .workspace-breadcrumb { @apply flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted wrap-anywhere; }
-  .workspace-breadcrumb strong { @apply font-semibold text-ink; }
-  .workspace-main { @apply mx-auto min-w-0 max-w-[96rem] px-4 py-6 sm:px-7 sm:py-8 lg:px-9; }
   .workspace-columns, .workspace-build { @apply grid min-w-0 grid-cols-1 items-start gap-5; }
   .project-workspace { @apply grid min-w-0 gap-5; }
   .project-heading { @apply flex min-w-0 flex-wrap items-center justify-between gap-3; }
