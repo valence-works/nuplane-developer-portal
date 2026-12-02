@@ -2,6 +2,8 @@
 
 **Decision pending.** Review the opt-in Harbor and Berth studies at desktop and phone sizes. The owner decision covers the camera, material treatment, town density, silhouettes and Berth state readability. Further asset production and a change to the default workspace depend on that review.
 
+To open the review, run the local AppHost from this branch, sign in, and open the project to review. Set the workspace URL's `view` query parameter to `harbor-review`, preserving `organization` and `project`. The review reads that project's local Berth. **Open workbench** returns to the selected project.
+
 ## Place and composition
 
 The north edge carries the small feed, database and compute landmarks. Terracotta and sage workshop roofs face a shared compass plaza. The loading shed and cargo inventory sit near the waterfront. The lower quay gives the power cabinet, container and gantry room to read as one service station. The sleeping ginger cat sits beside the terracotta workshop door.

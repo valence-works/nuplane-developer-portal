@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BuildProject } from './builds/BuildProject'
 import { ProjectReleases } from './builds/ProjectReleases'
@@ -10,6 +10,8 @@ import { EntryShell, WorkspaceLink, WorkspaceShell } from './workspace/Workspace
 import { isProjectView, readWorkspaceLocation, resourceSections, sections, viewForOperation, workspaceHref,
   type WorkspaceLocation, type ResourceView } from './workspace/navigation'
 import './styles.css'
+
+const ProjectHarborReview = lazy(() => import('./harbor/ProjectHarborReview'))
 
 function App() {
   const [session, setSession] = useState<Session | null | undefined>()
@@ -90,7 +92,7 @@ function App() {
   const organization = organizations.find(item => item.id === (locationState.organization ?? requestedProject?.organizationId)) ?? organizations[0]
   const organizationProjects = projects.filter(item => item.organizationId === organization?.id)
     .sort((left, right) => left.name.localeCompare(right.name))
-  const projectContext = isProjectView(locationState.view) || locationState.view === 'workshop' || locationState.view === 'releases'
+  const projectContext = isProjectView(locationState.view) || locationState.view === 'harbor-review' || locationState.view === 'workshop' || locationState.view === 'releases'
   const project = requestedProject && requestedProject.organizationId === organization?.id ? requestedProject
     : !locationState.project || !projectContext ? organizationProjects[0] : undefined
   const owner = organization?.role === 'Owner'
@@ -112,6 +114,10 @@ function App() {
       <OrganizationSetup key={organization?.id} session={session} organization={organization}
         onMembershipChanged={() => setMembershipRevision(value => value + 1)} />
     </div> : !organization ? <p>Your account has no organization memberships.</p>
+    : project && view === 'harbor-review' ? <Suspense fallback={<p role="status">Loading Harbor review…</p>}>
+      <ProjectHarborReview key={project.id} project={project} projects={organizationProjects} token={session.csrfToken}
+        onOpenWorkbench={id => navigate({ organization: organization.id, project: id, view: 'project' })} />
+    </Suspense>
     : project && view === 'releases' ? <ProjectReleases key={project.id} project={project} token={session.csrfToken}
       owner={owner} selectedId={route.operation} onSelect={operation => navigate({ ...route, view: 'releases', operation })}
       back={<WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink>} />

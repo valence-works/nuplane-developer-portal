@@ -17,7 +17,7 @@ export const projectViews = [
 export type ProjectView = typeof projectViews[number]['view']
 export const resourceSections = { 'base-images': 'BaseImage', feeds: 'Feed', registries: 'Registry' } as const
 export type ResourceView = keyof typeof resourceSections
-export type WorkspaceView = typeof sections[number]['view'] | ProjectView | 'releases' | 'workshop' | 'access'
+export type WorkspaceView = typeof sections[number]['view'] | ProjectView | 'releases' | 'workshop' | 'harbor-review' | 'access'
 export type WorkspaceLocation = { view: WorkspaceView; organization?: string; project?: string; operation?: string }
 
 export function isProjectView(view: WorkspaceView): view is ProjectView {
@@ -32,7 +32,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
   const query = new URLSearchParams(location.search)
   const view = query.get('view')
   return {
-    view: view === 'access' || view === 'workshop' || view === 'releases' ? view
+    view: view === 'access' || view === 'harbor-review' || view === 'workshop' || view === 'releases' ? view
       : projectViews.find(item => item.view === view)?.view ?? sections.find(section => section.view === view)?.view ?? 'project',
     organization: query.get('organization') ?? undefined,
     project: query.get('project') ?? undefined,

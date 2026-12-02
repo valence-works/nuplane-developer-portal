@@ -54,9 +54,9 @@ export function WorkspaceShell({ session, organization, organizations, projects,
   session: Session; organization?: Organization; organizations: Organization[]; projects: Project[]; project?: Project;
   route: WorkspaceLocation; navigate: (next: WorkspaceLocation) => void; children: ReactNode
 }) {
-  const projectContext = isProjectView(route.view) || route.view === 'workshop' || route.view === 'releases'
+  const projectContext = isProjectView(route.view) || route.view === 'harbor-review' || route.view === 'workshop' || route.view === 'releases'
   const activeSection = projectContext ? 'projects' : route.view
-  const label = projectNavigation.find(item => item.view === route.view)?.label
+  const label = route.view === 'harbor-review' ? 'Artisan Harbor review' : projectNavigation.find(item => item.view === route.view)?.label
     ?? sections.find(item => item.view === activeSection)?.label ?? 'Organization access'
   const canManageAccess = session.canProvisionOrganizations || organization?.role === 'Owner'
   function sectionRoute(view: WorkspaceView): WorkspaceLocation {
