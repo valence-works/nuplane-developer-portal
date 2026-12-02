@@ -20,6 +20,12 @@ Review persists the immutable selection and pending actions, with zero Docker wr
 
 The [Docker adapter](../../../src/Runner/LocalMonitoring.cs) allocates independent scoped volumes and containers alongside the existing Berth. The authorized Docker daemon and its local artifact directory are trusted. A privileged daemon administrator can alter runtime state. An independently replaced application, target or retained volume needs operator attention. Packboat does not silently rebind or adopt it.
 
+## Reconnect after the same application restarts
+
+The owner approved automatic reconnection in the original review for restarts of the same application container. Replacing the container requires a fresh review. On controlled Docker, stopping and starting an application changed its network namespace even when its container ID stayed the same. The existing relay continued to observe the old namespace. Restarting that relay restored HTTP 200.
+
+Plan version 2 records this permission explicitly. The worker rechecks the approving membership, placement, engine, application ID, image, port, declared path and the scoped resource claims before changing the relay. The adapter stops and starts only the originally receipted relay container. The monitor continues sampling into the same retained history volume. Runner-side intent records allow a worker to reconcile a lost stop or start acknowledgement. A separate receipt identifies the new attachment. A changed application or access boundary suspends reconnection. Version 1 receipts retain their original scope. A replacement has a distinct monitor identity. Reviewing it identifies new storage and a new connection, while the original monitor and history remain available.
+
 ## Application qualification
 
 [Orchard, PostgreSQL and Uptime Kuma](../../reviews/connected-monitoring/applications/README.md) were exercised with real images, real application traffic and retained data. Kuma 2.5.13 was configured through its dashboard. Automated Packboat deployment uses the bounded HTTP history monitor. The existing Orchard v1 manifest and prior single-container launch records remain readable.

@@ -3,7 +3,7 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Runner;
 
-internal sealed class LocalMonitoring(LocalBerths berths, ArtifactPaths paths)
+internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths paths)
 {
     internal static void Map(RouteGroupBuilder group)
     {
@@ -12,7 +12,10 @@ internal sealed class LocalMonitoring(LocalBerths berths, ArtifactPaths paths)
         group.MapPost("/monitoring/{action}/inspect", (Guid org, Guid project, string action, MonitoringPlan plan,
             LocalMonitoring local, CancellationToken ct) => local.StepAsync(org, project, plan, action, false, ct));
         group.MapPost("/monitoring/{action}/apply", (Guid org, Guid project, string action, MonitoringPlan plan,
-            LocalMonitoring local, CancellationToken ct) => local.StepAsync(org, project, plan, action, true, ct));
+            LocalMonitoring local, string? recordReceipt, CancellationToken ct) => local.StepAsync(org, project, plan, action, true, ct, recordReceipt));
+        group.MapPost("/monitoring/connections/relay/{mode}", (Guid org, Guid project, string mode, MonitoringPlan plan, LocalMonitoring local, CancellationToken ct) =>
+            !Valid(org, project, plan) || plan.ReconnectionPolicy != MonitoringContract.SameInstanceReconnect || mode is not ("inspect" or "apply")
+                ? Task.FromResult(Results.BadRequest() as IResult) : local.RelayConnectionAsync(plan, mode == "apply", ct));
         group.MapPost("/monitoring/availability", async (Guid org, Guid project, MonitoringPlan plan, LocalMonitoring local, CancellationToken ct) =>
         {
             if (!Valid(org, project, plan)) return Results.BadRequest();
@@ -37,12 +40,13 @@ internal sealed class LocalMonitoring(LocalBerths berths, ArtifactPaths paths)
         return new(target, run, paths);
     }
 
-    private static bool Valid(Guid org, Guid slot, MonitoringPlan plan) => org != Guid.Empty && plan.Version == 1 &&
+    private static bool Valid(Guid org, Guid slot, MonitoringPlan plan) => org != Guid.Empty &&
+        ((plan.Version == 1 && plan.ReconnectionPolicy == null) || (plan.Version == 2 && plan.ReconnectionPolicy == MonitoringContract.SameInstanceReconnect)) &&
         plan.Organization == org && plan.Endpoint.Slot == slot && plan.Application != Guid.Empty && plan.Environment != Guid.Empty &&
-        plan.Monitor == MonitoringContract.Identity(org.ToString(), plan.Environment.ToString(), plan.Application.ToString(), plan.Endpoint.Path, plan.Template.Id) &&
+        plan.Monitor == MonitoringContract.MonitorIdentity(plan.Version, org, plan.Environment, plan.Application, plan.Template, plan.Endpoint) &&
         plan.Template == MonitoringContract.Release(plan.Target.Platform) && MonitoringContract.StaticPath(plan.Endpoint.Path);
 
-    private sealed record Claim(Guid Id, string? Receipt, string? Sandbox = null);
+    private sealed record Claim(Guid Id, string? Receipt, string? Sandbox = null, string? PendingSandbox = null, string? PreviousStart = null, DateTime? ReconnectedUtc = null);
     private static async Task<string?> SandboxAsync(string application, CancellationToken ct)
     {
         var inspect = await LocalBerths.DockerAsync(["container", "inspect", "--format", "{{.NetworkSettings.SandboxID}}", application], ct);
@@ -60,7 +64,7 @@ internal sealed class LocalMonitoring(LocalBerths berths, ArtifactPaths paths)
         finally { File.Delete(temp); }
     }
 
-    private static async Task<ActionObservation> InspectAsync(MonitoringPlan p, string key, Claim? claim, CancellationToken ct)
+    private static async Task<ActionObservation> InspectAsync(MonitoringPlan p, string key, Claim? claim, CancellationToken ct, bool reconnecting = false)
     {
         var volume = Volume(key);
         var result = await LocalBerths.DockerAsync([volume ? "volume" : "container", "inspect", Name(p, key)], ct);
@@ -87,11 +91,12 @@ internal sealed class LocalMonitoring(LocalBerths berths, ArtifactPaths paths)
             return new("Conflict", Detail: "The resource configuration has changed.");
         return item.GetProperty("State").GetProperty("Status").GetString() switch {
             "running" => new("Succeeded", receipt), "created" => new("Created", receipt),
+            "exited" when reconnecting => new("Stopped", receipt),
             _ => new("Conflict", receipt, "The recorded container is no longer running.")
         };
     }
 
-    private async Task<IResult> StepAsync(Guid org, Guid slot, MonitoringPlan p, string key, bool apply, CancellationToken ct)
+    private async Task<IResult> StepAsync(Guid org, Guid slot, MonitoringPlan p, string key, bool apply, CancellationToken ct, string? recordReceipt = null)
     {
         if (!Valid(org, slot, p) || !MonitoringContract.Actions().Any(a => a.Id == key)) return Results.BadRequest();
         var current = await ApplicationAsync(org, slot, ct);
@@ -107,6 +112,17 @@ internal sealed class LocalMonitoring(LocalBerths berths, ArtifactPaths paths)
         var marker = Marker(p, key);
         var claim = File.Exists(marker) ? PortalJson.Decode<Claim>(await File.ReadAllTextAsync(marker, ct)) : null;
         var observed = await InspectAsync(p, key, claim, ct);
+        // Docker can succeed immediately before the runner exits. Finalize the matching ownership
+        // claim on apply before issuing a durable success receipt to the worker.
+        if (!apply && observed.State == "Succeeded" && claim?.Receipt == null)
+            return Results.Ok(new ActionObservation("Unrecorded", observed.ProviderId));
+        if (recordReceipt != null)
+        {
+            if (claim == null || observed.State != "Succeeded" || observed.ProviderId != recordReceipt)
+                return Results.Ok(new ActionObservation("Conflict", Detail: "The resource changed before its receipt was recorded."));
+            if (claim.Receipt == null) Save(marker, claim with { Receipt = recordReceipt }, true);
+            return Results.Ok(observed);
+        }
         if (!apply || observed.State == "Conflict") return Results.Ok(observed);
         if (!Volume(key))
         {
@@ -150,6 +166,12 @@ internal sealed class LocalMonitoring(LocalBerths berths, ArtifactPaths paths)
         }
         if (observed.State == "Created")
         {
+            if (key == "connect")
+            {
+                var sandbox = await SandboxAsync(p.Endpoint.RuntimeRevision, ct);
+                if (sandbox == null) return Results.Ok(new ActionObservation("Failed", Detail: "Start the reviewed application before connecting its endpoint."));
+                if (claim!.Sandbox != sandbox) { claim = claim with { Sandbox = sandbox }; Save(marker, claim, true); }
+            }
             await LocalBerths.RequireAsync(["container", "start", observed.ProviderId!], "Docker did not acknowledge container startup.", ct);
             observed = await InspectAsync(p, key, claim, ct);
         }

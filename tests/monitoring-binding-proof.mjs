@@ -21,6 +21,7 @@ export function watchMonitoringCreates(fingerprint) {
     ids(name) {
       if (failure) throw failure
       assert.equal(stream.exitCode,null,'Docker creation event stream exited early')
+      assert.equal(stream.signalCode,null,'Docker creation event stream was interrupted')
       return events.filter(event => event.name === name).map(event => event.id)
     },
     async close() { stream.kill(); await closed; lines.close() },

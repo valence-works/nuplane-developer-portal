@@ -332,6 +332,10 @@ namespace Persistence.Migrations.Sqlite
                     b.Property<DateTime?>("ApprovedUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ConnectionState")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Detail")
                         .HasColumnType("TEXT");
 
@@ -347,6 +351,9 @@ namespace Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("LeaseUntilUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("NextConnectionCheckUtc")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Plan")
@@ -369,6 +376,8 @@ namespace Persistence.Migrations.Sqlite
                         .HasColumnType("TEXT");
 
                     b.HasKey("OrganizationId", "Id");
+
+                    b.HasIndex("NextConnectionCheckUtc");
 
                     b.HasIndex("OrganizationId", "ApplicationId");
 
@@ -677,6 +686,31 @@ namespace Persistence.Migrations.Sqlite
                     b.HasKey("OrganizationId", "ProjectId");
 
                     b.ToTable("PackageWatches");
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.RelayReconnection", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("NetworkReceipt")
+                        .HasMaxLength(71)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ReconnectedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RelayId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("OrganizationId", "ExecutionId", "NetworkReceipt");
+
+                    b.ToTable("RelayReconnection");
                 });
 
             modelBuilder.Entity("Nuplane.Portal.Persistence.ServiceEnvironment", b =>
@@ -1025,6 +1059,15 @@ namespace Persistence.Migrations.Sqlite
                     b.HasOne("Nuplane.Portal.Persistence.ImageProject", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId", "ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.RelayReconnection", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.MonitoringExecution", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "ExecutionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

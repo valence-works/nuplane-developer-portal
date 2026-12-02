@@ -92,10 +92,10 @@ internal static class MonitoringEndpoints
         if (release == null || release.Id != choice.Template || release.Version != choice.Version)
             throw new ReviewProblem("Choose a qualified template version for this target.");
         var endpoint = new ReviewedEndpoint(s.Placement.ProjectId ?? Guid.Empty, choice.Launch, run.ContainerId, run.Image, port, choice.Path);
-        var monitor = MonitoringContract.Identity(org.ToString(), s.Environment.Id.ToString(), s.Placement.Id.ToString(), choice.Path, release.Id);
-        return new(1, org, s.Environment.Id, s.Environment.Revision, s.Placement.Id, s.Service.Name, s.Environment.Name, s.Placement.Revision, s.Service.Revision,
+        var monitor = MonitoringContract.MonitorIdentity(2, org, s.Environment.Id, s.Placement.Id, release, endpoint);
+        return new(2, org, s.Environment.Id, s.Environment.Revision, s.Placement.Id, s.Service.Name, s.Environment.Name, s.Placement.Revision, s.Service.Revision,
             s.Project?.Id, s.Project?.Revision, s.Runtime.Target, endpoint, release, monitor,
-            "Keep the last 10,080 checks in a dedicated volume. Retain the volume across monitor replacement.", MonitoringContract.Actions());
+            "Create a dedicated volume for this application instance and retain its last 10,080 checks. Earlier deployments keep their own history.", MonitoringContract.Actions(), MonitoringContract.SameInstanceReconnect);
     }
 
     private static ITimeLimitedDataProtector Tickets(IDataProtectionProvider provider, Membership actor) =>
@@ -156,11 +156,16 @@ internal static class MonitoringEndpoints
         AvailabilityObservation? health = null;
         if (record.ApprovedUtc != null && client.Enabled)
             try { health = await client.InspectMonitoringAsync<AvailabilityObservation>(plan, "availability", ct); }
-            catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { health = new("Unknown", null, null); }
+            catch (Exception e) when (!ct.IsCancellationRequested && e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+            { health = new("Unknown", null, null); }
+        var lastReconnection = await db.Set<RelayReconnection>().AsNoTracking()
+            .Where(r => r.OrganizationId == org && r.ExecutionId == id).OrderByDescending(r => r.ReconnectedUtc)
+            .Select(r => new { r.RelayId, r.NetworkReceipt, ReconnectedUtc = DateTime.SpecifyKind(r.ReconnectedUtc, DateTimeKind.Utc) }).FirstOrDefaultAsync(ct);
         var actor = Actor(http);
         var canResume = actor.Role == MembershipRole.Owner && actor.Id == record.RequestedBy &&
             record.ApprovedUtc != null && record.Status is "Failed" or "Uncertain";
         return Results.Ok(new { record.Id, record.Fingerprint, record.Status, record.Detail, record.ReviewedUtc, record.ApprovedUtc, CanResume = canResume,
+            record.ConnectionState, LastReconnection = lastReconnection,
             Plan = plan, Availability = health, Steps = plan.Actions.Select(a => { var s = record.Steps.Single(r => r.ActionId == a.Id);
                 var blocked = s.State == "Pending" && a.DependsOn.Any(k => record.Steps.Any(dep => dep.ActionId == k && dep.State is "Failed" or "Uncertain" or "NeedsReview"));
                 return new { a.Id, State = blocked ? "Blocked" : s.State, s.ProviderId, s.Detail, s.Attempts, s.CompletedUtc }; }) });

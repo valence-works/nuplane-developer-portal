@@ -11,8 +11,8 @@
   "heartbeatIds": {
     "up": 1,
     "down": 2,
-    "recovered": 3,
-    "reopened": 4
+    "recovered": 6,
+    "reopened": 7
   },
   "kumaConfiguration": "upstream dashboard",
   "kumaDatabase": "SQLite",

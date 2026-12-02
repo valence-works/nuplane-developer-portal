@@ -155,16 +155,18 @@ try {
       return row?.status === expected && row.id > after ? row : null
     })
   }
-  async function captureDashboard(name, expectedMessage) {
+  async function captureDashboard(name, status, expectedMessage) {
+    await page.getByTestId('monitor-status').filter({hasText:new RegExp('^' + status + '$')}).waitFor()
+    await page.evaluate(() => window.scrollTo(0, 0))
     await page.getByRole('cell',{name:expectedMessage,exact:true}).first().waitFor()
     await page.screenshot({path:new URL(name,evidence).pathname,fullPage:true,animations:'disabled'})
   }
   const up = await observed(1)
-  await captureDashboard('monitor-up.png','200 - OK')
+  await captureDashboard('monitor-up.png','Up','200 - OK')
   assert.equal(appNetworks(),before)
   assert.equal(docker(['inspect','--format','{{.HostConfig.NetworkMode}}',monitor]),'none')
   docker(['stop',app]); const down=await observed(0,up.id)
-  await captureDashboard('monitor-down.png','Request failed with status code 503')
+  await captureDashboard('monitor-down.png','Down','Request failed with status code 503')
   remove(origin);remove(app);remove(database)
   database=pg()
   await until('retained PostgreSQL tables',() => tableCount() === tables)
@@ -185,7 +187,7 @@ try {
   assert.equal(tablesAfter,tables)
   await page.reload();await login();await page.goto(dashboard+'/dashboard/1');await page.getByText('Orchard availability',{exact:true}).last().waitFor()
   await page.getByRole('cell',{name:'Down',exact:true}).first().waitFor()
-  await captureDashboard('monitor-recovered.png','200 - OK')
+  await captureDashboard('monitor-recovered.png','Up','200 - OK')
   await writeFile(new URL('receipt.json',evidence),JSON.stringify({platform:'linux/'+arch,orchardPlatform:'linux/amd64',images:{postgres:images.postgres,orchard:images.orchard,kuma:kumaImage,relay:python},tables,heartbeatIds:{up:up.id,down:down.id,recovered:recovered.id,reopened:reopened.id},kumaConfiguration:'upstream dashboard',kumaDatabase:'SQLite',appDatabase:'PostgreSQL'},null,2))
   const completedUtc = new Date().toISOString()
   let previous = startedUtc

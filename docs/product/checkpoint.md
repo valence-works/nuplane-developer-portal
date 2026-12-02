@@ -4,6 +4,12 @@
 
 At main `7d74903`, the Docker qualification could demonstrate interoperability and Kuma’s own dashboard could display heartbeats. [Decision 0005](decisions/0005-connected-service-observations.md) reviewed how an organization can retain the same evidence in Packboat. Harbor, Workbench and the Business map resolve one run and one selected service. The timestamps and runtime identities belong to the target that produced the observation. [Source qualification](../../tests/connected-applications.mjs) · [Issue #51](https://github.com/valence-works/packboat/issues/51)
 
+## Reconnect monitoring after an application restart · 2 December 2026
+
+The owner approved automatic reconnection for the original application container and its reviewed HTTP route. On controlled Docker, the worker restored the same relay after a restart. Its original monitor kept running, its stored sample survived, and the five completed deployment receipts kept their identities. Replacing the application suspended the old binding. The operator could review the new container before provisioning anything. Version 1 approvals retain their original scope.
+
+[Implementation and exact revision](../reviews/connected-monitoring/architecture-review.md) · [Rendered review, failure, recovery and replacement](../reviews/connected-monitoring/README.md) · [Real Orchard, PostgreSQL and Kuma](../reviews/connected-monitoring/applications/README.md)
+
 ## HTTP binding recovery and staging rollout · 2 December 2026
 
 A signed-in owner reopened a failed monitoring deployment from **Open monitoring deployments** and retried its HTTP binding. Docker recorded **one monitor creation, zero monitor restarts and one relay creation**. The existing monitor kept its first HTTP 503 sample and later reported HTTP 200. The worker also recovered a lost relay acknowledgement without issuing a second create. [Architecture review](decisions/0004-connected-monitoring.md#approval-and-recovery-review) · [Failure and recovery screenshots with receipts](../reviews/connected-monitoring/recovery/README.md)
