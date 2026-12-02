@@ -6,7 +6,7 @@ After an interruption, open **Open monitoring deployments** in Workbench or Harb
 
 ## Follow one execution
 
-These signed-in captures follow a version 2 deployment against an authorized OCI registry application on controlled Linux ARM64 Docker. The route was anonymous `GET /v2/` on port 5000. The [deployment receipt](execution/receipt.json) lists the application and monitor IDs, exact artifacts, plan fingerprint, five completed actions and separate reconnection receipt. The [failure and recovery record](execution/binding-recovery.json) includes the first retained sample, volume identities and Docker create events from the same execution.
+These signed-in captures from [8a084a5](https://github.com/valence-works/packboat/commit/8a084a52bf03a1ccc54d85eb5365e61cbd765e88) follow a version 2 deployment against an authorized OCI registry application on controlled Linux ARM64 Docker. The route was anonymous `GET /v2/` on port 5000. The [deployment receipt](execution/receipt.json) lists the application and monitor IDs, exact artifacts, plan fingerprint, five completed actions and separate reconnection receipt. The [failure and recovery record](execution/binding-recovery.json) includes the first retained sample, volume identities and Docker create events from the same execution.
 
 | Operator decision | Rendered evidence |
 | --- | --- |
