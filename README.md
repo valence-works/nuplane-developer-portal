@@ -39,6 +39,14 @@ Open `http://localhost:5315` and sign in as `acme-dev` or `contoso-dev` with pas
 
 Open **Build a new version** in the project, upload `.artifacts/packages/Acme.Hello.0.1.0.nupkg`, and review the plan. Choose **Build image**, then choose **Publish candidate**. Copy the Docker run command from the published candidate, then open `http://127.0.0.1:8080/demo/hello`.
 
+### Launch a published image in the Release Workshop
+
+Open **Release Workshop** in the project sidebar and choose **View images** in the Cargo Yard. Search by package, version, tag, or digest. Select an available digest to see its verified source build and publication details.
+
+Choose **Launch container**, or drag the selected image onto the highlighted Berth. Review the generated name, container port and application path, then choose **Launch**. Docker assigns a loopback host port. Use **Open app** to visit that endpoint and **View container logs** for diagnostics. A running process and a passing health check are reported separately.
+
+Refresh or return to the project to inspect the same instance. **Stop container** keeps it on the Berth, **Restart container** starts it again, and **Remove container** asks for confirmation before freeing the slot. The published digest remains in the Cargo Yard for future launches.
+
 ## Configure a project workspace
 
 After accepting an owner invitation, use **Base images**, **Package feeds**, **Container registries**, and **Projects** in the sidebar.
