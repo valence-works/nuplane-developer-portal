@@ -38,6 +38,8 @@
   opacity: .76;
   filter: grayscale(1) sepia(.96) saturate(2.9) hue-rotate(140deg) drop-shadow(1px 0 1px #bcf5ff) drop-shadow(-1px 0 1px #d1faff);
 }
+.hc-storage[data-state="Succeeded"] path { fill: #eddcb9; stroke: #76552d; stroke-dasharray: none; }
+.hc-storage[data-state="Succeeded"] image { filter: none; opacity: 1; }
 .hc-storage image { filter: saturate(.46); opacity: .88; }
 .hc-line { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .hc-direction { stroke: #f2feff; stroke-width: 3; filter: drop-shadow(0 1px 1px #123144); }
@@ -45,8 +47,12 @@
 .hc-line-edge { stroke: #17445b; stroke-width: 7; }
 .hc-line-dash { stroke: #b6f2f4; stroke-width: 3.5; stroke-dasharray: 8 6; }
 .hc-line[data-selected] .hc-line-edge { stroke: #5b4421; stroke-width: 9; }
-.hc-line[data-connected] .hc-line-dash { stroke-dasharray: none; }
 .hc-line[data-selected] .hc-line-dash { stroke: #fff2a1; stroke-width: 5; }
+.hc-line[data-state="Succeeded"] .hc-line-dash { stroke-dasharray: none; }
+.hc-line:is([data-state="Failed"], [data-state="NeedsReview"]) .hc-line-dash { stroke: #ffd1bf; stroke-dasharray: 4 9; }
+.hc-line:is([data-state="Failed"], [data-state="NeedsReview"]) .hc-line-edge { stroke: #713e34; }
+.hc-line[data-state="Uncertain"] .hc-line-dash { stroke: #ffe4a8; stroke-dasharray: 2 7; }
+.hc-line[data-state="Uncertain"] .hc-line-edge { stroke: #674915; }
 .hc-pins { position: absolute; inset: 0; pointer-events: none; }
 .hc-study .hc-pin {
   position: absolute; left: var(--hc-x); top: var(--hc-y); transform: translate(-50%, -50%);
@@ -59,6 +65,8 @@
 .hc-pin strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .84rem; }
 .hc-study .hc-pin[data-proposed] { border-style: dashed; border-color: #34627a; background: #eaf5f3; }
 .hc-pin[data-proposed] span { color: #385b6b; }
+.hc-study .hc-pin:is([data-state="Failed"], [data-state="NeedsReview"]) { border-color: #884532; background: #fae7dc; }
+.hc-study .hc-pin[data-state="Uncertain"] { border-color: #82612a; background: #faefcf; }
 .hc-study .hc-pin[aria-pressed=true] { border-color: #6a4e21; background: #fff1bd; box-shadow: 0 0 0 2px #f4cf77, 0 2px 8px #13292e61; }
 .hc-pin[aria-pressed=true] span { color: #634c24; }
 .hc-study .hc-pin:focus-visible { outline: 3px solid #123957; outline-offset: 3px; z-index: 1; }

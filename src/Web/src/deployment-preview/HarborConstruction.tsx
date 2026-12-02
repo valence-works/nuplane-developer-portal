@@ -72,27 +72,51 @@ const scenery = [
   ...[applicationLot, monitorLot].map(site => ({ depth: site.x + site.y + site.width + site.depth, id: site.id, decoration: null })),
 ].sort((a, b) => a.depth - b.depth || a.id.localeCompare(b.id))
 
-type Props = { preview: { application: { name: string }; environment: { name: string }; monitor: { name: string } | null }; completed?: string[]; selectedStep: string; onSelectStep: (id: string) => void }
-type Pin = { id: string; name: string; role: string; location: Point; proposed: boolean }
+type Props = {
+  preview: { application: { name: string }; environment: { name: string }; monitor: { name: string } | null }
+  receipts?: readonly { id: string; state: string }[]
+  selectedStep: string; onSelectStep: (id: string) => void
+}
+type Pin = { id: string; name: string; role: string; location: Point; proposed: boolean; state?: string }
 
-export function HarborConstruction({ preview, completed = [], selectedStep, onSelectStep }: Props) {
+function actionLabel(state: string | undefined, complete: string, failed: string, uncertain = 'Outcome unconfirmed') {
+  switch (state) {
+    case 'Succeeded': return complete
+    case 'Executing': return 'In progress'
+    case 'Pending': return 'Pending'
+    case 'Blocked': return 'Blocked'
+    case 'Failed': return failed
+    case 'Uncertain': return uncertain
+    case 'NeedsReview': return 'Review required'
+    default: return 'Awaiting receipt'
+  }
+}
+
+export function HarborConstruction({ preview, receipts, selectedStep, onSelectStep }: Props) {
   const arrow = useId()
   const bindingDescription = useId()
   const reuse = preview.monitor !== null
-  const installed = reuse || completed.includes('monitor')
-  const history = completed.includes('history')
-  const connected = completed.includes('connect')
+  const state = (id: string) => receipts?.find(step => step.id === id)?.state
+  const monitorState = state('monitor'), dataState = state('history'), applicationState = state('application')
+  // Only the final relay action establishes the route. The separate 'binding' action allocates its socket volume.
+  const linkState = state('connect')
+  const ghostMonitor = !reuse && monitorState !== 'Succeeded'
   const pins: Pin[] = [
-    { id: 'application', name: preview.application.name, role: 'Existing application', location: { x: -104, y: 150 }, proposed: false },
-    ...(reuse ? [] : [{ id: 'data', name: 'Retained storage', role: history ? 'Created volume' : 'Proposed data', location: { x: 271, y: 359 }, proposed: !history }]),
-    { id: 'monitor', name: preview.monitor?.name ?? 'HTTP monitor', role: reuse ? 'Existing monitor' : installed ? 'Deployed monitor' : 'Proposed service', location: { x: 92, y: 385 }, proposed: !installed },
-    { id: 'binding', name: 'HTTP binding', role: connected ? 'Configured connection' : 'Proposed connection', location: { x: -125, y: 296 }, proposed: !connected },
+    { id: 'application', name: preview.application.name, role: receipts ? actionLabel(applicationState, 'Verified application', 'Verification failed') : 'Existing application',
+      location: { x: -104, y: 150 }, proposed: false, state: applicationState },
+    ...(reuse ? [] : [{ id: 'data', name: 'Retained storage', role: receipts ? actionLabel(dataState, 'Created volume', 'Volume creation failed') : 'Proposed data',
+      location: { x: 271, y: 359 }, proposed: dataState !== 'Succeeded', state: dataState }]),
+    { id: 'monitor', name: preview.monitor?.name ?? 'HTTP monitor',
+      role: receipts ? actionLabel(monitorState, 'Created service', 'Monitor creation failed') : reuse ? 'Existing monitor' : 'Proposed service',
+      location: { x: 92, y: 385 }, proposed: ghostMonitor, state: monitorState },
+    { id: 'binding', name: 'HTTP binding', role: receipts ? actionLabel(linkState, 'Connection configured', 'Connection failed', 'Connection unconfirmed') : 'Proposed connection',
+      location: { x: -125, y: 296 }, proposed: linkState !== 'Succeeded', state: linkState },
   ]
   const picked = (id: string) => selectedStep === id || undefined
-  return <figure className="hc-study" aria-label="Harbor construction preview">
-    <figcaption className="hc-heading"><span>{connected ? 'Connected monitoring' : 'Construction study'}</span><strong>{preview.environment.name}</strong></figcaption>
+  return <figure className="hc-study" aria-label={receipts ? 'Deployment action receipts' : 'Harbor construction preview'}>
+    <figcaption className="hc-heading"><span>{receipts ? 'Deployment action receipts' : 'Construction study'}</span><strong>{preview.environment.name}</strong></figcaption>
     <div className="hc-chart">
-      <p className="hc-reading" id={bindingDescription}>{preview.monitor?.name ?? 'The HTTP monitor'} {connected ? 'checks' : 'would check'} the HTTP endpoint of {preview.application.name} in {preview.environment.name}.</p>
+      <p className="hc-reading" id={bindingDescription}>{receipts ? 'Reviewed route from the HTTP monitor to ' : (preview.monitor?.name ?? 'The proposed HTTP monitor') + ' would check the HTTP endpoint of '}{preview.application.name} in {preview.environment.name}.</p>
       <svg viewBox={viewBox} aria-hidden="true" focusable="false" className="hc-map">
         <defs><marker id={arrow} viewBox="0 0 14 12" refX="10" refY="6" markerWidth="15" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto">
           <path d="M1 1 12 6 1 11 4 6Z" fill="#caf9ff" stroke="#154666" strokeWidth="1.5"/>
@@ -100,9 +124,9 @@ export function HarborConstruction({ preview, completed = [], selectedStep, onSe
         <Ground/>
         <g className="hc-footprints">
           {[applicationLot, monitorLot].map(site => <polygon key={site.id} points={foundation(site)}
-            data-proposed={site === monitorLot && !installed || undefined} data-selected={picked(site === monitorLot ? 'monitor' : 'application')}/>)}
+            data-proposed={site === monitorLot && ghostMonitor || undefined} data-selected={picked(site === monitorLot ? 'monitor' : 'application')}/>)}
         </g>
-        <g className="hc-line" data-connected={connected || undefined} data-selected={picked('binding')} onClick={() => onSelectStep('binding')}>
+        <g className="hc-line" data-state={linkState} data-selected={picked('binding')} onClick={() => onSelectStep('binding')}>
           <polyline className="hc-line-hit" points={connection}/>
           <polyline className="hc-line-edge" points={connection}/><polyline className="hc-line-dash" points={connection} markerEnd={'url(#' + arrow + ')'}/>
           {arrows.map(transform => <path key={transform} className="hc-direction" transform={transform} d="M-5-6 4 0-5 6" />)}
@@ -111,16 +135,16 @@ export function HarborConstruction({ preview, completed = [], selectedStep, onSe
           if (decoration) return decoration
           const isMonitor = id === monitorLot.id
           const step = isMonitor ? 'monitor' : 'application'
-          return <g key={id} className="hc-building" data-proposed={isMonitor && !installed || undefined} data-selected={picked(step)} onClick={() => onSelectStep(step)}>
+          return <g key={id} className="hc-building" data-proposed={isMonitor && ghostMonitor || undefined} data-selected={picked(step)} onClick={() => onSelectStep(step)}>
             <Sprite art={isMonitor ? 'runner' : 'workshop'} anchor={center(isMonitor ? monitorLot : applicationLot)} width={isMonitor ? 166 : 206}/>
           </g>
         })}
-        {!reuse && <g className="hc-storage" data-selected={picked('data')} onClick={() => onSelectStep('data')}>
+        {!reuse && <g className="hc-storage" data-state={dataState} data-selected={picked('data')} onClick={() => onSelectStep('data')}>
           <path d="m169 312 34-17 33 17-34 18z"/><image href={entityArt.storage.src} x={182} y={277} width={42} height={37}/>
         </g>}
       </svg>
       <div className="hc-pins">
-        {pins.map(pin => <button key={pin.id} type="button" className="hc-pin" data-step={pin.id}
+        {pins.map(pin => <button key={pin.id} type="button" className="hc-pin" data-step={pin.id} data-state={pin.state}
           aria-pressed={selectedStep === pin.id} aria-describedby={pin.id === 'binding' ? bindingDescription : undefined}
           title={pin.role + ' · ' + pin.name} data-proposed={pin.proposed || undefined} onClick={() => onSelectStep(pin.id)}
           style={{ '--hc-x': (pin.location.x - camera.x) / camera.width * 100 + '%', '--hc-y': (pin.location.y - camera.y) / camera.height * 100 + '%' } as CSSProperties}>
@@ -128,6 +152,6 @@ export function HarborConstruction({ preview, completed = [], selectedStep, onSe
         </button>)}
       </div>
     </div>
-    <div className="hc-legend"><span><i className="hc-existing"/>Existing placement</span>{!connected && <span><i className="hc-proposal"/>Proposed change</span>}</div>
+    <div className="hc-legend">{receipts ? <span>Action receipts record deployment progress. Endpoint health is sampled separately.</span> : <><span><i className="hc-existing"/>Existing placement</span><span><i className="hc-proposal"/>Proposed change</span></>}</div>
   </figure>
 }

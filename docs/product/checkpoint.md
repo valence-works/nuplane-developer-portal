@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Reopening an interrupted monitoring deployment · 2 December 2026
+
+An organization member can find approved, unfinished executions in **Open monitoring deployments** on the Workbench and Harbor monitoring entry pages. The list reads the database even while the target is unreachable. The receipt identifies the application, selected route and recorded result of each action. Only the owner who approved the execution can reconcile a failed or unacknowledged action. Completed monitoring placements remain discoverable in the Business map. [Architecture review](decisions/0004-connected-monitoring.md#approval-and-recovery-review) · [Approved journal API](../../src/Portal/MonitoringEndpoints.cs) · [Operator journey](../../tests/connected-monitoring.mjs)
+
 ## Connected monitoring on local Docker · 2 December 2026
 
 From a placement in the Business map, select **Add monitoring to this application**. Select the running local deployment, template and route, then choose **Review deployment**. Approval starts a durable execution. The receipt links back to the resulting configured relationship.

@@ -26,6 +26,7 @@ internal static class MonitoringEndpoints
         group.MapGet("/options", OptionsAsync);
         group.MapPut("/placements/{application:guid}/binding", BindAsync);
         group.MapPost("/reviews", ReviewAsync);
+        group.MapGet("/executions/open", OpenExecutionsAsync);
         group.MapGet("/executions/{id:guid}", ReadAsync);
         group.MapPost("/executions/{id:guid}/approve", ApproveAsync);
         group.MapPost("/executions/{id:guid}/resume", ResumeAsync);
@@ -132,7 +133,22 @@ internal static class MonitoringEndpoints
     private static Task<MonitoringExecution?> ExecutionAsync(PortalDb db, Guid org, Guid id, CancellationToken ct) =>
         db.MonitoringExecutions.Include(e => e.Steps).SingleOrDefaultAsync(e => e.OrganizationId == org && e.Id == id, ct);
 
-    private static async Task<IResult> ReadAsync(Guid org, Guid id, PortalDb db, LocalBerthClient client, CancellationToken ct)
+    // Read the approved journal independently of runner availability or the eventual monitor placement.
+    private static async Task<IResult> OpenExecutionsAsync(Guid org, PortalDb db, CancellationToken ct)
+    {
+        var open = await db.MonitoringExecutions.AsNoTracking()
+            .Where(e => e.OrganizationId == org && e.ApprovedUtc != null && e.Status != "Succeeded")
+            .OrderByDescending(e => e.ApprovedUtc).ThenBy(e => e.Id)
+            .Select(e => new { e.Id, e.Plan, e.Status, e.ApprovedUtc }).ToListAsync(ct);
+        return Results.Ok(open.Select(e =>
+        {
+            var plan = PortalJson.Decode<MonitoringPlan>(e.Plan);
+            return new { e.Id, plan.Application, plan.Environment, plan.ApplicationName, plan.EnvironmentName,
+                plan.Endpoint.Path, e.Status, e.ApprovedUtc };
+        }));
+    }
+
+    private static async Task<IResult> ReadAsync(Guid org, Guid id, HttpContext http, PortalDb db, LocalBerthClient client, CancellationToken ct)
     {
         var record = await ExecutionAsync(db, org, id, ct);
         if (record == null) return Results.NotFound();
@@ -144,7 +160,10 @@ internal static class MonitoringEndpoints
         var lastReconnection = await db.Set<RelayReconnection>().AsNoTracking()
             .Where(r => r.OrganizationId == org && r.ExecutionId == id).OrderByDescending(r => r.ReconnectedUtc)
             .Select(r => new { r.RelayId, r.NetworkReceipt, ReconnectedUtc = DateTime.SpecifyKind(r.ReconnectedUtc, DateTimeKind.Utc) }).FirstOrDefaultAsync(ct);
-        return Results.Ok(new { record.Id, record.Fingerprint, record.Status, record.Detail, record.ReviewedUtc, record.ApprovedUtc,
+        var actor = Actor(http);
+        var canResume = actor.Role == MembershipRole.Owner && actor.Id == record.RequestedBy &&
+            record.ApprovedUtc != null && record.Status is "Failed" or "Uncertain";
+        return Results.Ok(new { record.Id, record.Fingerprint, record.Status, record.Detail, record.ReviewedUtc, record.ApprovedUtc, CanResume = canResume,
             record.ConnectionState, LastReconnection = lastReconnection,
             Plan = plan, Availability = health, Steps = plan.Actions.Select(a => { var s = record.Steps.Single(r => r.ActionId == a.Id);
                 var blocked = s.State == "Pending" && a.DependsOn.Any(k => record.Steps.Any(dep => dep.ActionId == k && dep.State is "Failed" or "Uncertain" or "NeedsReview"));
@@ -191,7 +210,7 @@ internal static class MonitoringEndpoints
         var record = await ExecutionAsync(db, org, id, ct);
         if (record == null) return Results.NotFound();
         if (record.ApprovedUtc == null || record.Status == "NeedsReview") throw new ReviewProblem("Review the current application and target before deploying.");
-        if (record.RequestedBy != Actor(http).Id) throw new ReviewProblem("Recovery requires the approving owner or a fresh review.");
+        if (record.RequestedBy != Actor(http).Id) throw new ReviewProblem("Only the owner who approved this deployment can resume it.");
         await db.MonitoringExecutions.Where(e => e.OrganizationId == org && e.Id == id && (e.Status == "Failed" || e.Status == "Uncertain"))
             .ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, "Pending").SetProperty(e => e.Detail, (string?)null)
                 .SetProperty(e => e.Revision, e => e.Revision + 1), ct);
