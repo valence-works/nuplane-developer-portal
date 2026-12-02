@@ -1,17 +1,24 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Runner;
 
 internal sealed class OrchardVolumes(ArtifactPaths paths)
 {
-    private sealed record Claim(Guid Id, bool Ready);
+    private sealed record Claim([property: JsonRequired] Guid Id, [property: JsonRequired] bool Ready);
     private string Marker(Guid org) => Path.Combine(paths.Project(org, Guid.Empty), "orchard-storage.json");
 
     public async Task<OrchardStorage> ObserveAsync(Guid org, CancellationToken ct)
     {
         var path = Marker(org);
-        var claim = File.Exists(path) ? PortalJson.Decode<Claim>(await File.ReadAllTextAsync(path, ct)) : null;
+        Claim? claim = null;
+        if (File.Exists(path))
+        {
+            try { claim = PortalJson.Decode<Claim>(await File.ReadAllTextAsync(path, ct)); }
+            catch (Exception error) when (error is JsonException or InvalidDataException) { return new("Conflict", null); }
+            if (claim.Id == Guid.Empty) return new("Conflict", null);
+        }
         var volume = await LocalBerths.DockerAsync(["volume", "inspect", OrchardTemplate.VolumeName(org)], ct);
         if (!volume.Success)
         {
