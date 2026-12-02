@@ -6,6 +6,7 @@ export const sections = [
   { view: 'packages', label: 'Packages' },
   { view: 'feeds', label: 'Package feeds' },
   { view: 'registries', label: 'Container registries' },
+  { view: 'deployments', label: 'Deployments' },
 ] as const
 
 export const projectViews = [
@@ -23,7 +24,7 @@ export type HarborLocation = {
   zoom?: number; study?: 'studies' | 'construction'; launch?: string; berthTab?: 'history'
 }
 export type WorkspaceLocation = {
-  view: WorkspaceView; organization?: string; project?: string; operation?: string; environment?: string; harbor?: HarborLocation
+  view: WorkspaceView; catalog?: 'applications'; template?: 'orchard-core'; organization?: string; project?: string; operation?: string; environment?: string; harbor?: HarborLocation
 }
 
 export function isProjectView(view: WorkspaceView): view is ProjectView {
@@ -41,11 +42,14 @@ export function readWorkspaceLocation(): WorkspaceLocation {
   return {
     view: view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'workshop' || view === 'releases' ? view
       : projectViews.find(item => item.view === view)?.view ?? sections.find(section => section.view === view)?.view ?? defaultView,
+    catalog: view === 'marketplace' && query.get('catalog') === 'applications' ? 'applications' : undefined,
+    template: view === 'deployments' && query.get('template') === 'orchard-core' ? 'orchard-core' : undefined,
     organization: query.get('organization') ?? undefined,
     project: query.get('project') ?? undefined,
     environment: query.get('environment') ?? undefined,
     operation: query.get('operation')?.toLowerCase(),
     ...(view === 'harbor-review' && { harbor: readHarborLocation(query) }),
+    ...(view === 'deployments' && { harbor: { launch: query.get('launch') ?? undefined, berthTab: query.get('berthTab') === 'history' ? 'history' : undefined } }),
   }
 }
 
@@ -64,6 +68,8 @@ function readHarborLocation(query: URLSearchParams): HarborLocation {
 export function workspaceHref(route: WorkspaceLocation) {
   const query = new URLSearchParams()
   if (route.view !== 'project') query.set('view', route.view)
+  if (route.view === 'marketplace' && route.catalog) query.set('catalog', route.catalog)
+  if (route.view === 'deployments' && route.template) query.set('template', route.template)
   if (route.organization) query.set('organization', route.organization)
   if (route.project) query.set('project', route.project)
   if (route.environment) query.set('environment', route.environment)
@@ -83,6 +89,10 @@ export function workspaceHref(route: WorkspaceLocation) {
     }
     if (zoom) query.set('zoom', String(zoom))
     if (study) query.set('study', study)
+  }
+  if (route.view === 'deployments' && route.harbor) {
+    if (route.harbor.launch) query.set('launch', route.harbor.launch)
+    if (route.harbor.berthTab) query.set('berthTab', route.harbor.berthTab)
   }
   const search = query.toString()
   return location.pathname + (search ? `?${search}` : '')

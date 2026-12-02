@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { BerthRun } from './WorkshopCargo'
 
-export type LaunchDraft = BerthRun['launch']
+export type LaunchDraft = { id: string; publicationId: string; containerPort: number; appPath: string }
 export type WorkshopSelection = { inspector?: 'cargo' | 'berth'; digest?: string; review?: LaunchDraft }
 const guid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 

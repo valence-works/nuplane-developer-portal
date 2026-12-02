@@ -1,13 +1,10 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { HttpError, request } from '../api'
 import { type BerthRun } from '../builds/WorkshopCargo'
+import { OrchardFacts } from '../runtime/OrchardTemplate'
 import './berth-history.css'
 
-type SavedLaunch = {
-  id: string; publicationId: string | null; containerPort: number | null; appPath: string | null
-  name?: string; source?: { registry: string; repository: string; reference: string; sourceDigest: string; platform: string; verification: string }
-}
-type LaunchRecord = { isLatest: boolean; run: Omit<BerthRun, 'launch'> & { launch: SavedLaunch; finishedAt?: string | null } }
+type LaunchRecord = { isLatest: boolean; run: BerthRun & { finishedAt?: string | null } }
 type JournalRead = { records: LaunchRecord[]; readAt: number }
 type Result = { key: string; data?: JournalRead; error?: string; unavailable?: boolean }
 
@@ -57,6 +54,7 @@ function RecordDetails({ record }: { record: LaunchRecord }) {
       {source && <><dt>Source reference</dt><dd><code>{source.registry}/{source.repository}</code> · <code>{source.reference}</code></dd>
         <dt>Source digest</dt><dd><code>{source.sourceDigest}</code></dd><dt>Platform</dt><dd>{source.platform}</dd>
         <dt>Verification</dt><dd>{source.verification}</dd></>}
+      {source?.template && <OrchardFacts binding={source.template} recorded/>}
       <dt>Reviewed image</dt><dd><code>{separator < 0 ? run.image : run.image.slice(0, separator)}</code></dd>
       {digest && <><dt>Digest</dt><dd><code>{digest}</code></dd></>}
       <dt>Container port</dt><dd>{run.launch.containerPort == null ? 'No port requested' : run.launch.containerPort + '/tcp'}</dd>
@@ -110,7 +108,7 @@ export function BerthHistory({ base, scope, launchId, href, onOpen, observation 
         if (!unavailable && scope) forgetScope(scope)
         const error = unavailable ? 'The runner journal is unavailable.'
           : status === 401 ? 'Sign in to read this launch journal.'
-          : status === 403 || status === 404 ? 'This launch journal or record is unavailable to this project.'
+          : status === 403 || status === 404 ? 'This launch journal or record is unavailable in this workspace.'
           : 'Could not read the launch journal.'
         setResult({ key, error, unavailable, data: unavailable && scope ? recent.get(key) : undefined })
       }
@@ -129,7 +127,7 @@ export function BerthHistory({ base, scope, launchId, href, onOpen, observation 
       {read.unavailable && <button type="button" onClick={() => refresh(value => value + 1)}>Check journal again</button>}
     </div>}
     {read?.data && (launchId ? <RecordDetails record={read.data.records[0]}/> :
-      read.data.records.length === 0 ? <p>No launches recorded for this project.</p> :
+      read.data.records.length === 0 ? <p>No launches recorded at this Berth.</p> :
       <ol>{read.data.records.map(({ isLatest, run }) => <li key={run.launch.id}>
         <JournalLink href={href?.(run.launch.id)} onOpen={() => onOpen(run.launch.id)}>
           <span>{recordedPhase(run)}{isLatest && ' · Latest'}</span><code>{run.launch.id}</code>

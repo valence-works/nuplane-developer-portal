@@ -1,0 +1,55 @@
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Configuration;
+
+namespace Nuplane.Portal.Persistence;
+
+public sealed record OciSource(string Id, string Name, string Registry, string Namespace, Guid? RegistryId = null)
+{
+    public bool Contains(string repository) => WorkspaceAddresses.IsRepository(repository) &&
+        (Namespace.Length == 0 || repository == Namespace || repository.StartsWith(Namespace + "/", StringComparison.Ordinal));
+}
+
+public static partial class OciSources
+{
+    public static IEnumerable<OciSource> For(Guid organization, string? localRegistry, IConfiguration config)
+    {
+        if (Local(localRegistry))
+            yield return new("local", "Local development registry", localRegistry!, $"packboat/external/{organization:N}");
+        foreach (var section in config.GetSection("Oci:Sources").GetChildren())
+        {
+            var registry = section["Registry"];
+            var prefix = section["Namespace"];
+            if (!Guid.TryParse(section["OrganizationId"], out var owner) || owner != organization ||
+                section.Key is "local" or OrchardTemplate.Id || !KeyPattern().IsMatch(section.Key) || registry is null ||
+                !(registry == localRegistry && Local(registry) || PublicHost().IsMatch(registry)) ||
+                prefix is null || prefix.Length != 0 && !WorkspaceAddresses.IsRepository(prefix)) continue;
+            Guid? resource = null;
+            if (section["RegistryId"] is { } id)
+            {
+                if (!Guid.TryParse(id, out var value) || value == Guid.Empty || !WorkspaceAddresses.IsRegistry(registry)) continue;
+                resource = value;
+            }
+            yield return new(section.Key, section["Name"] ?? registry, registry, prefix, resource);
+        }
+    }
+
+    public static bool Local(string? value) => value is not null && Uri.TryCreate("http://" + value, UriKind.Absolute, out var host) &&
+        host.IsLoopback && host.Authority == value && host.UserInfo.Length == 0;
+    public static bool Reference(string? value) => value is not null && (TagPattern().IsMatch(value) || ContainerRegistryReleases.IsDigest(value));
+    [GeneratedRegex(@"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}\z")] private static partial Regex TagPattern();
+    [GeneratedRegex(@"\A[a-z0-9][a-z0-9-]{0,62}\z")] private static partial Regex KeyPattern();
+    [GeneratedRegex(@"\A(?:[a-z0-9]+(?:-[a-z0-9]+)*\.)+[a-z][a-z0-9-]*\z")] private static partial Regex PublicHost();
+}
+
+public sealed record OciArtifact(string SourceId, string Registry, string Repository, string Reference, string SourceDigest,
+    string Digest, string Platform, string Verification)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Ticket { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OrchardBinding? Template { get; init; }
+    public string Image => Registry + "/" + Repository;
+    public bool Matches(OciSource source) => Ticket is null && Template is null && SourceId == source.Id && Registry == source.Registry && Repository is not null &&
+        source.Contains(Repository) && OciSources.Reference(Reference) && ContainerRegistryReleases.IsDigest(SourceDigest) &&
+        ContainerRegistryReleases.IsDigest(Digest) && Verification == "Unknown" && Platform is "linux/amd64" or "linux/arm64";
+}

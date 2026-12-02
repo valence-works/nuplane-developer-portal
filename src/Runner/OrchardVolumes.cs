@@ -1,0 +1,74 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Nuplane.Portal.Persistence;
+
+namespace Nuplane.Portal.Runner;
+
+internal sealed class OrchardVolumes(ArtifactPaths paths)
+{
+    private sealed record Claim([property: JsonRequired] Guid Id, [property: JsonRequired] bool Ready);
+    private string Marker(Guid org) => Path.Combine(paths.Project(org, Guid.Empty), "orchard-storage.json");
+
+    public async Task<OrchardStorage> ObserveAsync(Guid org, CancellationToken ct)
+    {
+        var path = Marker(org);
+        Claim? claim = null;
+        if (File.Exists(path))
+        {
+            try { claim = PortalJson.Decode<Claim>(await File.ReadAllTextAsync(path, ct)); }
+            catch (Exception error) when (error is JsonException or InvalidDataException) { return new("Conflict", null); }
+            if (claim.Id == Guid.Empty) return new("Conflict", null);
+        }
+        var volume = await LocalBerths.DockerAsync(["volume", "inspect", OrchardTemplate.VolumeName(org)], ct);
+        if (!volume.Success)
+        {
+            if (!volume.Error.Contains("no such volume", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Could not observe the local storage volume.");
+            return new(claim?.Ready == true ? "Missing" : "New", claim?.Id);
+        }
+        using var json = JsonDocument.Parse(volume.Out);
+        var entry = json.RootElement[0];
+        if (claim is null || entry.GetProperty("Driver").GetString() != "local" ||
+            entry.GetProperty("Options") is { ValueKind: JsonValueKind.Object } options && options.EnumerateObject().Any() ||
+            entry.GetProperty("Labels") is not { ValueKind: JsonValueKind.Object } labels ||
+            !Label("io.packboat.organization", org.ToString("D")) || !Label("io.packboat.template", OrchardTemplate.Id) ||
+            !Label("io.packboat.volume", claim.Id.ToString("D"))) return new("Conflict", null);
+        return new(claim.Ready ? "Retained" : "New", claim.Id);
+        bool Label(string key, string expected) => labels.TryGetProperty(key, out var value) && value.GetString() == expected;
+    }
+
+    public async Task RequireRetainedAsync(Guid org, OrchardBinding binding, CancellationToken ct)
+    {
+        if (await ObserveAsync(org, ct) != new OrchardStorage("Retained", binding.VolumeId))
+            throw new InvalidOperationException("The reviewed storage volume is missing or its ownership changed.");
+    }
+
+    public async Task EnsureAsync(Guid org, OrchardBinding binding, CancellationToken ct)
+    {
+        var status = await ObserveAsync(org, ct);
+        if (status.State != binding.StorageState || status.VolumeId is { } id && binding.VolumeId != id)
+            throw new InvalidOperationException("The reviewed storage binding changed. Review it again before launching.");
+        if (status.State == "Retained") return;
+        if (status.State != "New") throw new InvalidOperationException("The storage volume cannot be initialized.");
+        var path = Marker(org);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (status.VolumeId is null)
+        {
+            // Claim before creating the volume. Interrupted creation can resume only its own claim.
+            Write(path, new(binding.VolumeId, false), overwrite: false);
+        }
+        await LocalBerths.RequireAsync(["volume", "create", "--driver", "local", "--label", $"io.packboat.organization={org:D}",
+            "--label", "io.packboat.template=" + OrchardTemplate.Id, "--label", $"io.packboat.volume={binding.VolumeId:D}",
+            OrchardTemplate.VolumeName(org)], "Could not create the reviewed Docker volume.", ct);
+        if (await ObserveAsync(org, ct) != new OrchardStorage("New", binding.VolumeId))
+            throw new InvalidOperationException("The Docker volume does not match the reviewed storage identity.");
+        Write(path, new(binding.VolumeId, true), overwrite: true);
+    }
+
+    private static void Write(string file, Claim claim, bool overwrite)
+    {
+        var temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try { File.WriteAllText(temporary, PortalJson.Encode(claim)); File.Move(temporary, file, overwrite); }
+        finally { File.Delete(temporary); }
+    }
+}

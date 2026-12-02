@@ -70,3 +70,9 @@
 @container ingredient-catalog (min-width: 58rem) {
   .ingredient-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+
+.catalog-sections { display: flex; gap: .35rem; margin-bottom: 1rem; border-bottom: 1px solid var(--pb-line); }
+.catalog-sections a { padding: .5rem .85rem; color: var(--pb-muted); border-bottom: 2px solid transparent; }
+.catalog-sections a[aria-current="page"] { color: var(--pb-ink); border-color: var(--pb-accent-text); }
+.application-grid { max-width: 43rem; }
+.application-grid .ingredient-add { display: grid; place-items: center; }
