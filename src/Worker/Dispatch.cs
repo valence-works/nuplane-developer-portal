@@ -13,7 +13,7 @@ internal sealed class MonitoringRunnerClient(HttpClient client)
 {
     public async Task<RelayConnectionObservation> ConnectionAsync(MonitoringPlan plan, bool apply, CancellationToken ct)
     {
-        var path = $"berths/{plan.Organization}/{plan.Endpoint.Slot}/monitoring/connections/relay/{(apply ? "apply" : "inspect")}";
+        var path = $"berths/{plan.Organization}/{plan.Endpoint.Slot}/monitoring/connections/relay/{(apply ? "advance" : "inspect")}";
         using var response = await client.PostAsJsonAsync(path, plan, PortalJson.Options, ct);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<RelayConnectionObservation>(PortalJson.Options, ct)

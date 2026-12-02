@@ -58,21 +58,25 @@ public static class MonitoringContract
             Fingerprint(new { Manifest = Convert.ToBase64String(Manifest), Relay, Monitor }), root.GetProperty("artifact").GetString() + "@" + image.GetString());
     }
 
-    // This predicate can guard acceptance in the same SQL statement that records the approval.
-    public static IQueryable<Membership> Approvers(PortalDb db, MonitoringPlan plan, Guid owner)
-    {
-        var current = from placement in db.ServicePlacements
+    public static IQueryable<Guid> CurrentPlacement(PortalDb db, MonitoringPlan plan) =>
+        from placement in db.ServicePlacements
             join env in db.ServiceEnvironments on new { placement.OrganizationId, Id = placement.EnvironmentId } equals new { env.OrganizationId, env.Id }
             join service in db.LogicalServices on new { placement.OrganizationId, Id = placement.ServiceId } equals new { service.OrganizationId, service.Id }
             where placement.OrganizationId == plan.Organization && placement.Id == plan.Application && !placement.Detached &&
                 placement.Revision == plan.PlacementRevision && placement.LocalLaunchId == plan.Endpoint.Launch && placement.ProjectId == plan.Project &&
                 service.Revision == plan.ServiceRevision && env.Id == plan.Environment && env.Revision == plan.EnvironmentRevision &&
-                env.ExecutionTargetId == plan.Target.Id
+                env.ExecutionTargetId == plan.Target.Id && (plan.Project == null || db.Projects.Any(project => project.Id == plan.Project &&
+                    project.OrganizationId == plan.Organization && project.Revision == plan.ProjectRevision))
             select placement.Id;
-        return db.Memberships.Where(m => m.OrganizationId == plan.Organization && m.Id == owner && m.Role == MembershipRole.Owner &&
-            current.Any() && (plan.Project == null || db.Projects.Any(project => project.Id == plan.Project &&
-                project.OrganizationId == plan.Organization && project.Revision == plan.ProjectRevision)));
+
+    public static IQueryable<Membership> Approvers(PortalDb db, MonitoringPlan plan, Guid owner)
+    {
+        var placement = CurrentPlacement(db, plan);
+        return db.Memberships.Where(m => m.OrganizationId == plan.Organization && m.Id == owner && m.Role == MembershipRole.Owner && placement.Any());
     }
+
+    public static IQueryable<Membership> AuthorizedOwners(PortalDb db, MonitoringPlan plan, MonitoringExecution execution) =>
+        Approvers(db, plan, execution.RequestedBy).Where(m => m.OwnerGeneration == execution.ApprovedOwnerGeneration);
 
     public static bool StaticPath(string? path) => path is { Length: > 0 and <= 240 } && path[0] == '/' && !path.Contains("//") &&
         path.Split('/').All(s => s is not ("." or "..") && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '~'));
@@ -99,6 +103,8 @@ public sealed class MonitoringExecution
     public string? Detail { get; set; }
     public DateTime ReviewedUtc { get; init; }
     public DateTime? ApprovedUtc { get; set; }
+    public int? ApprovedOwnerGeneration { get; set; }
+    public DateTime? ReapprovedUtc { get; set; }
     public DateTime? NextConnectionCheckUtc { get; set; }
     public string? ConnectionState { get; set; }
     public Guid? Lease { get; set; }

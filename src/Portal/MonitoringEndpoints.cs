@@ -28,6 +28,7 @@ internal static class MonitoringEndpoints
         group.MapPost("/reviews", ReviewAsync);
         group.MapGet("/executions/open", OpenExecutionsAsync);
         group.MapGet("/executions/{id:guid}", ReadAsync);
+        group.MapPost("/executions/{id:guid}/approval-review", ReviewApprovalAsync);
         group.MapPost("/executions/{id:guid}/approve", ApproveAsync);
         group.MapPost("/executions/{id:guid}/resume", ResumeAsync);
     }
@@ -79,7 +80,7 @@ internal static class MonitoringEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<MonitoringPlan?> ResolveAsync(Guid org, Selection choice, PortalDb db, LocalBerthClient client, CancellationToken ct)
+    private static async Task<MonitoringPlan?> ResolveAsync(Guid org, Selection choice, PortalDb db, LocalBerthClient client, CancellationToken ct, int version = 2)
     {
         var s = await SourceAsync(org, choice.Application, db, client, ct);
         if (s == null || s.Environment.Id != choice.Environment) return null;
@@ -92,10 +93,12 @@ internal static class MonitoringEndpoints
         if (release == null || release.Id != choice.Template || release.Version != choice.Version)
             throw new ReviewProblem("Choose a qualified template version for this target.");
         var endpoint = new ReviewedEndpoint(s.Placement.ProjectId ?? Guid.Empty, choice.Launch, run.ContainerId, run.Image, port, choice.Path);
-        var monitor = MonitoringContract.MonitorIdentity(2, org, s.Environment.Id, s.Placement.Id, release, endpoint);
-        return new(2, org, s.Environment.Id, s.Environment.Revision, s.Placement.Id, s.Service.Name, s.Environment.Name, s.Placement.Revision, s.Service.Revision,
+        var monitor = MonitoringContract.MonitorIdentity(version, org, s.Environment.Id, s.Placement.Id, release, endpoint);
+        return new(version, org, s.Environment.Id, s.Environment.Revision, s.Placement.Id, s.Service.Name, s.Environment.Name, s.Placement.Revision, s.Service.Revision,
             s.Project?.Id, s.Project?.Revision, s.Runtime.Target, endpoint, release, monitor,
-            "Create a dedicated volume for this application instance and retain its last 10,080 checks. Earlier deployments keep their own history.", MonitoringContract.Actions(), MonitoringContract.SameInstanceReconnect);
+            version == 1 ? "Keep the last 10,080 checks in a dedicated volume. Retain the volume across monitor replacement." :
+                "Create a dedicated volume for this application instance and retain its last 10,080 checks. Earlier deployments keep their own history.",
+            MonitoringContract.Actions(), version == 1 ? null : MonitoringContract.SameInstanceReconnect);
     }
 
     private static ITimeLimitedDataProtector Tickets(IDataProtectionProvider provider, Membership actor) =>
@@ -162,13 +165,44 @@ internal static class MonitoringEndpoints
             .Where(r => r.OrganizationId == org && r.ExecutionId == id).OrderByDescending(r => r.ReconnectedUtc)
             .Select(r => new { r.RelayId, r.NetworkReceipt, ReconnectedUtc = DateTime.SpecifyKind(r.ReconnectedUtc, DateTimeKind.Utc) }).FirstOrDefaultAsync(ct);
         var actor = Actor(http);
-        var canResume = actor.Role == MembershipRole.Owner && actor.Id == record.RequestedBy &&
+        var currentPlacement = await MonitoringContract.CurrentPlacement(db, plan).AnyAsync(ct);
+        if (!currentPlacement && health != null && health.Connection != "ApplicationChanged")
+            health = health with { Connection = "PlacementChanged" };
+        var canRenew = currentPlacement && CanRenew(record, plan, actor);
+        var canResume = currentPlacement && actor.Role == MembershipRole.Owner && actor.Id == record.RequestedBy && actor.OwnerGeneration == record.ApprovedOwnerGeneration &&
             record.ApprovedUtc != null && record.Status is "Failed" or "Uncertain";
-        return Results.Ok(new { record.Id, record.Fingerprint, record.Status, record.Detail, record.ReviewedUtc, record.ApprovedUtc, CanResume = canResume,
+        return Results.Ok(new { record.Id, record.Fingerprint, record.Status, record.Detail, record.ReviewedUtc, record.ApprovedUtc,
+            ReapprovedUtc = record.ReapprovedUtc is DateTime renewed ? DateTime.SpecifyKind(renewed, DateTimeKind.Utc) : (DateTime?)null,
+            CanResume = canResume, CanRenew = canRenew,
             record.ConnectionState, LastReconnection = lastReconnection,
             Plan = plan, Availability = health, Steps = plan.Actions.Select(a => { var s = record.Steps.Single(r => r.ActionId == a.Id);
                 var blocked = s.State == "Pending" && a.DependsOn.Any(k => record.Steps.Any(dep => dep.ActionId == k && dep.State is "Failed" or "Uncertain" or "NeedsReview"));
                 return new { a.Id, State = blocked ? "Blocked" : s.State, s.ProviderId, s.Detail, s.Attempts, s.CompletedUtc }; }) });
+    }
+
+    private static bool CanRenew(MonitoringExecution record, MonitoringPlan plan, Membership actor) =>
+        actor.Role == MembershipRole.Owner && actor.Id == record.RequestedBy && record.ApprovedUtc != null &&
+        record.ApprovedOwnerGeneration != actor.OwnerGeneration &&
+        (record.Status != "Executing" || record.LeaseUntilUtc <= DateTime.UtcNow) &&
+        (record.Status != "Succeeded" || plan.ReconnectionPolicy == MonitoringContract.SameInstanceReconnect);
+
+    private static async Task VerifyCurrentPlanAsync(MonitoringExecution record, MonitoringPlan plan, PortalDb db, LocalBerthClient client, CancellationToken ct)
+    {
+        var fresh = await ResolveAsync(record.OrganizationId, new(plan.Application, plan.Environment, plan.Target.Id, plan.Endpoint.Launch,
+            plan.Template.Id, plan.Template.Version, plan.Endpoint.Path), db, client, ct, plan.Version);
+        if (fresh == null || MonitoringContract.Fingerprint(fresh) != record.Fingerprint) throw new ReviewProblem("Reviewed inputs changed. Review again.");
+    }
+
+    private static async Task<IResult> ReviewApprovalAsync(Guid org, Guid id, HttpContext http, PortalDb db, LocalBerthClient client,
+        IDataProtectionProvider protection, CancellationToken ct)
+    {
+        var record = await ExecutionAsync(db, org, id, ct);
+        if (record == null) return Results.NotFound();
+        var plan = PortalJson.Decode<MonitoringPlan>(record.Plan);
+        var actor = Actor(http);
+        if (!CanRenew(record, plan, actor)) throw new ReviewProblem("This execution is unavailable for renewed approval.");
+        await VerifyCurrentPlanAsync(record, plan, db, client, ct);
+        return Results.Ok(new { record.Id, Ticket = Tickets(protection, actor).Protect("renew/" + record.Fingerprint, TimeSpan.FromMinutes(30)) });
     }
 
     private static async Task<IResult> ApproveAsync(Guid org, Guid id, Approval approval, HttpContext http, PortalDb db, LocalBerthClient client,
@@ -177,14 +211,34 @@ internal static class MonitoringEndpoints
         var record = await ExecutionAsync(db, org, id, ct);
         if (record == null) return Results.NotFound();
         if (record.Fingerprint != approval.Fingerprint) throw new ReviewProblem("The reviewed plan differs. Review again.");
-        if (record.ApprovedUtc != null) return Results.Accepted(value: new { record.Id });
-        if (string.IsNullOrEmpty(approval.Ticket)) throw new ReviewProblem("Review the current plan before approving.");
-        try { if (Tickets(protection, Actor(http)).Unprotect(approval.Ticket) != record.Fingerprint) throw new ReviewProblem("Review the current plan."); }
-        catch (System.Security.Cryptography.CryptographicException) { throw new ReviewProblem("The review expired. Review the current plan."); }
         var plan = PortalJson.Decode<MonitoringPlan>(record.Plan);
-        var fresh = await ResolveAsync(org, new(plan.Application, plan.Environment, plan.Target.Id, plan.Endpoint.Launch,
-            plan.Template.Id, plan.Template.Version, plan.Endpoint.Path), db, client, ct);
-        if (fresh == null || MonitoringContract.Fingerprint(fresh) != record.Fingerprint) throw new ReviewProblem("Reviewed inputs changed. Review again.");
+        var actor = Actor(http);
+        var renewing = record.ApprovedUtc != null;
+        if (renewing && await db.Memberships.AnyAsync(m => m.OrganizationId == org && m.Id == record.RequestedBy &&
+            m.Role == MembershipRole.Owner && m.OwnerGeneration == record.ApprovedOwnerGeneration, ct))
+            return Results.Accepted(value: new { record.Id });
+        if (renewing && !CanRenew(record, plan, actor)) throw new ReviewProblem("The original approver must review this execution again.");
+        if (string.IsNullOrEmpty(approval.Ticket)) throw new ReviewProblem("Review the current plan before approving.");
+        try { if (Tickets(protection, actor).Unprotect(approval.Ticket) != (renewing ? "renew/" : "") + record.Fingerprint) throw new ReviewProblem("Review the current plan."); }
+        catch (System.Security.Cryptography.CryptographicException) { throw new ReviewProblem("The review expired. Review the current plan."); }
+        await VerifyCurrentPlanAsync(record, plan, db, client, ct);
+        var eligible = MonitoringContract.Approvers(db, plan, actor.Id).Where(m => m.Revision == actor.Revision && m.OwnerGeneration == actor.OwnerGeneration);
+        var executions = db.MonitoringExecutions.Where(e => e.OrganizationId == org && e.Id == id && eligible.Any());
+        if (renewing)
+        {
+            // Keep the original confirmation, plan bytes, owned resources and completed action receipts.
+            // A successful installation can only resume the reconnection already present in its plan.
+            bool installed = record.Status == "Succeeded";
+            var renewed = await executions.Where(e => e.Revision == record.Revision && e.RequestedBy == actor.Id)
+                .ExecuteUpdateAsync(set => set.SetProperty(e => e.ApprovedOwnerGeneration, actor.OwnerGeneration)
+                    .SetProperty(e => e.ReapprovedUtc, DateTime.UtcNow).SetProperty(e => e.Status, installed ? "Succeeded" : "Pending")
+                    .SetProperty(e => e.ConnectionState, installed ? "Checking" : null)
+                    .SetProperty(e => e.NextConnectionCheckUtc, installed ? DateTime.UtcNow : (DateTime?)null)
+                    .SetProperty(e => e.Detail, (string?)null).SetProperty(e => e.Revision, e => e.Revision + 1), ct);
+            if (renewed == 0 && !await executions.AnyAsync(e => e.RequestedBy == actor.Id && e.ApprovedOwnerGeneration == actor.OwnerGeneration, ct))
+                throw new ReviewProblem("The deployment changed. Review its current approval.");
+            return Results.Accepted(value: new { record.Id });
+        }
         // Inspect every proposed resource before accepting an operation. The runner repeats the check at apply.
         foreach (var action in plan.Actions.Where(a => a.Id != "application"))
         {
@@ -196,10 +250,9 @@ internal static class MonitoringEndpoints
                 throw new ReviewProblem("A proposed resource already exists or could not be verified. Review the target.");
             }
         }
-        var actor = Actor(http);
-        var eligible = MonitoringContract.Approvers(db, plan, actor.Id).Where(m => m.Revision == actor.Revision);
-        var accepted = await db.MonitoringExecutions.Where(e => e.OrganizationId == org && e.Id == id && e.ApprovedUtc == null && eligible.Any())
-            .ExecuteUpdateAsync(set => set.SetProperty(e => e.ApprovedUtc, DateTime.UtcNow).SetProperty(e => e.RequestedBy, Actor(http).Id)
+        var accepted = await executions.Where(e => e.ApprovedUtc == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(e => e.ApprovedUtc, DateTime.UtcNow).SetProperty(e => e.RequestedBy, actor.Id)
+                .SetProperty(e => e.ApprovedOwnerGeneration, actor.OwnerGeneration)
                 .SetProperty(e => e.Status, "Pending").SetProperty(e => e.Revision, e => e.Revision + 1), ct);
         if (accepted == 0 && !await db.MonitoringExecutions.AnyAsync(e => e.OrganizationId == org && e.Id == id && e.ApprovedUtc != null, ct))
             throw new ReviewProblem("The placement or your permissions changed before confirmation. Review again.");
@@ -212,9 +265,13 @@ internal static class MonitoringEndpoints
         if (record == null) return Results.NotFound();
         if (record.ApprovedUtc == null || record.Status == "NeedsReview") throw new ReviewProblem("Review the current application and target before deploying.");
         if (record.RequestedBy != Actor(http).Id) throw new ReviewProblem("Only the owner who approved this deployment can resume it.");
-        await db.MonitoringExecutions.Where(e => e.OrganizationId == org && e.Id == id && (e.Status == "Failed" || e.Status == "Uncertain"))
+        var owners = MonitoringContract.AuthorizedOwners(db, PortalJson.Decode<MonitoringPlan>(record.Plan), record);
+        if (!await owners.AnyAsync(ct)) throw new ReviewProblem("The approval or placement changed. Review again before continuing.");
+        var resumed = await db.MonitoringExecutions.Where(e => e.OrganizationId == org && e.Id == id && e.Revision == record.Revision &&
+                owners.Any() && (e.Status == "Failed" || e.Status == "Uncertain"))
             .ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, "Pending").SetProperty(e => e.Detail, (string?)null)
                 .SetProperty(e => e.Revision, e => e.Revision + 1), ct);
+        if (resumed == 0 && record.Status is ("Failed" or "Uncertain")) throw new ReviewProblem("The deployment changed. Read the current receipt.");
         return Results.Accepted(value: new { record.Id });
     }
 }

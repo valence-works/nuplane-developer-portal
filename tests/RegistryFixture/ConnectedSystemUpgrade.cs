@@ -57,11 +57,22 @@ internal static class ConnectedSystemUpgrade
                 var fingerprint = MonitoringContract.Fingerprint(legacyPlan);
                 await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO MonitoringExecutions (OrganizationId, Id, EnvironmentId, ApplicationId, RequestedBy, [Plan], Fingerprint, Status, ReviewedUtc, ApprovedUtc, Revision) VALUES ({org}, {approved}, {environment}, {placement}, {owner}, {planBytes}, {fingerprint}, 'Succeeded', {now}, {now}, 7)");
                 await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO MonitoringStep (OrganizationId, ExecutionId, ActionId, State, ProviderId, CompletedUtc, Attempts) VALUES ({org}, {approved}, 'history', 'Succeeded', 'original-history', {now}, 1)");
+                var relaySchema = db.Database.GetMigrations().Single(id => id.EndsWith("_MonitoringRelayReconnection", StringComparison.Ordinal));
+                await db.GetService<IMigrator>().MigrateAsync(relaySchema);
+                var installed = Guid.NewGuid();
+                var v2 = PortalJson.Decode<MonitoringPlan>(planBytes) with { Version = 2, ReconnectionPolicy = MonitoringContract.SameInstanceReconnect };
+                var installedPlan = PortalJson.Encode(v2);
+                var installedFingerprint = MonitoringContract.Fingerprint(v2);
+                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO MonitoringExecutions (OrganizationId, Id, EnvironmentId, ApplicationId, RequestedBy, [Plan], Fingerprint, Status, ReviewedUtc, ApprovedUtc, Revision, ConnectionState, NextConnectionCheckUtc) VALUES ({org}, {installed}, {environment}, {placement}, {owner}, {installedPlan}, {installedFingerprint}, 'Succeeded', {now}, {now}, 11, 'Bound', {now})");
                 await db.Database.MigrateAsync();
-                var historical = await db.MonitoringExecutions.Include(e => e.Steps).SingleAsync();
+                var existing = await db.MonitoringExecutions.SingleAsync(e => e.Id == installed);
+                if (existing.ApprovedOwnerGeneration != null || existing.ReapprovedUtc != null || existing.Status != "Succeeded" ||
+                    existing.Plan != installedPlan || existing.Fingerprint != installedFingerprint || existing.Revision != 11)
+                    throw new InvalidDataException("A legacy v2 installation changed or received inferred approval.");
+                var historical = await db.MonitoringExecutions.Include(e => e.Steps).SingleAsync(e => e.Id == approved);
                 if (historical.Id != approved || historical.Fingerprint != fingerprint || historical.Plan != planBytes ||
                     MonitoringContract.Fingerprint(PortalJson.Decode<MonitoringPlan>(historical.Plan)) != fingerprint ||
-                    historical.Revision != 7 || historical.NextConnectionCheckUtc != null || historical.ConnectionState != null ||
+                    historical.Revision != 7 || historical.ApprovedOwnerGeneration != null || historical.ReapprovedUtc != null || historical.NextConnectionCheckUtc != null || historical.ConnectionState != null ||
                     historical.Steps.Single().ProviderId != "original-history" || await db.Set<RelayReconnection>().AnyAsync())
                     throw new InvalidDataException("A version 1 approval or its existing receipt changed during upgrade.");
                 var receipt = await db.CloudOperations.AsNoTracking().SingleAsync();

@@ -135,6 +135,7 @@ const [portalPort, workerPort, runnerPort] = await Promise.all(Array.from({ leng
 const portalUrl = `http://127.0.0.1:${portalPort}`
 const runnerUrl = `http://127.0.0.1:${runnerPort}`
 let browser
+let dispatchGate
 let feed
 qualification: try {
   const keycloakSource = JSON.parse(await readFile(resolve(root, 'src/AppHost/Realms/nuplane-realm.json'), 'utf8'))
@@ -304,7 +305,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     workerEnv.Cloud__PulumiBackend = `file://${state}`
     workerEnv.Cloud__PulumiPassphrase = randomBytes(32).toString('base64')
   }
-  const worker = start('Worker', workerPort, cloud ? workerEnv : { ...workerEnv, Testing__PauseDispatchFile: marker })
+  dispatchGate = await (await import('./monitoring-dispatch-gate.mjs')).monitoringDispatchGate(runnerUrl)
+  const monitoringEnv = { ...workerEnv, Runner__Endpoint:dispatchGate.url }
+  const worker = start('Worker', workerPort, process.argv.includes('--monitoring-authority') ? monitoringEnv : cloud ? workerEnv : { ...workerEnv, Testing__PauseDispatchFile: marker })
   await checkHttp(`http://127.0.0.1:${workerPort}/health`)
 
   browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE || undefined })
@@ -492,6 +495,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   if (process.argv.includes('--connected-services')) break qualification
   await provePortalWorld(developer.context, developer.project, portalUrl)
   const opId = page => new URL(page.url()).searchParams.get('operation')
+  const proveAuthority = (projectLaunch = null) => import('./monitoring-authority.mjs').then(({proveMonitoringAuthority}) =>
+    proveMonitoringAuthority({ owner, developer, portalUrl, project:developer.project, externalDraft, projectLaunch, docker, directory, until, dispatchGate }))
+  if (process.argv.includes('--monitoring-authority')) { await proveAuthority(); break qualification }
   if (process.argv.includes('--monitoring')) {
     let runtimeWorker = worker
     await (await import('./connected-monitoring.mjs')).proveMonitoring({
@@ -499,7 +505,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       signInOwner: () => login('pilot-owner@example.invalid'),
       restartWorker: async () => {
         await stop(runtimeWorker, 'SIGKILL')
-        runtimeWorker = start('Worker', workerPort, workerEnv, 'Worker-monitoring-restarted')
+        runtimeWorker = start('Worker', workerPort, monitoringEnv, 'Worker-monitoring-restarted')
         await checkHttp('http://127.0.0.1:' + workerPort + '/health')
       },
     })
@@ -1437,10 +1443,12 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     owner, developer, outsider: contoso, portalUrl, project: developer.project, berthApi, publication: publishId, port: Number(directPort),
     docker, directory, until, signInOwner: () => login('pilot-owner@example.invalid'), direct: provider === 'Sqlite' ? externalDraft : null, restartWorker: async () => {
       await stop(monitoringWorker, 'SIGKILL')
-      monitoringWorker = start('Worker', workerPort, workerEnv, 'Worker-monitoring-restarted')
+      monitoringWorker = start('Worker', workerPort, monitoringEnv, 'Worker-monitoring-restarted')
       await checkHttp('http://127.0.0.1:' + workerPort + '/health')
     },
   })
+  await proveAuthority({ berthApi, publicationId:publishId, port:Number(directPort) })
+  await owner.page.reload()
   await stop(registryWorker, 'SIGTERM')
   console.log(`${provider}: Harbor registry draft, approved preview, provider failures, stale scope, tenant isolation and assigned projects passed against the controlled provider.`)
   await member.getByRole('button', { name: 'Edit access' }).click()
@@ -1497,6 +1505,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await access(resolve(buildWorkspace, 'verified-image.tar'))
   console.log(`${provider}: a standalone runner prepared the plan, reused the completed result, and produced a verified image archive.`)
 } finally {
+  dispatchGate?.close()
   feed?.close()
   await browser?.close()
   for (const child of services) await stop(child, 'SIGKILL')

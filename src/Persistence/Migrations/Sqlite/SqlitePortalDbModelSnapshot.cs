@@ -303,6 +303,9 @@ namespace Persistence.Migrations.Sqlite
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("OwnerGeneration")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("INTEGER");
@@ -325,6 +328,9 @@ namespace Persistence.Migrations.Sqlite
 
                     b.Property<Guid>("ApplicationId")
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("ApprovedOwnerGeneration")
+                        .HasColumnType("INTEGER");
 
                     b.Property<DateTime?>("ApprovedUtc")
                         .HasColumnType("TEXT");
@@ -355,6 +361,9 @@ namespace Persistence.Migrations.Sqlite
 
                     b.Property<string>("Plan")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ReapprovedUtc")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("RequestedBy")

@@ -1,5 +1,11 @@
 # Implementation checkpoint
 
+## Owner restoration and relay repair
+
+The owner approved closing the two monitoring gaps reviewed at `664c557` before adding another component. The change builds on main `0e9e869`. A restored Owner can review and approve continued monitoring on the original execution. A placement change between relay stop, restart and receipt publication suspends the connection and retains the original history. [Operator decision and behavior](decisions/0004-connected-monitoring.md#renew-approval-and-recheck-placement-during-repair)
+
+The [signed-in Docker scenario](../../tests/monitoring-authority.mjs) holds real provider responses while another owner changes membership or the operator reassigns the placement. Each database lane produces `monitoring-authority-and-placement.json` with the execution and container IDs, completed receipts, retained sample and replacement access counts. The full scenario keeps the previously reviewed project container running while the placement moves to a separately launched registry application. The focused same-slot scenario replaces the container in its original Berth.
+
 ## Orchard, PostgreSQL and Uptime Kuma in three views · 2 December 2026
 
 A real controlled Docker run installed the Orchard Blog on PostgreSQL. Stopping Orchard produced Kuma’s Down heartbeat. Replacing the application and database reopened the same site and all 16 tables. After replacing Kuma, its SQLite volume still held the earlier heartbeat rows. All three original containers and their replacements were identified individually. [Original observation](../reviews/connected-services/observation.json) · [Upstream Kuma dashboard](../reviews/connected-services/kuma-recovered.jpg) · [Architecture review](decisions/0005-connected-service-observations.md)
