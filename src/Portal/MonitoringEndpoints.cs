@@ -156,7 +156,8 @@ internal static class MonitoringEndpoints
         AvailabilityObservation? health = null;
         if (record.ApprovedUtc != null && client.Enabled)
             try { health = await client.InspectMonitoringAsync<AvailabilityObservation>(plan, "availability", ct); }
-            catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { health = new("Unknown", null, null); }
+            catch (Exception e) when (!ct.IsCancellationRequested && e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+            { health = new("Unknown", null, null); }
         var lastReconnection = await db.Set<RelayReconnection>().AsNoTracking()
             .Where(r => r.OrganizationId == org && r.ExecutionId == id).OrderByDescending(r => r.ReconnectedUtc)
             .Select(r => new { r.RelayId, r.NetworkReceipt, ReconnectedUtc = DateTime.SpecifyKind(r.ReconnectedUtc, DateTimeKind.Utc) }).FirstOrDefaultAsync(ct);

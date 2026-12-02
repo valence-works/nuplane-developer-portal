@@ -34,6 +34,9 @@ internal static class MonitoringConnectionService
                 {
                     if (await approvers.AnyAsync(ct))
                     {
+                        record.NextConnectionCheckUtc = DateTime.UtcNow.AddMinutes(2);
+                        record.Revision++;
+                        await db.SaveChangesAsync(ct);
                         observation = await runner.ConnectionAsync(plan, true, ct);
                         await KeepReceiptAsync(db, record, observation, ct);
                         state = observation.State;

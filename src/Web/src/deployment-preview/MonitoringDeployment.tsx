@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { HttpError, request } from '../api'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
@@ -19,8 +19,8 @@ type Execution = { canResume: boolean; connectionState?: string; lastReconnectio
 type Ticket = { id: string; ticket: string }
 const ticketKey = (base: string, id: string) => 'monitoring-review:' + base + '/' + id
 
-async function write<T>(url: string, token: string, value: unknown, method = 'POST'): Promise<T> {
-  const response = await fetch(url, { method, headers: { 'X-CSRF': token, 'Content-Type': 'application/json' }, body: JSON.stringify(value) })
+async function write<T>(url: string, token: string, value: unknown, method = 'POST', signal?: AbortSignal): Promise<T> {
+  const response = await fetch(url, { method, signal, headers: { 'X-CSRF': token, 'Content-Type': 'application/json' }, body: JSON.stringify(value) })
   if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || 'You no longer have permission for this action.')
   return response.status === 204 ? undefined as T : response.json()
 }
@@ -28,6 +28,7 @@ function reason(e: unknown) { return e instanceof Error ? e.message : 'The reque
 
 export function MonitoringSetup({ base, route, navigate, token, canManage }: Props) {
   const fields = useId()
+  const pending = useRef<AbortController | null>(null)
   const application = route.preview!.application!, environment = route.preview!.environment!
   const [options, setOptions] = useState<Options>(), [path, setPath] = useState(''), [revision, reload] = useState(0)
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
@@ -38,21 +39,30 @@ export function MonitoringSetup({ base, route, navigate, token, canManage }: Pro
     }, e => { if (!controller.signal.aborted) setError(reason(e)) })
     return () => controller.abort()
   }, [base, application, revision])
+  useEffect(() => {
+    setBusy(false)
+    return () => pending.current?.abort()
+  }, [base, application, environment, route.view])
   async function next() {
     if (!options?.template) return
+    pending.current?.abort()
+    const controller = new AbortController()
+    pending.current = controller
     setBusy(true); setError('')
     try {
       if (!options.bound) {
         await write(base + '/monitoring/placements/' + application + '/binding', token, { target: options.target.id, launch: options.launch,
-          environmentRevision: options.environmentRevision, placementRevision: options.placementRevision }, 'PUT')
+          environmentRevision: options.environmentRevision, placementRevision: options.placementRevision }, 'PUT', controller.signal)
+        if (controller.signal.aborted) return
         reload(n => n + 1)
       } else {
         const response = await write<Ticket>(base + '/monitoring/reviews', token, { application, environment, target: options.target.id,
-          launch: options.launch, template: options.template.id, version: options.template.version, path })
+          launch: options.launch, template: options.template.id, version: options.template.version, path }, 'POST', controller.signal)
+        if (controller.signal.aborted) return
         sessionStorage.setItem(ticketKey(base, response.id), response.ticket)
         navigate({ ...route, preview: { application, environment, execution: response.id } })
       }
-    } catch (e) { setError(reason(e)) } finally { setBusy(false) }
+    } catch (e) { if (!controller.signal.aborted) setError(reason(e)) } finally { if (!controller.signal.aborted) setBusy(false) }
   }
   return <section className="dp-deploy-setup"><h2>Deploy monitoring</h2>
     {!options && !error && <p role="status">Checking the application’s execution target…</p>}

@@ -83,6 +83,7 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
                     step.Detail = null;
                     var unrecorded = observation.State == "Unrecorded" ? observation.ProviderId : null;
                     if (unrecorded == null) step.Attempts++;
+                    record.LeaseUntilUtc = DateTime.UtcNow + LeaseDuration;
                     record.Revision++;
                     await db.SaveChangesAsync(ct);
                     observation = await runner.MonitoringAsync(plan, action.Id, true, ct, unrecorded);
