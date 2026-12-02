@@ -7,7 +7,7 @@ import { HarborConstruction } from './HarborConstruction'
 type Props = { base: string; token: string; canManage: boolean; route: WorkspaceLocation; navigate: (next: WorkspaceLocation) => void }
 type Target = { provider: string; id: string; platform: string }
 type Release = { id: string; version: string; image: string; fingerprint: string }
-type Options = { application: string; environment: string; target: Target; template: Release | null; bound: boolean; launch: string | null;
+type Options = { application: string; environment: string; target: Target; template: Release | null; bound: boolean; launch: string | null; previousLaunch: string | null;
   runName: string; runStatus: string | null; endpoints: string[]; placementRevision: number; environmentRevision: number }
 type Action = { id: string; title: string; intent: string; dependsOn: string[] }
 type Plan = { application: string; environment: string; applicationName: string; environmentName: string; target: Target; template: Release;
@@ -59,6 +59,7 @@ export function MonitoringSetup({ base, route, navigate, token, canManage }: Pro
       !options.template || !options.endpoints.length ? <p>This target needs a compatible monitor image and a declared anonymous HTTP route.</p> :
       <><p>{options.bound ? options.application + ' is bound to the local Docker target.' :
         'Use the running ' + (options.runName || options.application) + ' deployment for ' + options.application + ' in ' + options.environment + '.'}</p>
+        {options.previousLaunch && options.previousLaunch !== options.launch && <p>The placement currently refers to a different launch. Selecting this application updates the placement. Existing monitoring receipts keep their reviewed route and launch.</p>}
         <div className="dp-inputs"><label>Monitoring template<select className="field" defaultValue={options.template.id}>
           <option value={options.template.id}>HTTP availability monitor · {options.template.version}</option></select></label>
         <label>HTTP endpoint<select className="field" value={path} onChange={event => setPath(event.target.value)}>
@@ -105,7 +106,7 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
     finally { setBusy(false) }
   }
   const harbor = route.view === 'harbor-change-preview'
-  return <div className="dp-workbench-review" data-execution={id}>
+  return <div className="dp-workbench-review" data-execution={id} data-status={status}>
     <section className="pb-panel dp-plan"><h2>{status === 'Reviewed' ? 'Deploy monitoring to ' : 'Monitoring in '}{plan.environmentName}</h2>
       <p><strong>{plan.applicationName}</strong> · local Docker · {plan.target.platform}</p>
       <dl className="dp-facts"><dt>Application access</dt><dd>Anonymous GET <code>{plan.endpoint.path}</code> on port {plan.endpoint.port}. The relay returns only the HTTP status.</dd>
