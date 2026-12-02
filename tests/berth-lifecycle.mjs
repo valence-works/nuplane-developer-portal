@@ -1,9 +1,11 @@
+import { publishRegistryFixture } from './registry-image.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, utimes, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
+import { createServer as createHttpServer, request as upstreamRequest } from 'node:http'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -30,6 +32,14 @@ let destination
 let runner
 let instance
 let unrelated
+let externalTag
+const externalLaunchId = randomUUID()
+const externalSlot = '00000000-0000-0000-0000-000000000000'
+const privateLaunchId = randomUUID()
+const privateName = `packboat-${compact(org)}-${compact(externalSlot)}-${compact(privateLaunchId)}`
+let privateProxy
+let privateImage
+const externalName = `packboat-${compact(org)}-${compact(externalSlot)}-${compact(externalLaunchId)}`
 
 async function until(read, description) {
   const end = Date.now() + 30000
@@ -40,9 +50,9 @@ async function until(read, description) {
   throw Error('Timed out waiting for ' + description)
 }
 
-async function startRunner(host) {
+async function startRunner(host, sourceRegistry = destination) {
   const env = { ...process.env, ASPNETCORE_ENVIRONMENT: 'Development', ASPNETCORE_URLS: origin,
-    Runner__Token: key, Runner__Registry: destination, Portal__Artifacts: artifacts,
+    Runner__Token: key, Runner__Registry: sourceRegistry, Portal__Artifacts: artifacts,
     Logging__LogLevel__Default: 'Warning' }
   if (host) {
     delete env.DOCKER_CONTEXT
@@ -122,15 +132,7 @@ try {
   destination = docker('port', registry, '5000/tcp')
   await until(() => fetch('http://' + destination + '/v2/').then(r => r.ok, () => false), 'test registry')
   const tag = destination + '/fixture:local'
-  // Serve a known local fixture using the same registry binary/configuration as the test service.
-  // A fresh scratch image also works on engines with lazy or partial upstream image indexes.
-  const fixture = resolve(artifacts, 'fixture')
-  await mkdir(fixture)
-  docker('cp', registry + ':/bin/registry', resolve(fixture, 'registry'))
-  docker('cp', registry + ':/etc/docker/registry/config.yml', resolve(fixture, 'config.yml'))
-  await writeFile(resolve(fixture, 'Dockerfile'), 'FROM scratch\nCOPY registry /registry\nCOPY config.yml /config.yml\nENTRYPOINT ["/registry","serve","/config.yml"]\n')
-  docker('build', '--network=none', '-q', '-t', tag, fixture)
-  docker('push', tag)
+  await publishRegistryFixture(docker, registry, tag, artifacts)
   const manifest = 'http://' + destination + '/v2/fixture/manifests/'
   const headers = { Accept: 'application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json' }
   const digest = (await fetch(manifest + 'local', { headers })).headers.get('docker-content-digest')
@@ -244,6 +246,90 @@ try {
   assert.equal((await (await send('', 'POST', body)).json()).status, 'Removed')
   assert.equal((await send('', 'POST', absent)).status, 409)
   assert.equal((await fetch(manifest + digest, { headers, method: 'HEAD' })).status, 200)
+  // The org placement runs a known registry binary independently of the project and with no HTTP binding.
+  const scope = `${origin}/berths/${org}/${externalSlot}`
+  const repository = `packboat/external/${compact(org)}/registry`
+  externalTag = `${destination}/${repository}:fixture`
+  docker('tag', tag, externalTag)
+  docker('push', externalTag)
+  const sourceDigest = (await fetch(`http://${destination}/v2/${repository}/manifests/fixture`, { headers })).headers.get('docker-content-digest')
+  const platform = (await (await fetch(scope + '/platform', { headers: runnerHeaders })).json()).platform
+  const source = { sourceId: 'local', registry: destination, repository, image: `${destination}/${repository}`, reference: 'fixture', sourceDigest, digest: sourceDigest, platform, verification: 'Unknown' }
+  const external = { launch: { id: externalLaunchId, name: 'External registry', source, publicationId: null, appPath: null, containerPort: null }, image: `${source.image}@${sourceDigest}` }
+  const sendExternal = (path, body, base = scope) => fetch(base + path, { method: 'POST', headers: { ...runnerHeaders, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })
+  assert.equal((await sendExternal('', external, berth)).status, 400)
+  assert.equal((await sendExternal('', body)).status, 400)
+  assert.equal((await sendExternal('', external, `${origin}/berths/${randomUUID()}/${externalSlot}`)).status, 400)
+  assert.equal((await sendExternal('', { ...external, launch: { ...external.launch, source: { ...source, verification: 'Verified' } } })).status, 400)
+  assert.equal((await sendExternal('', { ...external, image: image })).status, 400)
+  const confirmed = await sendExternal('', external)
+  assert.equal(confirmed.status, 202, await confirmed.text())
+  async function externalState(phase) {
+    let run
+    await until(async () => { run = (await (await fetch(scope, { headers: runnerHeaders })).json()).run; return run?.status === phase }, phase)
+    return run
+  }
+  const launched = await externalState('Running')
+  assert.equal(launched.launch.source.digest, sourceDigest)
+  assert.equal(launched.launch.publicationId, null)
+  assert.equal(launched.hostPort, null)
+  assert.equal(launched.health, null)
+  assert.equal(docker('port', externalName), '')
+  assert.equal((await (await sendExternal('', external)).json()).containerId, launched.containerId)
+  assert.equal((await sendExternal('', { ...external, launch: { ...external.launch, name: 'Different reviewed input' } })).status, 409)
+  assert.equal((await sendExternal('/' + externalLaunchId + '/stop')).status, 202)
+  assert.equal((await externalState('Stopped')).containerId, launched.containerId)
+  assert.equal((await sendExternal('/' + externalLaunchId + '/remove')).status, 202)
+  await externalState('Removed')
+  const record = await retained('/' + externalLaunchId, scope)
+  assert.equal(record.run.launch.name, 'External registry')
+  assert.deepEqual(record.run.launch.source, source)
+  assert.equal((await retained(route)).run.status, 'Removed')
+  const missingDigest = 'sha256:' + '6'.repeat(64)
+  const unavailable = { launch: { ...external.launch, id: randomUUID(), source: { ...source, digest: missingDigest, sourceDigest: missingDigest } }, image: `${source.image}@${missingDigest}` }
+  assert.equal((await sendExternal('', unavailable)).status, 202)
+  const missing = await externalState('Failed')
+  assert.equal(missing.image, unavailable.image)
+  assert.equal(missing.containerId, null)
+  assert.ok(missing.error)
+  assert.equal((await retained('/' + externalLaunchId, scope)).isLatest, false)
+  assert.equal((await sendExternal('', external)).status, 409)
+  // The protected Distribution frontend accepts exactly one disposable repository token.
+  // Its upstream is the same known local fixture. No workstation credentials are involved.
+  await stopRunner()
+  const pullToken = randomBytes(32).toString('hex')
+  let protectedRequests = 0
+  privateProxy = createHttpServer((request, response) => {
+    if (!['GET', 'HEAD'].includes(request.method)) { response.writeHead(405).end(); return }
+    if (request.url === '/token' || request.headers.authorization !== 'Bearer ' + pullToken) {
+      response.writeHead(401, { 'WWW-Authenticate': `Bearer realm="http://127.0.0.1:${privateProxy.address().port}/token",service="test-registry"` }).end(); return
+    }
+    if (request.url !== '/v2/' && !request.url.startsWith(`/v2/${repository}/`)) { response.writeHead(403).end(); return }
+    protectedRequests++
+    const upstream = upstreamRequest(`http://${destination}` + request.url, { method: request.method,
+      headers: { Accept: request.headers.accept || '*/*' } }, reply => { response.writeHead(reply.statusCode, reply.headers); reply.pipe(response) })
+    upstream.on('error', () => response.destroy()); upstream.end()
+  })
+  privateProxy.listen(0, '127.0.0.1'); await once(privateProxy, 'listening')
+  const privateHost = '127.0.0.1:' + privateProxy.address().port
+  await startRunner(undefined, privateHost)
+  const privateSource = { ...source, registry: privateHost, image: privateHost + '/' + repository }
+  privateImage = `${privateSource.image}@${sourceDigest}`
+  const privateBody = { launch: { ...external.launch, id: privateLaunchId, source: privateSource }, image: privateImage, pullToken }
+  assert.equal((await sendExternal('', { ...privateBody, launch: { ...privateBody.launch, id: randomUUID() }, pullToken: 'invalid' })).status, 202)
+  assert.equal((await externalState('Failed')).containerId, null)
+  assert.equal(protectedRequests, 0)
+  assert.equal((await sendExternal('', privateBody)).status, 202)
+  const protectedRun = await externalState('Running')
+  assert.ok(protectedRequests > 0)
+  assert.equal(protectedRun.image, privateBody.image)
+  assert.equal(JSON.stringify(await retained('', scope)).includes(pullToken), false)
+  assert.equal((await sendExternal('/' + privateLaunchId + '/stop')).status, 202)
+  await externalState('Stopped')
+  assert.equal((await sendExternal('/' + privateLaunchId + '/remove')).status, 202)
+  await externalState('Removed')
+  console.log('Private Docker pull passed: invalid token rejected, scoped token delivered to registry, credentials absent from durable records.')
+  console.log('External Docker passed: trusted organization namespace, identical retained instance, no endpoint, recorded provenance, replay and scope isolation.')
   console.log('Read-only recovery passed: exact scoped records, newest-first bounded legacy history, archived replay rejection, and unchanged observations through offline/online restarts.')
   console.log('Real Docker passed: exact digest, failed pull, concurrent replay, HTTP endpoint, logs, offline and legacy journal recovery, retained stop, same-instance restart, external exit, explicit removal and retained registry image.')
 } finally {
@@ -251,6 +337,13 @@ try {
   // Only test-created targets are removed. A registry fixture declares an anonymous data volume.
   if (!instance) instance = docker('ps', '-aq', '--filter', `name=^${name}$`)
   if (instance && docker('ps', '-aq', '--filter', 'id=' + instance)) docker('rm', '-fv', instance)
+  if (privateProxy) { privateProxy.closeAllConnections(); await new Promise(resolve => privateProxy.close(resolve)) }
+  const protectedId = docker('ps', '-aq', '--filter', `name=^${privateName}$`)
+  if (protectedId) docker('rm', '-fv', protectedId)
+  if (privateImage && docker('image', 'ls', '-q', privateImage)) docker('image', 'rm', privateImage)
+  const externalId = docker('ps', '-aq', '--filter', `name=^${externalName}$`)
+  if (externalId) docker('rm', '-fv', externalId)
+  if (externalTag && docker('image', 'ls', '-q', externalTag)) docker('image', 'rm', externalTag)
   if (unrelated) docker('rm', '-fv', unrelated)
   if (destination) {
     const tag = destination + '/fixture:local'

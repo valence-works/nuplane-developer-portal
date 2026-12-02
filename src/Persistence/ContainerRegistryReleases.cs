@@ -131,7 +131,7 @@ public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb 
     {
         public async Task<Manifest?> ReadAsync(string reference, CancellationToken ct)
         {
-            if (reference != "stable" && !IsDigest(reference)) throw new ArgumentException("Invalid manifest reference.", nameof(reference));
+            if (!OciSources.Reference(reference)) throw new ArgumentException("Invalid manifest reference.", nameof(reference));
             using var request = Request(HttpMethod.Get, reference);
             foreach (var type in ManifestTypes) request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(type));
             request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
@@ -147,6 +147,37 @@ public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb 
             if (IsDigest(reference) && digest != reference)
                 throw new InvalidDataException("The registry manifest bytes do not match the candidate digest.");
             return new(digest, typeName, bytes);
+        }
+
+        // A short-lived pull grant may be forwarded only to the loopback runner for this repository.
+        public string? PullToken => bearer;
+
+        public async Task<JsonDocument> ReadConfigAsync(string digest, HttpClient publicDownloads, CancellationToken ct)
+        {
+            if (!IsDigest(digest)) throw new InvalidDataException("Invalid image configuration digest.");
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(endpoint, "../blobs/" + digest));
+            if (bearer is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if ((int)response.StatusCode is >= 300 and < 400)
+            {
+                // Distribution registries can return a signed CDN URL for a blob. Start an
+                // anonymous request on the public-only transport; never copy registry headers.
+                if (response.Headers.Location is not { IsAbsoluteUri: true, Scheme: "https", UserInfo.Length: 0 } location)
+                    throw new InvalidDataException("Unsupported registry blob redirect.");
+                using var redirected = await publicDownloads.GetAsync(location, HttpCompletionOption.ResponseHeadersRead, ct);
+                return await Decode(redirected);
+            }
+            return await Decode(response);
+
+            async Task<JsonDocument> Decode(HttpResponseMessage result)
+            {
+                result.EnsureSuccessStatusCode();
+                await result.Content.LoadIntoBufferAsync(ManifestLimit, ct);
+                var bytes = await result.Content.ReadAsByteArrayAsync(ct);
+                if ("sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes)) != digest)
+                    throw new InvalidDataException("The image configuration does not match its digest.");
+                return JsonDocument.Parse(bytes);
+            }
         }
 
         public async Task WriteStableAsync(Manifest manifest, CancellationToken ct)

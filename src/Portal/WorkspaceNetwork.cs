@@ -7,14 +7,14 @@ internal static class WorkspaceNetwork
 {
     internal const string Client = "workspace-connections";
 
-    public static SocketsHttpHandler CreateHandler(IHostEnvironment environment, IConfiguration config) => new()
+    public static SocketsHttpHandler CreateHandler(IHostEnvironment environment, IConfiguration config, bool developmentLoopback = true) => new()
     {
         AllowAutoRedirect = false, UseProxy = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(8),
         ConnectCallback = async (context, ct) =>
         {
             var target = context.DnsEndPoint;
             var addresses = await Dns.GetHostAddressesAsync(target.Host, ct);
-            var allowLoopback = environment.IsDevelopment() &&
+            var allowLoopback = developmentLoopback && environment.IsDevelopment() &&
                 (config.GetValue<bool>("Feed:AllowLoopback") || config["Workspace:DevelopmentRegistry"] is not null);
             var loopback = allowLoopback && (target.Host is "localhost" or "127.0.0.1" or "::1");
             if (addresses.Length == 0 || addresses.Any(address => loopback ? !IPAddress.IsLoopback(address) : !PublicAddress(address)))

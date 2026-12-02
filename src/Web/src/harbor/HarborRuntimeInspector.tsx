@@ -8,9 +8,9 @@ import { phaseLabels, type BerthObservation } from './BerthArtwork'
 export type HarborRuntime = ReturnType<typeof useLocalBerth>
 type Tab = 'Overview' | 'Logs' | 'Config' | 'History'
 
-export function HarborRuntimeInspector({ base, projectName, runtime, observed, onWorkshop,
+export function HarborRuntimeInspector({ base, projectName, runtime, observed, onWorkshop, organizationRuntime = false,
   launchId, historyOpen, onHistory, historyHref, historyScope, onBrowseCargo }: {
-  base: string; projectName: string; runtime: HarborRuntime; observed?: BerthObservation; onWorkshop: () => void
+  base: string; projectName: string; runtime: HarborRuntime; observed?: BerthObservation; onWorkshop?: () => void; organizationRuntime?: boolean
   launchId?: string; historyOpen?: boolean; onHistory?: (launchId?: string, open?: boolean) => void
   historyHref?: (launchId?: string) => string; historyScope?: string; onBrowseCargo?: () => void
 }) {
@@ -69,8 +69,8 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
     return () => { abort.abort(); clearTimeout(timer) }
   }, [showTab, logUrl, running])
 
-  return <Inspector title="Service Berth" eyebrow="Container runtime" className={showHistory ? 'harbor-inspector harbor-history-inspector' : 'harbor-inspector'}>
-    <p className="harbor-project-name"><EntityIcon kind="project" size={22}/>{projectName}</p>
+  return <Inspector title={organizationRuntime ? 'Organization Berth' : 'Service Berth'} eyebrow="Container runtime" className={showHistory ? 'harbor-inspector harbor-history-inspector' : 'harbor-inspector'}>
+    <p className="harbor-project-name"><EntityIcon kind={organizationRuntime ? 'organization' : 'project'} size={22}/>{projectName}</p>
     <div className="harbor-badges">
       {showHistory && <span>Current Berth</span>}
       <StatusBadge tone={phase === 'running' ? 'success' : phase === 'failed' || phase === 'dead' ? 'error' : phase === 'unavailable' || phase === 'unknown' ? 'warning' : 'neutral'}>{status}</StatusBadge>
@@ -93,8 +93,13 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
       showTab === 'Config' ? <dl className="harbor-facts">
         <dt>Execution target</dt><dd>Local Docker</dd>
         {run && <><dt>{vacant ? 'Last launch ID' : 'Launch ID'}</dt><dd><JournalLink href={historyHref?.(run.launch.id)} onOpen={() => openHistory(run.launch.id)}><code>{run.launch.id}</code></JournalLink></dd>
-          <dt>Publication ID</dt><dd><code>{run.launch.publicationId}</code></dd>
-          <dt>Container port</dt><dd>{run.launch.containerPort}/tcp</dd><dt>App path</dt><dd><code>{run.launch.appPath}</code></dd>
+          {run.launch.publicationId && <><dt>Publication ID</dt><dd><code>{run.launch.publicationId}</code></dd></>}
+          {run.launch.source && <><dt>Source registry</dt><dd><code>{run.launch.source.registry}</code></dd>
+            <dt>Selected reference</dt><dd><code>{run.launch.source.reference}</code></dd>
+            <dt>Source digest</dt><dd><code>{run.launch.source.sourceDigest}</code></dd>
+            <dt>Platform</dt><dd>{run.launch.source.platform}</dd></>}
+          {run.launch.containerPort != null && <><dt>Container port</dt><dd>{run.launch.containerPort}/tcp</dd>
+            <dt>App path</dt><dd><code>{run.launch.appPath}</code></dd></>}
           {run.containerName && <><dt>Container name</dt><dd><code>{run.containerName}</code></dd></>}
           {run.containerId && <><dt>Container ID</dt><dd><code>{run.containerId}</code></dd></>}
           {run.exitCode != null && <><dt>Exit code</dt><dd>{run.exitCode}</dd></>}
@@ -102,6 +107,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
       </dl> : <dl className="harbor-facts">
         {image && !vacant && <><dt>Image</dt><dd><code>{image}</code></dd></>}
         {digest && !vacant && <><dt>Digest</dt><dd><details><summary>{digest.slice(0, 20)}…</summary><code>{digest}</code></details></dd></>}
+        {run?.launch.source && !vacant && <><dt>Provenance</dt><dd>External registry image</dd><dt>Verification</dt><dd>{run.launch.source.verification}</dd></>}
         <dt>Target</dt><dd>Local Docker</dd>
         {runtime.error && runtime.state?.enabled && <><dt>Last known occupancy</dt><dd>{run?.containerId ? 'Container retained' : 'No container recorded'}</dd>
           {run && <><dt>Last observed state</dt><dd>{run.status}</dd></>}</>}
@@ -117,11 +123,11 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
         {running && <button type="button" disabled={!canAct} onClick={() => void runtime.stop(run.launch.id)}>Stop container</button>}
         {restartable && <button type="button" disabled={!canAct} onClick={() => void runtime.restart(run.launch.id)}>{run.status === 'Created' ? 'Start container' : 'Restart container'}</button>}
         {removable && !removing && <button type="button" disabled={!canAct} onClick={() => setRemovingId(run.launch.id)}>Remove container</button>}
-        {removable && removing && <div className="harbor-confirm"><p>Remove this container and its writable data? The published image stays in the Cargo Yard.</p>
+        {removable && removing && <div className="harbor-confirm"><p>Remove this container and its writable data? {organizationRuntime ? 'The source image stays in its registry.' : 'The published image stays in the Cargo Yard.'}</p>
           <button type="button" disabled={!canAct} onClick={async () => { if (await runtime.remove(run.launch.id)) setRemovingId(undefined) }}>Confirm removal</button>
           <button type="button" onClick={() => setRemovingId(undefined)}>Cancel</button></div>}
       </>}
-      <button className="harbor-workbench-link" type="button" onClick={onWorkshop}>Open Release Workshop <span aria-hidden="true">↗</span></button>
+      {onWorkshop && <button className="harbor-workbench-link" type="button" onClick={onWorkshop}>Open Release Workshop <span aria-hidden="true">↗</span></button>}
     </div>
   </Inspector>
 }

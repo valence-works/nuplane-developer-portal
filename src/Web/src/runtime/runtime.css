@@ -1,0 +1,7 @@
+.registry-image-fields { margin-top:1rem; }
+.registry-image-fields fieldset { display:grid; gap:.4rem; min-width:0; }
+.registry-image-fields label { display:grid; gap:.3rem; margin-top:.4rem; }
+.registry-image-fields small { color:var(--pb-muted); overflow-wrap:anywhere; }
+.registry-image-fields input,.registry-image-fields select { min-width:0; max-width:100%; }
+.registry-image-fields .registry-endpoint-toggle { display:flex; align-items:center; gap:.5rem; }
+.registry-image-fields .primary { margin-top:1rem; }

@@ -1,6 +1,6 @@
 # Packboat
 
-Packboat helps development teams build, verify, and run container images from NuGet packages and CShells configuration. Review the exact inputs before building, follow verification live, then publish an image you can run or promote by its immutable digest.
+Packboat turns your development workspace into an interactive harbor. Build and verify images from NuGet packages and CShells settings, or deploy an existing OCI image directly from an authorized registry. Both paths let you review the exact digest and operate the resulting container at its Berth.
 
 [Run locally](#run-locally) · [See the running application](docs/reviews/handcrafted-portal/README.md) · [Product roadmap](https://github.com/valence-works/packboat/issues/15) · [Azure deployment guide](deploy/azure/README.md)
 
@@ -52,6 +52,14 @@ A Harbor image link carries the exact publication and digest. Follow the source 
 Select the **Service Berth** and open **History** to inspect the inputs, digest, outcome, and diagnostics for a previous launch. Copy the record link to reopen it. If the runner disconnects, a record already read in this session shows when it was last observed.
 
 For the API, read `GET /api/orgs/{organizationId}/projects/{projectId}/berth/launches` for the latest 20 launch records. Append `/{launchId}` to retrieve a particular launch, including one older than the list. Each record contains the reviewed inputs, image digest, last recorded status and any saved diagnostics. `isLatest` identifies the latest launch for that project. These records remain readable during a Docker outage while the local runner and its journal are available. Open the Berth inspector for a fresh runtime observation.
+
+### Deploy an existing registry image
+
+Open **Deployments** in the navigation rail and choose **Deploy a registry image**. Select an authorized source, enter the repository and a tag or digest, and name the workload. For a web application, enable its loopback HTTP endpoint and enter the port the process listens on. Review the resolved platform digest, target and inputs, then choose **Confirm deployment**. The image can come from any compatible build system. Packboat records external verification as **Unknown**.
+
+This local target has one organization Berth in addition to the project Berths. Its inspector shows the endpoint when requested, logs, lifecycle controls and launch history. A project, package or Packboat build is optional. [Running external registry application](docs/reviews/handcrafted-portal/external-image.jpg)
+
+For local development, push an image to the development registry under `packboat/external/<organization-id-without-hyphens>/`. The source selector displays the exact allowed namespace. Operators can authorize additional sources by configuring the same `Oci:Sources:<key>` entry on the Portal and Runner with `OrganizationId`, `Registry` and `Namespace`. An optional `RegistryId` references the organization's configured Azure Container Registry credentials. The review resolves a Linux amd64 or arm64 image compatible with the local daemon before accepting the launch.
 
 ## Configure a project workspace
 
