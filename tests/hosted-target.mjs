@@ -22,6 +22,22 @@ export async function createHostedTarget({ directory, docker, container, publish
   let approved
   let reject = false
   let offline = false
+  let heldRead
+  let heldDeployment
+
+  function gate(label) {
+    let entered = false
+    const release = Promise.withResolvers()
+    return {
+      async pause() { entered = true; await release.promise },
+      arrived: () => until(() => entered, 'The fixture never paused ' + label, 35_000),
+      resume: release.resolve,
+    }
+  }
+
+  async function pauseMarkedRead(request) {
+    if (request.headers['x-packboat-fixture-hold'] === '1') await heldRead?.pause()
+  }
 
   function describe(id) {
     return { id, revision: 'fixture-' + id.slice(0, 12), origin: 'http://127.0.0.1:' + publishedPort(id, 8080) }
@@ -30,18 +46,23 @@ export async function createHostedTarget({ directory, docker, container, publish
     const response = await fetch(cell.origin + '/demo/hello', { signal: AbortSignal.timeout(2000) })
     return response.ok && (await response.text()) === 'Hello from the Nuplane developer portal.'
   }
-  async function launch(image) {
+  async function launch(image, beforeSwitch) {
     const next = describe(container('-p', '127.0.0.1::8080', image))
     await until(() => serving(next), 'Fixture deployment did not serve its exact image', 25_000)
+    await beforeSwitch?.pause()
     current = next
+    return next
   }
 
   const ingress = https.createServer({ key: await readFile(key), cert: certificate }, async (request, response) => {
     if (request.method !== 'GET' || !['/', '/demo/hello'].includes(request.url)) return response.writeHead(404).end()
     try {
-      if (!current.origin) return response.writeHead(503).end()
-      const result = await fetch(current.origin + '/demo/hello', { signal: AbortSignal.timeout(2000) })
-      response.writeHead(result.status, { 'Content-Type': 'text/plain', 'X-Fixture-Revision': current.revision }).end(await result.text())
+      const cell = current
+      if (!cell.origin) return response.writeHead(503).end()
+      const result = await fetch(cell.origin + '/demo/hello', { signal: AbortSignal.timeout(2000) })
+      const body = await result.text()
+      await pauseMarkedRead(request)
+      response.writeHead(result.status, { 'Content-Type': 'text/plain', 'X-Fixture-Revision': cell.revision }).end(body)
     } catch { response.writeHead(502).end() }
   })
   const endpoint = 'https://' + await listen(ingress) + '/'
@@ -51,11 +72,13 @@ export async function createHostedTarget({ directory, docker, container, publish
     try {
       if (request.method === 'GET' && request.url === '/observation') {
         if (offline) return json(503, {})
-        const image = docker('inspect', '--format', '{{.Config.Image}}', current.id)
-        const ready = Boolean(current.origin) && await serving(current)
-        return json(200, { state: ready ? 'Serving' : 'NotReady', revision: current.revision, image,
+        const cell = current
+        const image = docker('inspect', '--format', '{{.Config.Image}}', cell.id)
+        const ready = Boolean(cell.origin) && await serving(cell)
+        await pauseMarkedRead(request)
+        return json(200, { state: ready ? 'Serving' : 'NotReady', revision: cell.revision, image,
           health: ready ? 'Healthy' : 'Unhealthy', endpoint: ready ? endpoint : null,
-          version: ready || current.failed ? current.id : null })
+          version: ready || cell.failed ? cell.id : null })
       }
       if (request.method !== 'POST' || request.url !== '/deployments') return json(404, {})
       const body = []
@@ -64,22 +87,24 @@ export async function createHostedTarget({ directory, docker, container, publish
       if (!approved || input.image !== approved || input.previousVersion !== current.id) return json(409, {})
       calls.push({ operation, input })
       if (reject) { reject = false; return json(502, {}) }
-      await launch(approved)
-      return json(200, { revision: current.revision, image: approved })
+      const next = await launch(input.image, heldDeployment)
+      return json(200, { revision: next.revision, image: input.image })
     } catch { json(500, {}) }
   })
   const controlOrigin = 'http://' + await listen(control) + '/'
   return { token, controlOrigin, calls, endpoint, get revision() { return current.revision },
     allow(image) { approved = image }, rejectNext() { reject = true }, setOffline(value) { offline = value },
+    holdRead() { return heldRead = gate('a marked read') },
+    holdDeployment() { return heldDeployment = gate('the prepared deployment') },
     externalRoll() { return launch(initialImage) },
     async failRevision() {
       const id = container('--entrypoint', 'dotnet', initialImage, '/missing-fixture-application.dll')
       await until(() => Number(docker('inspect', '--format', '{{.State.ExitCode}}', id)) > 0, 'Fixture revision did not fail')
       current = { id, revision: 'fixture-' + id.slice(0, 12), origin: null, failed: true }
     },
-    readEndpoint(url) {
+    readEndpoint(url, headers = {}) {
       if (new URL(url).origin !== new URL(endpoint).origin) throw new Error('Expected the controlled TLS ingress.')
-      return new Promise((ok, fail) => https.get(url, { ca: certificate }, response => {
+      return new Promise((ok, fail) => https.get(url, { ca: certificate, headers }, response => {
         let body = ''
         response.setEncoding('utf8').on('data', chunk => body += chunk)
         response.once('end', () => ok({ status: response.statusCode, revision: response.headers['x-fixture-revision'], body }))
