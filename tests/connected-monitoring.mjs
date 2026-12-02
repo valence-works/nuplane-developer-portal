@@ -20,6 +20,17 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
   const open = root + '/monitoring/executions/open'
   const openRecord = async (actor,id) => (await expect(await actor.context.request.get(open))).find(row => row.id === id)
   const capture = async name => page.screenshot({path:resolve(directory, 'monitoring-' + name + '.png'), animations:'disabled', fullPage:name !== 'mobile'})
+  async function captureHarborReceipt(connectionState, name, executionId) {
+    await page.getByRole('link',{name:'View in Harbor',exact:true}).click()
+    const harbor = page.getByRole('figure',{name:'Deployment action receipts'})
+    await harbor.getByRole('button',{name:'Created service HTTP monitor',exact:true}).waitFor()
+    await harbor.getByRole('button',{name:'Created volume Retained storage',exact:true}).waitFor()
+    await harbor.getByRole('button',{name:connectionState + ' HTTP binding',exact:true}).click()
+    assert.equal(new URL(page.url()).searchParams.get('execution'),executionId)
+    await capture(name)
+    await page.getByRole('link',{name:'View in Workbench',exact:true}).click()
+    await page.getByRole('link',{name:'View in Harbor',exact:true}).waitFor()
+  }
   const flag = name => resolve(directory, name)
   const service = randomUUID(), environment = randomUUID(), application = randomUUID(), launch = randomUUID()
   let monitor, execution, started = false
@@ -142,6 +153,7 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     await page.locator('[data-action-id="monitor"] summary').click()
     await page.getByText(before.monitor.id,{exact:true}).waitFor()
     await capture('connection-failure')
+    await captureHarborReceipt('Connection failed','harbor-connection-failure',current.id)
 
     // Start from a clean browser context at a project-level entry point, with no bookmarked
     // execution, review ticket or browser state. Only the server can discover this receipt.
@@ -181,6 +193,7 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     await page.reload()
     await page.getByText('Uncertain',{exact:true}).first().waitFor()
     await capture('uncertain')
+    await captureHarborReceipt('Connection unconfirmed','harbor-uncertain',current.id)
     await unlink(flag('connect-unacknowledged'))
     await page.getByRole('button',{name:'Reconcile and resume'}).click()
     const success = await until(async () => {const e = await get(execution); return e.status === 'Succeeded' && e.availability?.state === 'Up' && e},'Expected surviving execution and an actual healthy HTTP sample')
@@ -205,6 +218,7 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     await page.locator('[data-action-id="monitor"] summary').click()
     await page.getByText(before.monitor.id,{exact:true}).waitFor()
     await capture('binding-recovered')
+    await captureHarborReceipt('Connection configured','harbor-binding-recovered',current.id)
     const proof = { schemaVersion:1, fault:'Stop the reviewed application before its HTTP relay connects; lose the first acknowledgement after restarting it',
       path, application, environment, monitorPlacement:reviewed.plan.monitor, source:direct ? 'organization-berth' : 'project-publication',
       beforeConnect:gated, before, afterFreshSignInAndWorkerRestart:reloaded, lostAcknowledgement, recovered }
