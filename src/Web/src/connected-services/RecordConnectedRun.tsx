@@ -9,10 +9,20 @@ function exactFields(value: unknown, keys: string[]): value is Record<string, un
     && keys.every(key => Object.hasOwn(value, key))
 }
 
+function validEnvelope(value: unknown): value is Record<string, unknown> {
+  if (exactFields(value, fields)) return value.schemaVersion === 1
+  if (!exactFields(value, [...fields, 'incident']) || value.schemaVersion !== 2) return false
+  const drill = value.incident
+  return exactFields(drill, ['kind', 'desiredState', 'intervalSeconds', 'samples'])
+    && drill.kind === 'ProcessExitDrill' && drill.desiredState === 'Running' && drill.intervalSeconds === 20
+    && Array.isArray(drill.samples) && drill.samples.length === 3
+    && drill.samples.every(sample => exactFields(sample, ['id','status','observedUtc','checkedUtc','containerId','containerState','blog']))
+}
+
 async function readObservation(file: File): Promise<ObservationFile> {
   if (file.size > 8192) throw new Error('Choose the observation.json produced by the connected application check.')
   const record: unknown = JSON.parse(await file.text())
-  if (!exactFields(record, fields) || record.schemaVersion !== 1 || typeof record.runId !== 'string'
+  if (!validEnvelope(record) || typeof record.runId !== 'string'
       || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(record.runId)
       || (record.platform !== 'linux/arm64' && record.platform !== 'linux/amd64')
       || typeof record.completedUtc !== 'string' || !Number.isFinite(Date.parse(record.completedUtc))
@@ -20,7 +30,7 @@ async function readObservation(file: File): Promise<ObservationFile> {
       || !Object.values(record.services).every(service => exactFields(service, ['image','before','after','volume']))
       || !Array.isArray(record.heartbeats) || record.heartbeats.length !== 4
       || !record.heartbeats.every(row => exactFields(row, ['phase','id','status','observedUtc']))) {
-    throw new Error('Choose a version 1 connected application observation with three services and four heartbeats.')
+    throw new Error('Choose a connected application observation with the four qualification heartbeats and, for version 2, the process-exit drill.')
   }
   return record as ObservationFile
 }
@@ -83,6 +93,7 @@ export function RecordConnectedRun({ organizationId, organizationName, token, on
       onChange={event => void choose(event.target.files?.[0])}/></label>
     {record && <div aria-live="polite"><p><strong>Orchard Core, PostgreSQL and Uptime Kuma</strong></p>
       <p>Controlled Docker · {record.platform} · <time dateTime={record.completedUtc}>{new Date(record.completedUtc).toLocaleString()}</time></p>
+      {record.schemaVersion === 2 && <p>Includes the controlled Orchard process exit, two failed HTTP checks and the Blog recovery check.</p>}
       <p>Run <code className="break-all">{record.runId}</code></p></div>}
     {error && <p role="alert">{error}</p>}
     <div className="flex flex-wrap gap-2"><button type="button" className="primary" disabled={!record || busy} onClick={() => void publish()}>

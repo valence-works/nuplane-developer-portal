@@ -2,9 +2,13 @@
 
 ## Owner restoration and relay repair
 
-The owner approved closing the two monitoring gaps reviewed at `664c557` before adding another component. The change builds on main `0e9e869`. A restored Owner can review and approve continued monitoring on the original execution. A placement change between relay stop, restart and receipt publication suspends the connection and retains the original history. [Operator decision and behavior](decisions/0004-connected-monitoring.md#renew-approval-and-recheck-placement-during-repair)
+The owner approved closing the two monitoring gaps reviewed at `664c557` before adding another component. The change was integrated with main `7e6922d`. [Delivery and qualification](https://github.com/valence-works/packboat/pull/89) A restored Owner can review and approve continued monitoring on the original execution. A placement change between relay stop, restart and receipt publication suspends the connection and retains the original history. [Operator decision and behavior](decisions/0004-connected-monitoring.md#renew-approval-and-recheck-placement-during-repair)
 
 The [signed-in Docker scenario](../../tests/monitoring-authority.mjs) holds real provider responses while another owner changes membership or the operator reassigns the placement. Each database lane produces `monitoring-authority-and-placement.json` with the execution and container IDs, completed receipts, retained sample and replacement access counts. The full scenario keeps the previously reviewed project container running while the placement moves to a separately launched HTTP request counter listening on the same port and route. The focused same-slot scenario replaces the container in its original Berth.
+
+## Assess an Orchard heartbeat · 2 December 2026
+
+At `0e9e869`, the retained #51 run recorded a planned stop, subsequent HTTP recovery and the database table count across replacement. [Decision 0006](decisions/0006-observed-severity-and-impact.md) defines how to inspect those facts at one instant and how independently observed process exit and Blog checks change the assessment. Use **Connected services → Heartbeat history** to select the same sample across the three views. [Issue #52](https://github.com/valence-works/packboat/issues/52)
 
 ## Orchard, PostgreSQL and Uptime Kuma in three views · 2 December 2026
 

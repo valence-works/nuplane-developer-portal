@@ -8,13 +8,16 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal;
 
-internal static class ConnectedServiceRunEndpoints
+internal static partial class ConnectedServiceRunEndpoints
 {
     private sealed record Service(string Image, string Before, string After, string Volume);
     private sealed record Services(Service Orchard, Service Postgres, Service Kuma);
     private sealed record Heartbeat(string Phase, int Id, string Status, string ObservedUtc);
+    private sealed record DrillSample(int Id, string Status, string ObservedUtc, string CheckedUtc, string ContainerId, string ContainerState, string Blog);
+    private sealed record Incident(string Kind, string DesiredState, int IntervalSeconds, DrillSample[] Samples);
     private sealed record Observation(int SchemaVersion, Guid RunId, string StartedUtc, string CompletedUtc, string Platform,
-        Services Services, string Route, int TablesBefore, int TablesAfter, Heartbeat[] Heartbeats);
+        Services Services, string Route, int TablesBefore, int TablesAfter, Heartbeat[] Heartbeats,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Incident? Incident = null);
 
     private static readonly JsonSerializerOptions Schema = new(JsonSerializerDefaults.Web)
     {
@@ -44,6 +47,9 @@ internal static class ConnectedServiceRunEndpoints
         group.MapGet("/{runId:guid}", async (Guid org, Guid runId, PortalDb db, CancellationToken ct) =>
             await ReadAsync(org, runId, db, ct) is { } observation
                 ? Results.Text(observation, "application/json") : Results.NotFound());
+        group.MapGet("/{runId:guid}/impact", async (Guid org, Guid runId, PortalDb db, CancellationToken ct) =>
+            await ReadAsync(org, runId, db, ct) is { } observation
+                ? Results.Ok(Impact(JsonSerializer.Deserialize<Observation>(observation, Schema)!)) : Results.NotFound());
         group.MapPost("", RecordAsync);
     }
 
@@ -60,7 +66,13 @@ internal static class ConnectedServiceRunEndpoints
         if (length > MaxBodyBytes) return Results.StatusCode(413);
 
         Observation? record;
-        try { record = JsonSerializer.Deserialize<Observation>(buffer.AsSpan(0, length), Schema); }
+        try
+        {
+            using var document = JsonDocument.Parse(buffer.AsMemory(0, length), new JsonDocumentOptions { MaxDepth = Schema.MaxDepth });
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || root.TryGetProperty("incident", out var field) && field.ValueKind == JsonValueKind.Null) return Invalid();
+            record = root.Deserialize<Observation>(Schema);
+        }
         catch (JsonException) { return Invalid(); }
         if (record == null || !Valid(record, out var completed)) return Invalid();
         // Keep only the known fields, in their schema order. Reordered input keys and whitespace are immaterial.
@@ -79,7 +91,7 @@ internal static class ConnectedServiceRunEndpoints
         return Results.Text(canonical, "application/json", statusCode: 201);
     }
 
-    private static IResult Invalid() => Results.BadRequest(new { error = "Expected a complete v1 Orchard, PostgreSQL and Uptime Kuma qualification record." });
+    private static IResult Invalid() => Results.BadRequest(new { error = "Expected a complete v1 or v2 Orchard, PostgreSQL and Uptime Kuma qualification record." });
 
     private static IResult Replay(string existing, string incoming) => existing == incoming ? Results.Text(existing, "application/json") :
         Results.Conflict(new { error = "This run ID already has a different observation." });
@@ -87,7 +99,7 @@ internal static class ConnectedServiceRunEndpoints
     private static bool Valid(Observation run, out DateTimeOffset completed)
     {
         completed = default;
-        if (run.SchemaVersion != 1 || run.RunId == Guid.Empty || run.Route != "/health/live" ||
+        if (run.SchemaVersion is not (1 or 2) || (run.SchemaVersion == 2) != (run.Incident is not null) || run.RunId == Guid.Empty || run.Route != "/health/live" ||
             run.Platform is not ("linux/amd64" or "linux/arm64") || run.TablesBefore <= 5 || run.TablesAfter != run.TablesBefore ||
             !Instant(run.StartedUtc, out var last) || !Instant(run.CompletedUtc, out completed) ||
             run.Heartbeats.Length != 4) return false;
@@ -110,6 +122,21 @@ internal static class ConnectedServiceRunEndpoints
                 !Instant(beat.ObservedUtc, out var at) || at < last || at > completed) return false;
             last = at;
             lastId = beat.Id;
+        }
+        if (run.Incident is not { } incident) return true;
+        if (incident.Kind != "ProcessExitDrill" || incident.DesiredState != "Running" || incident.IntervalSeconds != 20 ||
+            incident.Samples.Length != 3) return false;
+        var lastCheck = last;
+        for (var i = 0; i < incident.Samples.Length; i++)
+        {
+            var sample = incident.Samples[i];
+            if (sample is null || sample.Id <= lastId || sample.Status != (i == 2 ? "Up" : "Down") ||
+                sample.ContainerId != services.Orchard.After || sample.ContainerState is not ("running" or "exited") ||
+                sample.Blog is not ("Unreachable" or "TitleVerified") || !Instant(sample.ObservedUtc, out var at) ||
+                !Instant(sample.CheckedUtc, out var check) || at < last || check < at || check < lastCheck || check > completed) return false;
+            last = at;
+            lastCheck = check;
+            lastId = sample.Id;
         }
         return true;
     }
