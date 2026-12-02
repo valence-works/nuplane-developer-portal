@@ -14,7 +14,7 @@ export function HostedResource({ root, token, target, hosted }: {
   const [busy, setBusy] = useState(false)
   const { registration, observation, registry } = hosted.inventory!
   const record = registration ?? accepted
-  const observed = !hosted.error && observation && observation.state !== 'Unavailable'
+  const observed = !hosted.error && observation && (observation.canRegister || observation.state !== 'Unavailable')
   const path = root + '/deployments/registration'
 
   async function submit(confirm?: RegistrationReview) {
@@ -41,8 +41,10 @@ export function HostedResource({ root, token, target, hosted }: {
       <div><dt className="font-semibold">Source</dt><dd>{record ? 'Registered with Packboat' : observed ? 'Discovered through provider observation' : 'Configured provider target'}</dd></div>
       <div><dt className="font-semibold">Lifecycle ownership</dt><dd>Externally managed Container App</dd></div>
       <div><dt className="font-semibold">Provider resource ID</dt><dd><code>{target.resourceId}</code></dd></div>
-      <div><dt className="font-semibold">Provider observation</dt><dd>{hosted.error || !observation || observation.state === 'Unavailable'
-        ? 'Current observation unavailable' : <>{observation.state === 'Serving' ? 'Serving' : 'No confirmed serving revision'} · {timestamp(observation.observedUtc)}</>}</dd></div>
+      <div><dt className="font-semibold">Provider observation</dt><dd>{hosted.error || !observation
+        ? 'Current observation unavailable' : <>{observation.state === 'Unavailable'
+          ? observation.canRegister ? 'Resource verified · runtime revision unavailable' : 'Current observation unavailable'
+          : observation.state === 'Serving' ? 'Serving' : 'No confirmed serving revision'} · {timestamp(observation.observedUtc)}</>}</dd></div>
       {registry && <div><dt className="font-semibold">Project registry</dt><dd>{registry.name} · {registry.provisioningOperationId
         ? 'Packboat-provisioned registry' : 'Registered registry connection'}</dd></div>}
       {record && <div><dt className="font-semibold">Local registration</dt>

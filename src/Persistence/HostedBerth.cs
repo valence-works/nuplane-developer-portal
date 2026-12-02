@@ -116,12 +116,20 @@ public sealed class AzureContainerApp(HttpClient http)
     public async Task<HostedObservation> ObserveAsync(AzureCloudScope scope, ContainerAppTarget target, TokenCredential credential, CancellationToken ct)
     {
         var snapshot = await TargetAsync(scope, target, credential, ct);
-        var observation = await ObserveAsync(scope, target, credential, snapshot, ct);
-        // Resource identity is verified by TargetAsync even when the app is stopped and
-        // there is no runtime revision. A changing provider configuration cannot be registered.
+        // A settled, independently verified app can be registered even with no readable release.
         var provisioning = (string?)snapshot.Properties["provisioningState"];
-        return observation with { ResourceVersion = provisioning is "Succeeded" or "Failed" or "Canceled"
-            ? snapshot.Version("Resource", scope.AppId(target), target.Container, provisioning, false) : null };
+        var resourceVersion = provisioning is "Succeeded" or "Failed" or "Canceled"
+            ? snapshot.Version("Resource", scope.AppId(target), target.Container, provisioning, false) : null;
+        try
+        {
+            var observation = await ObserveAsync(scope, target, credential, snapshot, ct);
+            return observation with { ResourceVersion = resourceVersion };
+        }
+        catch (HttpRequestException) when (resourceVersion is not null && !ct.IsCancellationRequested)
+        {
+            return new("Unavailable", null, null, null, null, null,
+                "Azure verified the Container App, but its runtime revision could not be read.", resourceVersion);
+        }
     }
 
     public async Task<HostedObservation> ObserveAsync(AzureCloudScope scope, ContainerAppTarget target, TokenCredential credential,
