@@ -6,8 +6,8 @@ import { AutomaticBuildWatch } from './AutomaticBuildWatch'
 import { projectViews, viewForOperation, type ProjectView } from '../workspace/navigation'
 import { NavIcon } from '../workspace/WorkspaceShell'
 
-export function BuildProject({ project, token, view, operationId, onSelect, packageAction, releaseAction, operationLink, projectPicker, canBuild, canPublish }: {
-  project: Project; token: string; view: ProjectView | 'packages' | 'workshop'; operationId: string | null;
+export function BuildProject({ project, subject, token, view, operationId, onSelect, packageAction, releaseAction, operationLink, projectPicker, canBuild, canPublish }: {
+  project: Project; subject: string | null; token: string; view: ProjectView | 'packages' | 'workshop'; operationId: string | null;
   onSelect: (kind: OperationKind, id: string, replace?: boolean) => void
   packageAction: (primary: boolean) => ReactNode; releaseAction: (id: string) => ReactNode
   operationLink: (kind: OperationKind, id: string, label: string) => ReactNode
@@ -221,7 +221,7 @@ export function BuildProject({ project, token, view, operationId, onSelect, pack
       <h1 className="wrap-anywhere">{project.name}</h1>
       {!inWorkshop && activePhase.kind === 'Plan' && canBuild && packageAction(!id)}
     </header>
-    {inWorkshop && <ReleaseWorkshop projectName={project.name} base={base} token={token} releaseAction={releaseAction}
+    {inWorkshop && <ReleaseWorkshop project={project} subject={subject} base={base} token={token} releaseAction={releaseAction}
       busy={busy} submitting={submitting} observing={Boolean(operationId && !selectionReady)} operation={operation}
       operationKind={operation?.kind} operationUnavailable={Boolean(operationId && selectionReady && !operation)}
       connection={connection} packageLabel={operation?.rootPackageId ?? undefined} requestError={error} stalePlan={stalePlan}

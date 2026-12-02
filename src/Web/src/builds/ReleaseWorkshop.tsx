@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import type { Operation } from '../api'
+import { useWorkshopSelection } from './workshopSelection'
+import type { Operation, Project } from '../api'
 import { stageLabels, type Connection } from './LiveWork'
-import { berthLabel, berthReserved, BerthInspector, CargoYard, useLocalBerth } from './WorkshopCargo'
+import { berthLabel, berthReserved, BerthInspector, CargoYard, dragCargoImage, imageDragType, useLocalBerth, type CargoReviewTarget } from './WorkshopCargo'
 import './release-workshop.css'
 
 const packageDragType = 'application/x-nuplane-workshop-package'
@@ -29,9 +30,10 @@ function isPackageDrag(event: DragEvent) {
   return event.dataTransfer.types.includes('Files') || event.dataTransfer.types.includes(packageDragType)
 }
 
-export function ReleaseWorkshop({ projectName, base, token, releaseAction, busy, submitting, observing, operation, operationKind, operationUnavailable,
+export function ReleaseWorkshop({ project, subject, base, token, releaseAction, busy, submitting, observing, operation, operationKind, operationUnavailable,
   connection, packageLabel, requestError, onReview, onBuild, stalePlan, onPublish, onInspect, onReconnect, children }: {
-  projectName: string
+  project: Project
+  subject: string | null
   base: string
   token: string
   releaseAction: (id: string) => ReactNode
@@ -56,7 +58,12 @@ export function ReleaseWorkshop({ projectName, base, token, releaseAction, busy,
   const [delivered, setDelivered] = useState<string>()
   const [target, setTarget] = useState<DropTarget>()
   const [fileError, setFileError] = useState('')
-  const [inspector, setInspector] = useState<'cargo' | 'berth'>()
+  const projectName = project.name
+  const { selection, update } = useWorkshopSelection('packboat.workshop.' + subject + base)
+  const inspector = selection.inspector
+  const setInspector = (inspector: 'cargo' | 'berth') => update({ inspector })
+  const reviewTarget = useRef<CargoReviewTarget>(null)
+  const [dragDigest, setDragDigest] = useState<string>()
   const inspectorPanel = useRef<HTMLDivElement>(null)
   const revealInspector = useRef(false)
   const picker = useRef<HTMLInputElement>(null)
@@ -229,7 +236,8 @@ export function ReleaseWorkshop({ projectName, base, token, releaseAction, busy,
         </div>
       </div>
       <div ref={registryStation} className="workshop-station workshop-later workshop-registry-station"
-        data-progress={registryPhase} tabIndex={-1} aria-labelledby={`${titleId}-registry`}>
+        data-progress={registryPhase} tabIndex={-1} aria-labelledby={`${titleId}-registry`}
+        draggable={Boolean(dragDigest)} onDragStart={event => dragCargoImage(event, reviewTarget.current?.digest)}>
         <span className="workshop-sprite workshop-sprite-registry" aria-hidden="true" />
         <div className="workshop-sign">
           <strong id={`${titleId}-registry`}>Cargo Yard</strong>
@@ -239,10 +247,23 @@ export function ReleaseWorkshop({ projectName, base, token, releaseAction, busy,
               onPublish()
             }}>Publish candidate</button>
             : <small>{registryStatus}</small>}
+          {dragDigest && <small className="workshop-drag-label" title={dragDigest}>Drag selected image · {dragDigest.slice(7, 19)}</small>}
           <button type="button" className="workshop-map-link" onClick={() => openInspector('cargo')}>View images</button>
         </div>
       </div>
-      <div className="workshop-station workshop-berth" data-occupied={Boolean(berth?.containerId)} data-status={runtime.error ? 'stale' : berth?.status}>
+      <div className="workshop-station workshop-berth" data-occupied={Boolean(berth?.containerId)} data-status={runtime.error ? 'stale' : berth?.status}
+        data-compatible={inspector === 'cargo' && Boolean(dragDigest)}
+        onDragOver={event => {
+          if (reviewTarget.current && event.dataTransfer.types.includes(imageDragType)) {
+            event.preventDefault()
+            event.dataTransfer.dropEffect = 'copy'
+          }
+        }}
+        onDrop={event => {
+          if (!event.dataTransfer.types.includes(imageDragType)) return
+          event.preventDefault()
+          if (reviewTarget.current?.digest === event.dataTransfer.getData(imageDragType)) reviewTarget.current.open()
+        }}>
         <div className="workshop-berth-art" aria-hidden="true">
           <span className="workshop-sprite workshop-sprite-image" />
           <i /><i />
@@ -278,8 +299,11 @@ export function ReleaseWorkshop({ projectName, base, token, releaseAction, busy,
       {requestError && <p className="notice" role="alert">{requestError}</p>}
     </footer>
     {inspector && <div ref={inspectorPanel} className="workshop-drawer" tabIndex={-1}>
+      {inspector === 'cargo' && !runtime.error && runtime.state?.enabled && runtime.state.canManage && !runtime.state.canLaunchHere &&
+        <p className="text-sm text-muted">Local Docker can launch only images published to the local registry.</p>}
       {runtime.actionError && <p role="alert" className="notice workshop-runtime-error">{runtime.actionError}</p>}
-      {inspector === 'cargo' ? <CargoYard base={base} releaseAction={releaseAction}
+      {inspector === 'cargo' ? <CargoYard project={project} selection={selection} update={update}
+        targetRef={reviewTarget} onTargetReady={setDragDigest} base={base} releaseAction={releaseAction}
         newestPublication={operation?.kind === 'Publish' && operation.status === 'Succeeded' ? operation.id : undefined}
         canLaunch={Boolean(!runtime.error && runtime.state?.enabled && runtime.state.canManage && runtime.state.canLaunchHere)} berthOccupied={Boolean(berthOccupied)}
         launchBusy={runtime.busy} onLaunch={async draft => {
