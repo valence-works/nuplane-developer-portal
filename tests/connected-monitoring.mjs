@@ -60,7 +60,13 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
       assert.equal(current.launch,launch)
       source = {projectId:null,localLaunchId:launch,target:current.target}
     }
-    const originalNetwork = docker('inspect','--format','{{json .NetworkSettings.Networks}}',run.containerId)
+    const readNetworks = () => docker('inspect','--format','{{json .NetworkSettings.Networks}}',run.containerId)
+    // Docker allocates a fresh endpoint ID and MAC on the deliberate stop/start below.
+    const configuredNetworks = snapshot => Object.fromEntries(Object.entries(JSON.parse(snapshot)).map(([name,network]) => [
+      name, {id:network.NetworkID, aliases:network.Aliases, links:network.Links, ipam:network.IPAMConfig, options:network.DriverOpts,
+        gatewayPriority:network.GwPriority},
+    ]))
+    const originalNetwork = readNetworks()
     await expect(await put('/services/' + service, {name:title,expectedRevision:0}), 201)
     await expect(await put('/environments/' + environment, {name:'Monitoring staging',expectedRevision:0}), 201)
     await expect(await put('/placements/' + application, { serviceId:service, environmentId:environment, ...source, hostedDeploymentId:null,expectedRevision:0 }), 201)
@@ -132,6 +138,7 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     assert.equal(gated.steps.find(s => s.id === 'connect').attempts,0)
     assert.equal(gated.relay,null)
     assert.equal(gated.firstRetainedSample.status,503)
+    assert.equal(readNetworks(),originalNetwork)
     await expect(await post(owner,berthApi + '/' + launch + '/stop'),202)
     await until(async () => (await get(berthApi)).run.status === 'Stopped','Application remained running')
     await unlink(flag('connect-before'))
@@ -184,6 +191,8 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     assertBindingResourcesSurvived(before,reloaded)
     await expect(await post(owner,berthApi + '/' + launch + '/restart'),202)
     await until(async () => { const {run:again} = await get(berthApi); return again.status === 'Running' && again.containerId === run.containerId },'Reviewed application instance did not restart')
+    const restartedNetwork = readNetworks()
+    assert.deepEqual(configuredNetworks(restartedNetwork),configuredNetworks(originalNetwork))
     await writeFile(flag('connect-unacknowledged'),'')
     await page.getByRole('button',{name:'Reconcile and resume'}).click()
     const uncertain = await until(async () => {const e = await get(execution); return e.status === 'Uncertain' && e},'Expected lost provider acknowledgement')
@@ -214,7 +223,8 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     assert.equal(recovered.availability.httpStatus,200)
     assert.equal(resources().containers.split('\n').length,2)
     assert.equal(resources().volumes.split('\n').length,2)
-    assert.equal(docker('inspect','--format','{{json .NetworkSettings.Networks}}',run.containerId),originalNetwork)
+    assert.equal(readNetworks(),restartedNetwork)
+    assert.equal(docker('inspect','--format','{{.HostConfig.NetworkMode}}',relayId),'container:' + run.containerId)
     assert.equal(docker('inspect','--format','{{.HostConfig.NetworkMode}}',monitor + 'monitor'),'none')
     await page.getByRole('link',{name:'Inspect connected system'}).waitFor()
     await page.getByText('Up · HTTP 200',{exact:true}).waitFor()
