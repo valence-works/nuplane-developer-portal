@@ -18,7 +18,13 @@ export type ProjectView = typeof projectViews[number]['view']
 export const resourceSections = { 'base-images': 'BaseImage', feeds: 'Feed', registries: 'Registry' } as const
 export type ResourceView = keyof typeof resourceSections
 export type WorkspaceView = typeof sections[number]['view'] | ProjectView | 'releases' | 'workshop' | 'harbor-review' | 'world' | 'marketplace' | 'access'
-export type WorkspaceLocation = { view: WorkspaceView; organization?: string; project?: string; operation?: string; environment?: string }
+export type HarborLocation = {
+  facility?: string; resource?: string; digest?: string; publication?: string
+  zoom?: number; study?: 'studies' | 'construction'; launch?: string; berthTab?: 'history'
+}
+export type WorkspaceLocation = {
+  view: WorkspaceView; organization?: string; project?: string; operation?: string; environment?: string; harbor?: HarborLocation
+}
 
 export function isProjectView(view: WorkspaceView): view is ProjectView {
   return projectViews.some(item => item.view === view)
@@ -39,6 +45,19 @@ export function readWorkspaceLocation(): WorkspaceLocation {
     project: query.get('project') ?? undefined,
     environment: query.get('environment') ?? undefined,
     operation: query.get('operation')?.toLowerCase(),
+    ...(view === 'harbor-review' && { harbor: readHarborLocation(query) }),
+  }
+}
+
+function readHarborLocation(query: URLSearchParams): HarborLocation {
+  const facility = query.get('facility') ?? undefined
+  const study = query.get('study')
+  const zoom = Number(query.get('zoom')) || (query.get('scale') === 'facility' ? 145 : undefined)
+  return {
+    facility, zoom, resource: query.get('resource') ?? undefined,
+    digest: query.get('digest')?.toLowerCase(), publication: query.get('publication') ?? undefined,
+    study: study === 'studies' || study === 'construction' ? study : undefined,
+    launch: query.get('launch') ?? undefined, berthTab: query.get('berthTab') === 'history' ? 'history' : undefined,
   }
 }
 
@@ -49,6 +68,21 @@ export function workspaceHref(route: WorkspaceLocation) {
   if (route.project) query.set('project', route.project)
   if (route.environment) query.set('environment', route.environment)
   if (route.operation) query.set('operation', route.operation)
+  if (route.view === 'harbor-review' && route.harbor) {
+    const { facility, resource, digest, publication, zoom, study, launch, berthTab } = route.harbor
+    if (facility) query.set('facility', facility)
+    if (resource) query.set('resource', resource)
+    if (facility === 'yard') {
+      if (digest) query.set('digest', digest)
+      if (publication) query.set('publication', publication)
+    }
+    if (!facility || facility === 'berth' || facility === 'berth-0') {
+      if (launch) query.set('launch', launch)
+      if (berthTab) query.set('berthTab', berthTab)
+    }
+    if (zoom) query.set('zoom', String(zoom))
+    if (study) query.set('study', study)
+  }
   const search = query.toString()
   return location.pathname + (search ? `?${search}` : '')
 }

@@ -64,3 +64,8 @@
   .harbor-map-tools,.harbor-zoom { left:10px; }.harbor-map-tools { top:10px; }.harbor-zoom { bottom:10px; }
   .harbor-layout-popover { left:10px;top:55px; }
 }
+
+.harbor-cargo .workshop-inspector { padding: 0; border-top: 0; }
+.harbor-cargo .workshop-cargo-list { max-height: 16rem; overflow: auto; }
+.harbor-cargo > .project-text-link { align-self: start; margin-top: 1rem; }
+.harbor-landmark[draggable=true], .harbor-label[draggable=true] { cursor: grab; }

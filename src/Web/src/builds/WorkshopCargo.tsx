@@ -100,7 +100,8 @@ export function useLocalBerth(base: string, token: string) {
   }
 }
 
-export function CargoYard({ base, project, selection, update, targetRef, onTargetReady, newestPublication, canLaunch, berthOccupied, launchBusy, onLaunch, releaseAction }: {
+export function CargoYard({ base, project, selection, update, targetRef, onTargetReady, newestPublication, canLaunch, berthOccupied, launchBusy, onLaunch, releaseAction, exactSelection, publication, onChooseImage, sourceBuildLink }: {
+  sourceBuildLink?: (id: string) => ReactNode; exactSelection?: boolean; publication?: string; onChooseImage?: (candidate: Candidate) => void
   project: Project; selection: WorkshopSelection; update: (patch: Partial<WorkshopSelection>) => void
   targetRef: Ref<CargoReviewTarget | null>; onTargetReady: (digest?: string) => void
   base: string; newestPublication?: string; canLaunch: boolean; berthOccupied: boolean; launchBusy: boolean
@@ -128,12 +129,18 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
     return () => abort.abort()
   }, [releases, newestPublication, revision])
 
+  const publicationMatch = publication ? cargo?.candidates?.find(candidate => candidate.id === publication &&
+    (!selection.digest || candidate.digest === selection.digest)) : undefined
   const byDigest = new Map<string, Candidate>()
   for (const candidate of cargo?.candidates ?? []) {
     if (!byDigest.has(candidate.digest)) byDigest.set(candidate.digest, candidate)
   }
+  if (publicationMatch) byDigest.set(publicationMatch.digest, publicationMatch)
   const images = [...byDigest.values()]
-  const selected = images.find(image => image.digest === selection.digest) ?? images.find(image => image.id === newestPublication) ?? images[0]
+  const digestMatch = images.find(image => image.digest === selection.digest)
+  const selected = publication ? publicationMatch : exactSelection && selection.digest ? digestMatch
+    : digestMatch ?? images.find(image => image.id === newestPublication) ?? images[0]
+  const missingSelection = Boolean(exactSelection && (selection.digest || publication) && !selected)
   const candidateId = selected?.id
 
   useEffect(() => {
@@ -159,6 +166,7 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
   const ready = Boolean(canLaunch && !error && !berthOccupied && !launchBusy && availabilityStatus === 'Available')
   function openReview() {
     if (!selected || !ready) return
+    onChooseImage?.(selected)
     update({ digest: selected.digest, review: currentReview ?? { id: crypto.randomUUID(), publicationId: selected.id,
       containerPort: 8080, appPath: selected.packageId.toLowerCase() === 'acme.hello' ? '/demo/hello' : '/' } })
     requestAnimationFrame(() => reviewHeading.current?.focus())
@@ -174,6 +182,7 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
       <button type="button" className="secondary" onClick={() => { setAvailability(undefined); setRevision(value => value + 1) }}>Refresh registry</button>
     </div>
     {error && <p className="notice" role="alert">{error}</p>}
+    {cargo && missingSelection && <p className="notice" role="status">This image is unavailable in this project’s published inventory.</p>}
     {!cargo ? !error && <p role="status">Loading images…</p> : !images.length ? <EmptyState title="Published images will appear here." icon="candidate" /> : <>
       <label className="grid max-w-md gap-1">Search images
         <input type="search" className="field" placeholder="Package, version, tag, or digest" value={filter}
@@ -184,7 +193,10 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
           <button type="button" className="workshop-crate" aria-pressed={candidate.digest === selected?.digest}
             draggable={ready && selected?.digest === candidate.digest}
             onDragStart={event => dragCargoImage(event, dragDigest === candidate.digest ? dragDigest : undefined)}
-            onClick={() => { if (candidate.digest !== selection.digest) update({ digest: candidate.digest, review: undefined }) }}>
+            onClick={() => {
+              if (candidate.digest !== selection.digest || (publication && publication !== candidate.id)) update({ digest: candidate.digest, review: undefined })
+              onChooseImage?.(candidate)
+            }}>
             <EntityIcon kind="candidate" size={48} />
             <span className="min-w-0">
               <strong className="block wrap-anywhere">{candidate.packageId} {candidate.version}</strong>
@@ -208,8 +220,8 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
               availabilityStatus === 'Unavailable' ? 'Registry availability unknown' : 'Checking registry…'}</StatusBadge></p>
         </div>
         <p className="text-sm text-muted">Published <time dateTime={selected.publishedUtc}>{new Date(selected.publishedUtc).toLocaleString()}</time></p>
-        <a className="project-text-link justify-self-start" href={workspaceHref({ view: 'builds', project: project.id,
-          organization: project.organizationId, operation: selected.buildId })}>View source build</a>
+        {sourceBuildLink ? sourceBuildLink(selected.buildId) : <a className="project-text-link justify-self-start" href={workspaceHref({ view: 'builds', project: project.id,
+          organization: project.organizationId, operation: selected.buildId })}>View source build</a>}
         <span className="text-sm wrap-anywhere">Published tag · <code>{tag(selected)}</code></span>
         <code className="text-sm wrap-anywhere">docker pull {image}</code>
         <div className="flex flex-wrap gap-2">
