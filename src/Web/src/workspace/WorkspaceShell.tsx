@@ -39,7 +39,7 @@ export function WorkspaceShell({ session, organization, organizations, projects,
 }) {
   const inProject = isProjectView(route.view) || route.view === 'workshop' || route.view === 'releases'
   const activeSection = inProject ? 'projects' : route.view
-  const sceneLabels: Partial<Record<WorkspaceView, string>> = { world: 'World', 'business-map': 'Business map', blueprint: 'Blueprint', marketplace: route.catalog === 'applications' ? 'Applications' : 'Ingredient catalog', 'harbor-review': 'Artisan Harbor', access: 'Organization access' }
+  const sceneLabels: Partial<Record<WorkspaceView, string>> = { world: 'World', 'business-map': 'Business map', 'system-configuration': 'Environments and services', blueprint: 'Blueprint', marketplace: route.catalog === 'applications' ? 'Applications' : 'Ingredient catalog', 'harbor-review': 'Artisan Harbor', access: 'Organization access' }
   const label = sceneLabels[route.view]
     ?? projectNavigation.find(item => item.view === route.view)?.label ?? sections.find(item => item.view === route.view)?.label ?? 'Projects'
   const canManageAccess = session.canProvisionOrganizations || organization?.role === 'Owner'
@@ -47,7 +47,7 @@ export function WorkspaceShell({ session, organization, organizations, projects,
     {label:'World',view:'world',current:route.view==='world'},
     ...(project ? [{label:'Harbor',view:'harbor-review' as const,current:route.view==='harbor-review'}] : []),
     {label:'Business map',view:'business-map',current:route.view==='business-map'},
-    {label:'Workbench',view:project?'project':'projects',current:inProject || sections.some(item => item.view === route.view)},
+    {label:'Workbench',view:project?'project':'projects',current:inProject || route.view==='system-configuration' || sections.some(item => item.view === route.view)},
     {label:'Marketplace',view:'marketplace',current:route.view==='marketplace'},
   ]
   function navigateTo(view: WorkspaceView): WorkspaceLocation {
