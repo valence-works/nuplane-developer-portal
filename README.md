@@ -1,4 +1,4 @@
-# Nuplane Developer Portal
+# Packboat
 
 **Turn a versioned NuGet package and CShells settings into a verified container image.** Review the image plan, follow the build in real time, and publish a candidate you can pull by digest.
 
@@ -15,9 +15,9 @@
 | **Build and verify** | Start the build after reviewing the plan. **Live work** shows queued and executing operations, the current stage, and streaming logs. |
 | **Publish and run** | Publish the verified candidate to the registry, then copy its digest-pinned Docker commands. The sample HTTP feature serves `/demo/hello`. |
 
-![Nuplane portal in dark mode showing the published Acme.Hello candidate, its digest-pinned Docker commands, and live work history](docs/images/portal-candidate.png)
+![Packboat project workspace showing a published Acme.Hello candidate and its digest-pinned Docker commands](docs/images/portal-candidate.png)
 
-The local preview runs the complete workflow with two sample organizations and a local registry. The Azure pilot uses private Blob Storage and Azure Container Registry, with an isolated Linux runner per Batch job.
+The local preview runs this workflow with two sample organizations and a local registry. The Azure pilot uses private Blob Storage and Azure Container Registry, with an isolated Linux runner per Batch job. With an authorized cloud connection, organization owners can preview and approve a new Azure Container Registry and deploy a verified image digest to a connected Azure Container App.
 
 ## Run locally
 
