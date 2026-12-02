@@ -21,6 +21,8 @@ const images = {
     arm64: 'sha256:40531fec1d263ba23e07325de2fe32a21a9631e058e2393de9afd5f92a0dacc7' }
 }
 const id = randomUUID()
+const startedUtc = new Date().toISOString()
+const route = '/health/live'
 const stem = 'pb-qualification-' + id
 const dir = await mkdtemp(join(tmpdir(), 'packboat-connected-apps-'))
 const evidence = new URL('../.artifacts/connected-applications/' + id + '/', import.meta.url)
@@ -34,13 +36,35 @@ function docker(args, env = {}) {
 function start(args, env) { const result = docker(['run', '-d', '--label', 'io.packboat.qualification=' + id, ...args], env); containers.add(result); return result }
 function remove(container) { docker(['rm', '-f', container]); containers.delete(container) }
 function volume(suffix) { const name = docker(['volume', 'create', '--label', 'io.packboat.qualification=' + id, stem + '-' + suffix]); volumes.push(name); return name }
+function service(container, image, volumeName, destination) {
+  // Select only provider identifiers. The full container config includes application credentials.
+  const actual = docker(['inspect','--format','{{.Id}} {{.Config.Image}} {{.Image}}',container]).split(' ')
+  assert.match(actual[0],/^[a-f0-9]{64}$/)
+  assert.equal(actual[0],container)
+  assert.equal(actual[1],image)
+  assert.match(actual[2],/^sha256:[a-f0-9]{64}$/)
+  const mountInfo = '{{range .Mounts}}{{if eq .Destination "' + destination + '"}}{{.Type}} {{.Name}} {{.RW}}{{end}}{{end}}'
+  assert.equal(docker(['inspect','--format',mountInfo,container]), 'volume ' + volumeName + ' true')
+  const claim = docker(['volume','inspect','--format','{{.Name}} {{index .Labels "io.packboat.qualification"}} {{.CreatedAt}}',volumeName]).split(' ')
+  assert.equal(claim[0],volumeName)
+  assert.equal(claim[1],id)
+  assert.ok(Number.isFinite(Date.parse(claim[2])))
+  return {container,image,imageId:actual[2],volume:claim[0],volumeCreated:claim[2]}
+}
+function replacement(original, next) {
+  assert.notEqual(next.container,original.container)
+  for (const key of ['image','imageId','volume','volumeCreated']) assert.equal(next[key],original[key])
+  return {image:original.image,before:original.container,after:next.container,volume:original.volume}
+}
 const mount = (name, path, ro = false) => ['--mount', 'type=volume,source=' + name + ',target=' + path + (ro ? ',readonly' : '')]
 async function until(label, action, timeout = 120000) {
   const end = Date.now() + timeout
   do { try { const result = await action(); if (result) return result } catch {} await delay(500) } while (Date.now() < end)
   throw Error('Timed out waiting for ' + label)
 }
-const arch = docker(['version', '--format', '{{.Server.Arch}}'])
+const platform = docker(['version', '--format', '{{.Server.Os}}/{{.Server.Arch}}'])
+assert.ok(['linux/arm64','linux/amd64'].includes(platform))
+const arch = platform.split('/')[1]
 assert.ok(Object.hasOwn(images.kuma, arch))
 const python = template.artifact + '@' + template.images['linux/' + arch]
 const kumaImage = 'louislam/uptime-kuma@' + images.kuma[arch]
@@ -70,16 +94,23 @@ try {
   await completeOrchardSetup(endpoint(),site)
   const siteReady = () => until('Blog site backed by PostgreSQL',async () => (await pageText(endpoint()))?.includes(site))
   await siteReady()
-  const tables = Number(sql("select count(*) from pg_tables where schemaname='public'"))
+  const tableCount = () => Number(sql("select count(*) from pg_tables where schemaname='public'"))
+  const tables = tableCount()
   assert.ok(tables > 5)
   console.log('Orchard 3.0.1 served its configured Blog, with', tables, 'PostgreSQL application tables.')
   const appNetworks = () => docker(['inspect','--format','{{json .NetworkSettings.Networks}}',app])
   const before = appNetworks()
   const relay = () => start(['--network','container:' + app,'--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',
-    ...mount(binding,'/binding'),python,'python','-IBuc',probe,'80','/health/live'])
+    ...mount(binding,'/binding'),python,'python','-IBuc',probe,'80',route])
   let origin = relay()
   const kuma = () => start(['--network','none',...mount(history,'/app/data'),'-e','UPTIME_KUMA_DB_TYPE=sqlite',kumaImage])
   let monitor = kuma()
+  const captureServices = () => ({
+    orchard:service(app,images.orchard,appdata,'/app/App_Data'),
+    postgres:service(database,images.postgres,pgdata,'/var/lib/postgresql/data'),
+    kuma:service(monitor,kumaImage,history,'/app/data'),
+  })
+  const originals = captureServices()
   const frontend = () => start(['--network','container:' + monitor,'--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',
     ...mount(binding,'/binding',true),python,'python','-IBuc',bridge])
   let local = frontend()
@@ -115,26 +146,51 @@ try {
   // Read only the monitor's own state. Its UI created the check and its scheduler wrote every heartbeat.
   const historySql=statement=>docker(['exec',monitor,'node','-e',
     "const d=new(require('@louislam/sqlite3').Database)('/app/data/kuma.db',1);d.all(process.argv[1],(e,r)=>{if(e)process.exitCode=1;else console.log(JSON.stringify(r));d.close()})",statement])
-  async function observed(expected,after=0) { return until('Kuma heartbeat ' + expected,()=>{
-    const [row]=JSON.parse(historySql('SELECT id,status FROM heartbeat WHERE monitor_id=1 ORDER BY id DESC LIMIT 1'))
-    return row?.status===expected && row.id>after ? row.id : null
-  }) }
-  const up=await observed(1)
+  // Kuma stores UTC times in SQLite. Normalize the provider value to ISO UTC while reading.
+  const heartbeatColumns = "id,status,strftime('%Y-%m-%dT%H:%M:%fZ',time) AS observedUtc"
+  const rows = suffix => JSON.parse(historySql('SELECT ' + heartbeatColumns + ' FROM heartbeat WHERE monitor_id=1 ' + suffix))
+  async function observed(expected,after=0) {
+    return until('Kuma heartbeat ' + expected,() => {
+      const [row] = rows('ORDER BY id DESC LIMIT 1')
+      return row?.status === expected && row.id > after ? row : null
+    })
+  }
+  const up = await observed(1)
   await page.screenshot({path:new URL('monitor-up.png',evidence).pathname})
   assert.equal(appNetworks(),before)
   assert.equal(docker(['inspect','--format','{{.HostConfig.NetworkMode}}',monitor]),'none')
-  docker(['stop',app]); const down=await observed(0,up)
+  docker(['stop',app]); const down=await observed(0,up.id)
   await page.screenshot({path:new URL('monitor-down.png',evidence).pathname})
   remove(origin);remove(app);remove(database)
-  database=pg();await until('retained PostgreSQL tables',()=>Number(sql("select count(*) from pg_tables where schemaname='public'"))===tables)
+  database=pg()
+  await until('retained PostgreSQL tables',() => tableCount() === tables)
   app=orchard();await siteReady();origin=relay()
-  const recovered=await observed(1,down)
+  const recovered=await observed(1,down.id)
   remove(local);remove(monitor);monitor=kuma();local=frontend()
-  const reopened=await observed(1,recovered)
-  assert.equal(JSON.parse(historySql('SELECT COUNT(*) AS n FROM heartbeat WHERE id IN (' + [up,down,recovered].join(',') + ')'))[0].n,3)
+  const reopened=await observed(1,recovered.id)
+  const phases = {initial:up,outage:down,recovered,reopened}
+  const saved = Object.values(phases)
+  assert.deepEqual(rows('AND id IN (' + saved.map(row => row.id).join(',') + ') ORDER BY id'),saved)
+  const heartbeats = Object.entries(phases).map(([phase,row]) => ({
+    phase,id:row.id,status:row.status === 1 ? 'Up' : 'Down',observedUtc:row.observedUtc,
+  }))
+  const replacements = captureServices()
+  const services = Object.fromEntries(Object.keys(originals).map(key => [key,replacement(originals[key],replacements[key])]))
+  assert.equal(new Set(Object.values(services).flatMap(s => [s.before,s.after])).size,6)
+  const tablesAfter = tableCount()
+  assert.equal(tablesAfter,tables)
   await page.reload();await login();await page.goto(dashboard+'/dashboard/1');await page.getByText('Orchard availability',{exact:true}).last().waitFor()
   await page.screenshot({path:new URL('monitor-recovered.png',evidence).pathname})
-  await writeFile(new URL('receipt.json',evidence),JSON.stringify({platform:'linux/'+arch,orchardPlatform:'linux/amd64',images:{postgres:images.postgres,orchard:images.orchard,kuma:kumaImage,relay:python},tables,heartbeatIds:{up,down,recovered,reopened},kumaConfiguration:'upstream dashboard',kumaDatabase:'SQLite',appDatabase:'PostgreSQL'},null,2))
+  await writeFile(new URL('receipt.json',evidence),JSON.stringify({platform:'linux/'+arch,orchardPlatform:'linux/amd64',images:{postgres:images.postgres,orchard:images.orchard,kuma:kumaImage,relay:python},tables,heartbeatIds:{up:up.id,down:down.id,recovered:recovered.id,reopened:reopened.id},kumaConfiguration:'upstream dashboard',kumaDatabase:'SQLite',appDatabase:'PostgreSQL'},null,2))
+  const completedUtc = new Date().toISOString()
+  let previous = startedUtc
+  for (const heartbeat of heartbeats) {
+    assert.equal(new Date(heartbeat.observedUtc).toISOString(),heartbeat.observedUtc)
+    assert.ok(heartbeat.observedUtc > previous && heartbeat.observedUtc <= completedUtc,'Kuma observation outside its run interval')
+    previous = heartbeat.observedUtc
+  }
+  await writeFile(new URL('observation.json',evidence),JSON.stringify({schemaVersion:1,runId:id,startedUtc,completedUtc,platform,
+    services,route,tablesBefore:tables,tablesAfter,heartbeats},null,2))
   console.log('Kuma recorded UP, DOWN and UP through the selected endpoint. Replacements retained the Blog, PostgreSQL tables and Kuma history.',evidence.pathname)
 } finally {
   await browser?.close()
