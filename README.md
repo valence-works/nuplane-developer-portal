@@ -12,7 +12,7 @@ Packboat gives a project two ways to work. In **Harbor**, select a Workshop to o
 
 Workspace members enter **World** after signing in. Operators without an organization open organization setup. A new workspace starts on an empty sea. Create a browser-local island linked to an accessible project, then enter its Harbor. **Marketplace** lets you assemble a sample ingredient recipe for review. Actual package selection and builds use the project’s Package library and build plan. Use **Workbench** to go straight to an existing project. Saved project and operation links open the corresponding technical view. [Implementation screenshots](docs/reviews/handcrafted-portal/README.md) · [Approved application design](https://github.com/valence-works/packboat/pull/30)
 
-When an organization grows beyond the Harbor’s two visible Workshops, use **Layout → More projects** or **Switch project** to search the remaining projects by name or ID. [District layout and capacity](docs/discovery/expandable-districts.md)
+When an organization grows beyond the Harbor’s two visible Workshops, open **Layout → More projects** or **Switch project** to reach another project. Larger lists support search by name or ID. [District layout and capacity](docs/discovery/expandable-districts.md)
 
 ## From package to running image
 
