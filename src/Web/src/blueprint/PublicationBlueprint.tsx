@@ -11,6 +11,7 @@ type Trace = {
   planId: string; buildId: string; publicationId: string; image: string; digest: string
   package: { id: string; version: string; sha512: string }; platform: string | null; baseImageDigest: string | null
   settingsHash: string | null; shells: Shell[]; declaredRoutes: { feature: string; method: string; path: string }[] | null
+  endpoints: { shell: string; feature: string; method: string; path: string }[]
   deployment: { id: string; status: string; revision: string | null } | null
 }
 type Node = 'package' | 'shell' | 'manifest' | 'build' | 'publication' | 'deployment'
@@ -48,8 +49,7 @@ export default function PublicationBlueprint({ project, route, navigate }: {
     onClick={() => setSelected(key)}><EntityIcon kind={nodes[key].icon} size={52}/><span><strong>{nodes[key].label}</strong><small>{detail}</small></span></button>
   const link = (view: WorkspaceLocation['view'], operation: string, label: string) =>
     <WorkspaceLink route={{...route,view,operation,deployment:undefined}} navigate={navigate} className="secondary">{label}</WorkspaceLink>
-  const shellRoutes = trace?.shells.flatMap(shell => (trace.declaredRoutes ?? []).filter(r => shell.features.includes(r.feature))
-    .map(r => ({shell:shell.name,feature:r.feature,method:r.method,path:'/' + [shell.path,r.path].map(part => part?.replace(/^\/+|\/+$/g,'')).filter(Boolean).join('/')}))) ?? []
+
 
   return <section className="publication-blueprint" aria-label="Publication Blueprint">
     <header className="blueprint-header"><div className="pb-entity-heading"><EntityIcon kind="blueprint" size={50}/><div>
@@ -69,7 +69,7 @@ export default function PublicationBlueprint({ project, route, navigate }: {
               {trace.deployment && <><span className="blueprint-edge">↓ deploys</span>{nodeButton('deployment',trace.deployment.status)}</>}</section>
           </div>
           <section className="blueprint-routes" aria-label="Declared endpoints"><h2>Declared endpoints</h2>
-            {shellRoutes.length ? <ul>{shellRoutes.map(r => <li key={JSON.stringify(r)}><EntityIcon kind="endpoint" size={30}/>
+            {trace.endpoints.length ? <ul>{trace.endpoints.map(r => <li key={JSON.stringify(r)}><EntityIcon kind="endpoint" size={30}/>
               <div><code>{r.method} {r.path}</code><small>{r.shell} shell · {r.feature} feature · {trace.package.id}</small></div></li>)}</ul>
               : <p>{trace.declaredRoutes?.length ? 'No recorded shell enables the declared routes.' : 'This plan has no route declarations from the root package.'}</p>}
           </section>

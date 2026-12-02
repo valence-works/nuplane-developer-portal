@@ -39,11 +39,16 @@ internal static class BlueprintEndpoint
             receipt = new(row.Id, row.Status.ToString(), row.Result is null ? null : PortalJson.Decode<DeploymentResult>(row.Result).Revision);
         }
         using var settings = JsonDocument.Parse(input.ShellSettings);
-        var shells = Property(Property(settings.RootElement, "CShells"), "Shells");
+        var shells = ReadShells(Property(Property(settings.RootElement, "CShells"), "Shells"));
+        var endpoints = from shell in shells
+            from route in planned.DeclaredRoutes ?? []
+            where shell.Features.Contains(route.Feature, StringComparer.OrdinalIgnoreCase)
+            select new { Shell = shell.Name, route.Feature, route.Method,
+                Path = "/" + string.Join('/', new[] { shell.Path?.Trim('/'), route.Path.Trim('/') }.Where(part => !string.IsNullOrEmpty(part))) };
         return Results.Ok(new { PublicationId = id, chain.BuildId, chain.PlanId, Image = image, Digest = digest,
             Package = new { Id = input.NuGetId, input.Version, input.Sha512 },
             Platform = String(manifest, "platform"), BaseImageDigest = String(manifest, "baseImageDigest"),
-            SettingsHash = String(manifest, "shellSettingsSha256"), Shells = ReadShells(shells), planned.DeclaredRoutes,
+            SettingsHash = String(manifest, "shellSettingsSha256"), Shells = shells, Endpoints = endpoints, planned.DeclaredRoutes,
             Deployment = receipt });
     }
 
@@ -57,8 +62,13 @@ internal static class BlueprintEndpoint
             return new Shell(shell.Name, String(routing, "Path"), enabled);
         }).ToArray();
 
-    private static JsonElement Property(JsonElement parent, string name) =>
-        parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) ? value : default;
+    private static JsonElement Property(JsonElement parent, string name)
+    {
+        if (parent.ValueKind == JsonValueKind.Object)
+            foreach (var item in parent.EnumerateObject())
+                if (string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase)) return item.Value;
+        return default;
+    }
     private static string? String(JsonElement parent, string name) =>
         Property(parent, name) is { ValueKind: JsonValueKind.String } element ? element.GetString() : null;
     private sealed record Shell(string Name, string? Path, string[] Features);
