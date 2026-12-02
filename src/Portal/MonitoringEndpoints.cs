@@ -204,7 +204,8 @@ internal static class MonitoringEndpoints
         if (record.ApprovedUtc == null || record.Status == "NeedsReview") throw new ReviewProblem("Review the current application and target before deploying.");
         if (record.RequestedBy != Actor(http).Id) throw new ReviewProblem("Only the owner who approved this deployment can resume it.");
         await db.MonitoringExecutions.Where(e => e.OrganizationId == org && e.Id == id && (e.Status == "Failed" || e.Status == "Uncertain"))
-            .ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, "Pending").SetProperty(e => e.Revision, e => e.Revision + 1), ct);
+            .ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, "Pending").SetProperty(e => e.Detail, (string?)null)
+                .SetProperty(e => e.Revision, e => e.Revision + 1), ct);
         return Results.Accepted(value: new { record.Id });
     }
 }

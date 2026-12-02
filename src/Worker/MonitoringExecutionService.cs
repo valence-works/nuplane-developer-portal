@@ -94,7 +94,7 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
             }
             if (observation.State != "Succeeded" || string.IsNullOrEmpty(observation.ProviderId))
             {
-                await StopAsync(db, record, step, observation.State == "Conflict" ? "NeedsReview" : "Uncertain",
+                await StopAsync(db, record, step, observation.State switch { "Conflict" => "NeedsReview", "Failed" => "Failed", _ => "Uncertain" },
                     observation.Detail ?? "Review the observed resource before continuing.", ct);
                 return true;
             }
