@@ -10,6 +10,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { proveAzureProvisioning } from './azure-provisioning.mjs'
+import { proveHarborContext } from './harbor-context.mjs'
 import { provePortalWorld } from './portal-world.mjs'
 import { proveWorkshopBuild } from './workshop-build.mjs'
 
@@ -730,7 +731,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await reviewPage.setViewportSize({ width: 1440, height: 1000 })
   const projectMarker = mesh.locator(`button[data-project-id="${developer.project.id}"]`)
   await projectMarker.focus(); await reviewPage.keyboard.press('Enter')
-  await harbor.getByRole('button', { name: 'Open workbench' }).click()
+  await harbor.getByRole('link', { name: 'Open workbench' }).click()
   assert.equal(new URL(reviewPage.url()).searchParams.get('project'), developer.project.id)
   await reviewPage.getByRole('region', { name: 'Operation details' }).waitFor()
   await reviewPage.goBack()
@@ -971,7 +972,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(await newWorkshop.getAttribute('data-site'), 'secondWorkshop')
   await captureLane('harbor-after-project.png')
   await newWorkshop.click()
-  await growthPage.getByRole('button', { name: 'Open workbench', exact: true }).click()
+  await growthPage.getByRole('link', { name: 'Open workbench', exact: true }).click()
   await growthPage.getByRole('heading', { name: configured.name, exact: true }).waitFor()
   assert.equal(new URL(growthPage.url()).searchParams.get('project'), configured.id)
   await growthPage.goto(laneUrl(configured.id))
@@ -1311,6 +1312,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
 
   assert.equal((await command(developer, redeemPath, { token: additionalOwnerInvite.token })).status(), 410)
   console.log(`${provider}: membership roles, build and publish permissions, invitation revocation, and tenant access removal passed.`)
+
+  await proveHarborContext({ owner, outsider: contoso, login, portalUrl, publication: publishId, buildId, planId, image, directory, containers, until })
+  console.log(`${provider}: scoped Harbor deep links, browser history, keyboard and drag review, and a real digest-pinned Harbor launch passed.`)
 
   const runnerAssembly = resolve(root, 'src/Runner/bin/Debug/net10.0/Nuplane.Portal.Runner.dll')
   const nodeWorkspace = resolve(directory, 'batch-workspace')

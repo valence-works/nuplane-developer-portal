@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useState, type DragEvent, type ReactNode, type Ref } from 'react'
-import { request, type Project } from '../api'
+import { HttpError, request, type Project } from '../api'
 import { EmptyState, EntityIcon, StatusBadge } from '../design/Primitives'
-import { workspaceHref } from '../workspace/navigation'
+import { readWorkspaceLocation, workspaceHref } from '../workspace/navigation'
 import type { WorkshopSelection } from './workshopSelection'
 
 export const imageDragType = 'application/x-packboat-image-digest'
@@ -36,6 +36,7 @@ const berthLabels: Record<BerthRun['status'], string> = {
   Stopped: 'Stopped', Exited: 'Exited', Failed: 'Launch needs attention', Removing: 'Removing container', Removed: 'Removed',
   Dead: 'Dead', Paused: 'Paused', Restarting: 'Restarting', Unknown: 'Unknown',
 }
+const denied = (error: unknown) => error instanceof HttpError && [401, 403, 404].includes(error.status)
 const message = (error: unknown) => error instanceof Error ? error.message : 'The request failed.'
 export const berthLabel = (run?: BerthRun | null) => run ? berthLabels[run.status] : 'Empty'
 
@@ -62,6 +63,7 @@ export function useLocalBerth(base: string, token: string) {
         if (value.enabled) timer = setTimeout(read, value.run && activeStatuses.has(value.run.status) ? 700 : 2500)
       } catch (reason) {
         if (abort.signal.aborted) return
+        if (denied(reason)) { setState(undefined); setActionError('') }
         setError(message(reason))
         timer = setTimeout(read, 3500)
       }
@@ -110,13 +112,14 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
   const [cargo, setCargo] = useState<Cargo>()
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('')
-  const [page, setPage] = useState(0)
+  const [page, setPage] = useState<number>()
   const reviewHeading = useRef<HTMLHeadingElement>(null)
   const { review } = selection
   const setReview = (review?: BerthRun['launch']) => update({ review })
   const [availability, setAvailability] = useState<{ id: string; status: Availability }>()
   const [revision, setRevision] = useState(0)
   const releases = base + '/releases'
+  const context = { project: project.id, organization: project.organizationId, environment: readWorkspaceLocation().environment }
 
   useEffect(() => {
     const abort = new AbortController()
@@ -124,7 +127,9 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
     void request<Cargo>(releases, { signal: abort.signal }).then(value => {
       if (!abort.signal.aborted) setCargo(value)
     }, reason => {
-      if (!abort.signal.aborted) setError(message(reason))
+      if (abort.signal.aborted) return
+      if (denied(reason)) { setCargo(undefined); setAvailability(undefined) }
+      setError(message(reason))
     })
     return () => abort.abort()
   }, [releases, newestPublication, revision])
@@ -158,7 +163,9 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
   const filtered = images.filter(image => `${image.packageId} ${image.version} ${tag(image)} ${image.digest} ${image.digest === cargo?.stableDigest ? 'stable' : ''}`
     .toLowerCase().includes(filter.trim().toLowerCase()))
   const pageSize = 12
-  const activePage = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1))
+  const selectedPage = exactSelection && selected ? Math.floor(Math.max(0, filtered.indexOf(selected)) / pageSize) : 0
+  const activePage = Math.min(page ?? selectedPage, Math.max(0, Math.ceil(filtered.length / pageSize) - 1))
+  useEffect(() => { setPage(undefined) }, [selection.digest, publication])
   const availabilityStatus = candidateId && availability?.id === candidateId ? availability.status : undefined
   const image = selected && cargo?.destination ? `${cargo.destination}@${selected.digest}` : undefined
   const currentReview = review?.publicationId === candidateId ? review : undefined
@@ -220,8 +227,12 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
               availabilityStatus === 'Unavailable' ? 'Registry availability unknown' : 'Checking registry…'}</StatusBadge></p>
         </div>
         <p className="text-sm text-muted">Published <time dateTime={selected.publishedUtc}>{new Date(selected.publishedUtc).toLocaleString()}</time></p>
-        {sourceBuildLink ? sourceBuildLink(selected.buildId) : <a className="project-text-link justify-self-start" href={workspaceHref({ view: 'builds', project: project.id,
-          organization: project.organizationId, operation: selected.buildId })}>View source build</a>}
+        {sourceBuildLink ? sourceBuildLink(selected.buildId) : <a className="project-text-link justify-self-start"
+          href={workspaceHref({ ...context, view: 'builds', operation: selected.buildId })}>View source build</a>}
+        {exactSelection ? <a className="project-text-link justify-self-start"
+          href={workspaceHref({ ...context, view: 'candidates', operation: selected.id })}>Open publication in Workbench</a> :
+          <a className="project-text-link justify-self-start" href={workspaceHref({ ...context, view: 'harbor-review',
+            harbor: { facility: 'yard', digest: selected.digest, publication: selected.id } })}>Show image in Harbor</a>}
         <span className="text-sm wrap-anywhere">Published tag · <code>{tag(selected)}</code></span>
         <code className="text-sm wrap-anywhere">docker pull {image}</code>
         <div className="flex flex-wrap gap-2">

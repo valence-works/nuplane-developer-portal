@@ -35,7 +35,7 @@ export function HarborArtReview({ project, workshopLayout, layoutScope, base, ru
   const zoom = scales.find(value => value === harbor.zoom) ?? 100
   const [pan, setPan] = useState(origin)
   const [labels, setLabels] = useState(true)
-  const showLayout = harbor.study === 'construction'
+  const [showLayout, setShowLayout] = useState(harbor.study === 'construction')
   const showStudies = harbor.study === 'studies'
   const observed = observeBerth(runtime.state, Boolean(runtime.error))
   const status = observed ? phaseLabels[observed.phase] : 'Connecting'
@@ -100,11 +100,11 @@ export function HarborArtReview({ project, workshopLayout, layoutScope, base, ru
     const next = grow ? extendQuay(current) : restoreDistrict({ ...current, quayBays: current.quayBays - 1 })
     try { localStorage.setItem(key, JSON.stringify(next)); setStorageError(false) } catch { setStorageError(true) }
     setLayout(next)
-    goHarbor({ facility: next.quayBays === 1 ? 'berth' : 'berth-' + (next.quayBays - 1), zoom: next.quayBays > 3 ? 65 : 100, study: 'construction' }, true)
+    goHarbor({ facility: next.quayBays === 1 ? 'berth' : 'berth-' + (next.quayBays - 1), zoom: next.quayBays > 3 ? 65 : 100 }, true)
     setPan(origin)
   }
   if (showStudies) return <section className="harbor-studies" aria-label="Illustrated Berth state comparison">
-    <header><div><p className="pb-kicker">Visual reference</p><h1>Berth studies</h1></div><button type="button" className="secondary" onClick={() => setStudy('construction')}>Return to Harbor</button></header>
+    <header><div><p className="pb-kicker">Visual reference</p><h1>Berth studies</h1></div><button type="button" className="secondary" onClick={() => setStudy(undefined)}>Return to Harbor</button></header>
     <ul>{stateStudies.map(study => <li key={study.observation.phase}><BerthArtwork {...study.observation}/><h3>{phaseLabels[study.observation.phase]}</h3><p>{study.caption}</p></li>)}</ul>
   </section>
   return <section className="harbor-content" aria-label="Artisan Harbor">
@@ -113,7 +113,7 @@ export function HarborArtReview({ project, workshopLayout, layoutScope, base, ru
         dragDigest={selected?.placement.kind === 'yard' ? dragDigest : undefined} onDropImage={digest => {
           if (cargoTarget.current?.digest === digest) cargoTarget.current.open()
         }}/>
-      <div className="harbor-map-tools"><button type="button" aria-expanded={showLayout} aria-controls="harbor-layout" onClick={() => setStudy(showLayout ? undefined : 'construction')}>Layout</button>
+      <div className="harbor-map-tools"><button type="button" aria-expanded={showLayout} aria-controls="harbor-layout" onClick={() => setShowLayout(!showLayout)}>Layout</button>
         <button type="button" aria-pressed={labels} onClick={() => setLabels(!labels)}>Labels</button></div>
       {showLayout && <div id="harbor-layout" className="harbor-layout-popover" role="region" aria-label="Harbor layout">
         <label>Facility<select aria-label="Facility" value={selected?.placement.id ?? ''} onChange={event => choose(event.target.value)}>{sites.map(site => <option key={site.placement.id} value={site.placement.id}>{site.title}</option>)}</select></label>

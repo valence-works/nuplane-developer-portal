@@ -244,7 +244,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
             <div className="flex flex-wrap items-center gap-2">
               <EntityIcon kind={activePhase.kind === 'Plan' ? 'manifest' : activePhase.kind === 'Build' ? 'build' : 'candidate'} size={36}/><h2 ref={operationHeading} tabIndex={-1}>{heading}</h2>
               {operation && harborLink(operation)}
-          {id && <span aria-live="polite" data-testid="operation-status">
+              {id && <span aria-live="polite" data-testid="operation-status">
                 {operation?.result?.automaticReviewReason ? 'Needs explicit build' : operation
                   ? <ProgressBadge status={operation.status} stage={operation.stage} />
                   : selectionReady ? 'Operation unavailable' : loadingMessage}
