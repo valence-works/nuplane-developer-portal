@@ -1,6 +1,6 @@
 # Packboat application review
 
-These are browser captures of the signed-in local application. The main walkthrough uses Acme Engineering. The stopped Berth and project-growth sequence use the isolated Pilot Engineering end-to-end fixture. The same navigation, entity artwork and project context carry across World, Harbor, Workbench and Marketplace. The owner approved these implementation screens on 2 December 2026. Workspace members enter World after signing in. Operators without an organization open organization setup. [Review pull request](https://github.com/valence-works/packboat/pull/30) · [Visual milestone](https://github.com/valence-works/packboat/issues/17)
+These are browser captures of the signed-in local application. The main walkthrough uses Acme Engineering. The stopped Berth and project-growth sequence use the isolated Pilot Engineering end-to-end fixture. The same navigation, entity artwork and project context carry across World, Harbor, Workbench and Marketplace. The owner approved the application-wide visual direction on 2 December 2026. Workspace members enter World after signing in. Operators without an organization open organization setup. [Review pull request](https://github.com/valence-works/packboat/pull/30) · [Visual milestone](https://github.com/valence-works/packboat/issues/17)
 
 ## World
 
@@ -21,6 +21,8 @@ The same permanent station keeps its container when Docker reports **Stopped**. 
 ![Six illustrated sample ingredients with Elsa 4, Aster and CShells selected in the recipe](marketplace.jpg)
 
 The catalog follows the six-card reference with a searchable grid, category filter, cream artwork wells and a recipe inspector. The inspector identifies versions, dependencies and configuration as unresolved. **Review draft recipe** works on this page. The **Package library** link opens the authorized project where real build input is reviewed. [Phone layout](marketplace-phone.jpg)
+
+The signed-in Cargo Yard can open a review for one exact publication from either a button or a native drag. A failed Docker launch remains selectable by launch ID. Its record preserves the digest, reviewed inputs and diagnostic. [Map launch review](harbor-launch-review.jpg) · [A real failed launch](harbor-failed-launch.jpg)
 
 ## Workbench and shared surfaces
 
