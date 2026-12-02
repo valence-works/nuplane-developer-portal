@@ -31,9 +31,10 @@ export function viewForOperation(kind: OperationKind): ProjectView {
 export function readWorkspaceLocation(): WorkspaceLocation {
   const query = new URLSearchParams(location.search)
   const view = query.get('view')
+  const defaultView = !view && !query.has('project') && !query.has('operation') ? 'world' : 'project'
   return {
     view: view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'workshop' || view === 'releases' ? view
-      : projectViews.find(item => item.view === view)?.view ?? sections.find(section => section.view === view)?.view ?? 'project',
+      : projectViews.find(item => item.view === view)?.view ?? sections.find(section => section.view === view)?.view ?? defaultView,
     organization: query.get('organization') ?? undefined,
     project: query.get('project') ?? undefined,
     environment: query.get('environment') ?? undefined,
