@@ -2,7 +2,7 @@
 
 Packboat helps development teams build, verify, and run container images from NuGet packages and CShells configuration. Review the exact inputs before building, follow verification live, then publish an image you can run or promote by its immutable digest.
 
-[Run the sample locally](#run-locally) · [Explore the Harbor preview](https://github.com/valence-works/packboat/pull/30) · [Product roadmap](https://github.com/valence-works/packboat/issues/15) · [Azure deployment guide](deploy/azure/README.md)
+[Run the sample locally](#run-locally) · [See the Artisan Harbor study](docs/reviews/artisan-harbor/README.md) · [Product roadmap](https://github.com/valence-works/packboat/issues/15) · [Azure deployment guide](deploy/azure/README.md)
 
 ![Packboat project workspace showing a verified Acme.Hello candidate, its source build, digest-pinned Docker commands and release history](docs/images/portal-candidate.png)
 
@@ -10,7 +10,7 @@ Packboat helps development teams build, verify, and run container images from Nu
 
 We're building a spatial view of the same projects and infrastructure you operate in the workspace. A **Workshop** represents a project, the **Cargo Yard** holds its published images, and a powered **Berth** shows a container on an execution target. Stopping a container leaves it on the pad. Its source image stays in the registry.
 
-The first Harbor preview reads a real project's local Docker state. Select the Berth to inspect it, or open a Workshop to return to its project. The proposed feed depot, database archive and runner house are marked as design studies. The scene and its modular artwork are under visual review. [Preview and screenshots](https://github.com/valence-works/packboat/pull/30) · [First milestone](https://github.com/valence-works/packboat/milestone/1)
+The first Harbor preview reads a real project's local Docker state. Select the Berth to inspect it, or open a Workshop to return to its project. The proposed feed depot, database archive and runner house are marked as design studies. The scene and its modular artwork are under visual review. [Harbor, district and Berth screenshots](docs/reviews/artisan-harbor/README.md) · [First milestone](https://github.com/valence-works/packboat/milestone/1)
 
 ## From package to running image
 
