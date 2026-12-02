@@ -6,6 +6,7 @@ import type { Candidate } from '../builds/WorkshopCargo'
 import { EntityIcon, StatusBadge } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
+import { publishedApplicationRoutes, type PublishedEndpoint } from './hostedRoutes'
 import type { BerthObservation } from './BerthArtwork'
 
 type Props = {
@@ -53,11 +54,32 @@ function useExactPublication(root: string, publication?: string, digest?: string
     refresh: () => setGeneration(value => value + 1) }
 }
 
-function ProviderObservation({ hosted }: { hosted: HostedDeployments }) {
+function PublishedRoutes({ root, job, endpoint }: { root: string; job: HostedOperation; endpoint: string }) {
+  const [routes, setRoutes] = useState<PublishedEndpoint[]>([])
+  useEffect(() => {
+    const abort = new AbortController()
+    request<{ publicationId: string; digest: string; image: string; endpoints?: PublishedEndpoint[] }>(
+      root + '/publications/' + encodeURIComponent(job.publicationId) + '/blueprint', { signal: abort.signal }
+    ).then(trace => {
+      if (!abort.signal.aborted && trace.publicationId === job.publicationId && trace.digest === job.digest && trace.image === job.image)
+        setRoutes(trace.endpoints ?? [])
+    }, () => { if (!abort.signal.aborted) setRoutes([]) })
+    return () => abort.abort()
+  }, [root, job.publicationId, job.image, job.digest])
+  const links = publishedApplicationRoutes(routes, endpoint)
+  return links.length ? <section aria-label="Published application routes" className="grid gap-1">
+    <h4 className="font-semibold">Published application routes</h4>
+    {links.map(({ path, href }) => <a key={href} href={href} target="_blank" rel="noreferrer" className="project-text-link wrap-anywhere">GET {path}</a>)}
+  </section> : null
+}
+
+function ProviderObservation({ root, hosted, job }: { root: string; hosted: HostedDeployments; job?: HostedOperation }) {
   const live = !hosted.error && hosted.inventory?.observation
   const unavailable = !live || live.state === 'Unavailable'
   const facts = unavailable ? hosted.lastObserved : live
   const endpoint = live && observedEndpoint(live)
+  const servingJob = job?.status === 'Succeeded' && live && live.revision && job.revision === live.revision &&
+    job.image === live.image && hosted.inventory?.target?.resourceId === job.target ? job : undefined
   return <section aria-label="Provider observation" className="grid gap-2">
     <h3 className="font-bold">Provider observation</h3>
     <div><StatusBadge tone={unavailable || live.state === 'NotReady' ? 'warning' : 'success'}>
@@ -73,6 +95,7 @@ function ProviderObservation({ hosted }: { hosted: HostedDeployments }) {
       <dt>Observed at</dt><dd><time dateTime={facts.observedUtc}>{new Date(facts.observedUtc).toLocaleString()}</time></dd>
     </dl>}
     {live && live.drift === true && <p role="status" className="notice">The observed image or revision differs from the last successful Packboat deployment on this target.</p>}
+    {endpoint && servingJob && <PublishedRoutes key={servingJob.id} root={root} job={servingJob} endpoint={endpoint}/>}
     {endpoint && <a className="secondary justify-self-start" href={endpoint} target="_blank" rel="noreferrer">Open hosted endpoint</a>}
   </section>
 }
@@ -115,7 +138,7 @@ export function HostedBerthInspector({ root, token, hosted, owner, registry, rou
       {inventory && (target ? <>
         <strong className="wrap-anywhere">{target.app}</strong>
         <p className="text-sm text-muted wrap-anywhere">{target.name} · {target.group} · {target.container}</p>
-        <ProviderObservation hosted={hosted}/>
+        <ProviderObservation root={root} hosted={hosted} job={job || undefined}/>
       </> : <p role="status">No hosted target is currently assigned to this project.</p>)}
       {operation ? job ? <OperationDetails job={job}/> : inventory && <p role="status">{hosted.lookupPending ? 'Reading deployment operation…' : 'This deployment operation is unavailable in this project.'}</p> :
         requested && <section aria-label="Selected publication" className="grid min-w-0 gap-2">
