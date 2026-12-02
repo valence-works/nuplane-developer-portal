@@ -1,9 +1,15 @@
-import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type DragEvent, type ReactNode, type Ref } from 'react'
 import { request, type Project } from '../api'
 import { workspaceHref } from '../workspace/navigation'
 import type { WorkshopSelection } from './workshopSelection'
 
 export const imageDragType = 'application/x-packboat-image-digest'
+export function dragCargoImage(event: DragEvent, digest?: string) {
+  if (!digest) return event.preventDefault()
+  event.dataTransfer.setData(imageDragType, digest)
+  event.dataTransfer.effectAllowed = 'copy'
+}
+
 export type CargoReviewTarget = { digest: string; open: () => void }
 
 export type BerthRun = {
@@ -95,7 +101,7 @@ export function useLocalBerth(base: string, token: string) {
 
 export function CargoYard({ base, project, selection, update, targetRef, onTargetReady, newestPublication, canLaunch, berthOccupied, launchBusy, onLaunch, releaseAction }: {
   project: Project; selection: WorkshopSelection; update: (patch: Partial<WorkshopSelection>) => void
-  targetRef: Ref<CargoReviewTarget | null>; onTargetReady: (ready: boolean) => void
+  targetRef: Ref<CargoReviewTarget | null>; onTargetReady: (digest?: string) => void
   base: string; newestPublication?: string; canLaunch: boolean; berthOccupied: boolean; launchBusy: boolean
   onLaunch: (request: BerthRun['launch']) => Promise<boolean>; releaseAction: (id: string) => ReactNode
 }) {
@@ -157,7 +163,8 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
     requestAnimationFrame(() => reviewHeading.current?.focus())
   }
   useImperativeHandle<CargoReviewTarget | null, CargoReviewTarget | null>(targetRef, () => ready && selected ? { digest: selected.digest, open: openReview } : null)
-  useEffect(() => { onTargetReady(ready); return () => onTargetReady(false) }, [ready, onTargetReady])
+  const dragDigest = ready ? selected?.digest : undefined
+  useEffect(() => { onTargetReady(dragDigest); return () => onTargetReady(undefined) }, [dragDigest, onTargetReady])
 
   return <section className="workshop-inspector grid min-w-0 gap-4" aria-label="Cargo Yard">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -174,11 +181,7 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
         {filtered.slice(activePage * pageSize, (activePage + 1) * pageSize).map(candidate => <li key={candidate.digest}>
           <button type="button" className="workshop-crate" aria-pressed={candidate.digest === selected?.digest}
             draggable={ready && selected?.digest === candidate.digest}
-            onDragStart={event => {
-              if (!ready || selected?.digest !== candidate.digest) return event.preventDefault()
-              event.dataTransfer.setData(imageDragType, candidate.digest)
-              event.dataTransfer.effectAllowed = 'copy'
-            }}
+            onDragStart={event => dragCargoImage(event, dragDigest === candidate.digest ? dragDigest : undefined)}
             onClick={() => { if (candidate.digest !== selection.digest) update({ digest: candidate.digest, review: undefined }) }}>
             <span className="workshop-sprite workshop-sprite-image" aria-hidden="true" />
             <span className="min-w-0">
@@ -212,7 +215,7 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
             disabled={!ready} onClick={openReview}>Launch container</button>}
         </div>
         {berthOccupied && canLaunch && <p className="text-sm text-muted">The berth is occupied. Inspect the berth before launching another container.</p>}
-        {currentReview && <form className="grid gap-3 border-t border-line pt-3" onSubmit={async event => {
+        {currentReview && <form aria-label="Review launch" className="grid gap-3 border-t border-line pt-3" onSubmit={async event => {
           event.preventDefault()
           if (ready && await onLaunch(currentReview)) setReview(undefined)
         }}>

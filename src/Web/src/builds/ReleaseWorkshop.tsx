@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } fr
 import { useWorkshopSelection } from './workshopSelection'
 import type { Operation, Project } from '../api'
 import { stageLabels, type Connection } from './LiveWork'
-import { berthLabel, berthReserved, BerthInspector, CargoYard, imageDragType, useLocalBerth, type CargoReviewTarget } from './WorkshopCargo'
+import { berthLabel, berthReserved, BerthInspector, CargoYard, dragCargoImage, imageDragType, useLocalBerth, type CargoReviewTarget } from './WorkshopCargo'
 import './release-workshop.css'
 
 const packageDragType = 'application/x-nuplane-workshop-package'
@@ -63,7 +63,7 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
   const inspector = selection.inspector
   const setInspector = (inspector: 'cargo' | 'berth') => update({ inspector })
   const reviewTarget = useRef<CargoReviewTarget>(null)
-  const [compatibleTarget, setCompatibleTarget] = useState(false)
+  const [dragDigest, setDragDigest] = useState<string>()
   const inspectorPanel = useRef<HTMLDivElement>(null)
   const revealInspector = useRef(false)
   const picker = useRef<HTMLInputElement>(null)
@@ -236,7 +236,8 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
         </div>
       </div>
       <div ref={registryStation} className="workshop-station workshop-later workshop-registry-station"
-        data-progress={registryPhase} tabIndex={-1} aria-labelledby={`${titleId}-registry`}>
+        data-progress={registryPhase} tabIndex={-1} aria-labelledby={`${titleId}-registry`}
+        draggable={Boolean(dragDigest)} onDragStart={event => dragCargoImage(event, reviewTarget.current?.digest)}>
         <span className="workshop-sprite workshop-sprite-registry" aria-hidden="true" />
         <div className="workshop-sign">
           <strong id={`${titleId}-registry`}>Cargo Yard</strong>
@@ -246,11 +247,12 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
               onPublish()
             }}>Publish candidate</button>
             : <small>{registryStatus}</small>}
+          {dragDigest && <small className="workshop-drag-label" title={dragDigest}>Drag selected image · {dragDigest.slice(7, 19)}</small>}
           <button type="button" className="workshop-map-link" onClick={() => openInspector('cargo')}>View images</button>
         </div>
       </div>
       <div className="workshop-station workshop-berth" data-occupied={Boolean(berth?.containerId)} data-status={runtime.error ? 'stale' : berth?.status}
-        data-compatible={inspector === 'cargo' && compatibleTarget}
+        data-compatible={inspector === 'cargo' && Boolean(dragDigest)}
         onDragOver={event => {
           if (reviewTarget.current && event.dataTransfer.types.includes(imageDragType)) {
             event.preventDefault()
@@ -299,7 +301,7 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
     {inspector && <div ref={inspectorPanel} className="workshop-drawer" tabIndex={-1}>
       {runtime.actionError && <p role="alert" className="notice workshop-runtime-error">{runtime.actionError}</p>}
       {inspector === 'cargo' ? <CargoYard project={project} selection={selection} update={update}
-        targetRef={reviewTarget} onTargetReady={setCompatibleTarget} base={base} releaseAction={releaseAction}
+        targetRef={reviewTarget} onTargetReady={setDragDigest} base={base} releaseAction={releaseAction}
         newestPublication={operation?.kind === 'Publish' && operation.status === 'Succeeded' ? operation.id : undefined}
         canLaunch={Boolean(!runtime.error && runtime.state?.enabled && runtime.state.canManage && runtime.state.canLaunchHere)} berthOccupied={Boolean(berthOccupied)}
         launchBusy={runtime.busy} onLaunch={async draft => {
