@@ -51,8 +51,10 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
             AnonymousPullEnabled = false, AzureadAuthenticationAsArmPolicyEnabled = true,
             Tags = { ["managed-by"] = "nuplane" }
         }, new CustomResourceOptions { Protect = true });
-        Grant("publish", scope.PublisherPrincipalId, scope.CliUser ? "User" : "ServicePrincipal", WriterRole);
-        if (scope.ContainerApp is { } target) Grant("runtime-pull", target.PullPrincipalId, "ServicePrincipal", ReaderRole);
+        Grant("publish", scope.PublisherPrincipalId, scope.CliUser && scope.PublisherClientId is null ? "User" : "ServicePrincipal", WriterRole);
+        if (scope.Reader is { } reader) Grant("portal-read", reader.PrincipalId, "ServicePrincipal", ReaderRole);
+        if (scope.ContainerApp is { } target && target.PullPrincipalId != scope.Reader?.PrincipalId)
+            Grant("runtime-pull", target.PullPrincipalId, "ServicePrincipal", ReaderRole);
         return new() { ["registryHost"] = registry.LoginServer, ["registryId"] = registry.Id };
 
         void Grant(string name, Guid principal, string type, string role)
@@ -108,9 +110,9 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
             using var response = await SendAsync(HttpMethod.Get, path, credential, null, null, ct);
             response.EnsureSuccessStatusCode();
             var live = (await ReadAsync(response, ct))["properties"]!.AsObject();
-            if (live["latestRevisionName"]?.GetValue<string>() != revision) continue;
             if (live["provisioningState"]?.GetValue<string>() is "Failed" or "Canceled")
                 throw new CloudOperationException("Azure reported that the Container App rollout failed.");
+            if (live["latestRevisionName"]?.GetValue<string>() != revision) continue;
             using var revisionResponse = await SendAsync(HttpMethod.Get, $"{path}/revisions/{revision}", credential, null, null, ct);
             if (revisionResponse.StatusCode == System.Net.HttpStatusCode.NotFound) continue;
             revisionResponse.EnsureSuccessStatusCode();

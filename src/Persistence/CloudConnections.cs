@@ -60,20 +60,35 @@ public sealed class AzureCloudConnectionDefinition : CloudConnectionDefinition
             !Guid.TryParse(azure["PublisherPrincipalId"], out var publisher) ||
             azure["Location"] is not { } location || !IsSegment(location) || azure["ResourceGroup"] is not { } group || !IsSegment(group)) return null;
         Guid.TryParse(azure["ClientId"], out var client);
+        Guid? publisherClient = null;
+        if (azure["PublisherClientId"] is { } publisherSetting)
+        {
+            if (!Guid.TryParse(publisherSetting, out var value) || value == Guid.Empty) return null;
+            publisherClient = value;
+        }
+        AzureRegistryIdentity? reader = null;
+        if (azure["ReaderClientId"] is not null || azure["ReaderPrincipalId"] is not null)
+        {
+            if (!Guid.TryParse(azure["ReaderClientId"], out var readerClient) || readerClient == Guid.Empty ||
+                !Guid.TryParse(azure["ReaderPrincipalId"], out var readerPrincipal) || readerPrincipal == Guid.Empty) return null;
+            reader = new(readerClient, readerPrincipal);
+        }
         ContainerAppTarget? target = null;
         if (azure["ContainerApp"] is { } app && IsSegment(app) && azure["Container"] is { } container && IsSegment(container) &&
             azure["ContainerAppResourceGroup"] is { } appGroup && IsSegment(appGroup) &&
             Guid.TryParse(azure["PullPrincipalId"], out var pull))
             target = new(app, appGroup, container, pull);
         else if (azure["ContainerApp"] is not null) return null;
-        return new AzureCloudScope(subscription, tenant, client, publisher, group, location, target, azure["Authentication"] == "Cli");
+        return new AzureCloudScope(subscription, tenant, client, publisher, group, location, target, azure["Authentication"] == "Cli",
+            publisherClient, reader);
     }
 
     private static bool IsSegment(string value) => Regex.IsMatch(value, @"\A[A-Za-z0-9._()-]{1,90}\z") && value is not ("." or "..");
 }
 
 public sealed record AzureCloudScope(Guid SubscriptionId, Guid TenantId, Guid ClientId, Guid PublisherPrincipalId,
-    string ResourceGroup, string Location, ContainerAppTarget? ContainerApp, bool CliUser) : CloudScope
+    string ResourceGroup, string Location, ContainerAppTarget? ContainerApp, bool CliUser,
+    Guid? PublisherClientId, AzureRegistryIdentity? Reader) : CloudScope
 {
     public string SubscriptionPath => $"/subscriptions/{SubscriptionId}";
     public string RegistryId(string registry) => $"{SubscriptionPath}/resourceGroups/{ResourceGroup}/providers/Microsoft.ContainerRegistry/registries/{registry}";
@@ -89,6 +104,8 @@ public sealed record AzureCloudScope(Guid SubscriptionId, Guid TenantId, Guid Cl
             ? "Basic tier. Private images. Publishing access is scoped to repositories under nuplane/."
             : "Basic tier. Private images. Publishing and app pull access are scoped to repositories under nuplane/.") : null;
 }
+
+public sealed record AzureRegistryIdentity(Guid ClientId, Guid PrincipalId);
 
 public sealed record ContainerAppTarget(string Name, string ResourceGroup, string Container, Guid PullPrincipalId);
 
@@ -111,6 +128,15 @@ public sealed class AzureCloudAuthentication(IConfiguration configuration, IHost
                 Setting(connection, "ClientSecret")),
             _ => throw new InvalidOperationException("Configure an Azure connection authentication method.")
         };
+
+    public TokenCredential RegistryCredential(CloudConnection connection, bool write)
+    {
+        var scope = connection.AzureScope();
+        var client = write ? scope.PublisherClientId : scope.Reader?.ClientId ?? scope.PublisherClientId;
+        return client is { } identity
+            ? new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(identity.ToString()))
+            : Credential(connection);
+    }
 
     public Dictionary<string, string?> PulumiEnvironment(CloudConnection connection)
     {

@@ -91,7 +91,7 @@ public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb 
             string refresh;
             if (resource?.CloudConnectionId is { } connectionId && cloud.Find(organization, connectionId) is { } connection &&
                 ManagedRegistry.IsRepository(destination.Repository))
-                refresh = await ManagedRegistry.ExchangeAsync(http, host, connection.AzureScope().TenantId, azure.Credential(connection), ct);
+                refresh = await ManagedRegistry.ExchangeAsync(http, host, connection.AzureScope().TenantId, azure.RegistryCredential(connection, write), ct);
             else if (destination.RegistryId is null && host == config["Azure:RegistryHost"])
             {
                 var identity = AzureArtifactStore.ManagedIdentity(config, write ? "Azure:PublisherIdentityClientId" : "Azure:IdentityClientId");

@@ -79,7 +79,7 @@ internal sealed partial class AzurePublisher(HttpClient http, ArtifactStore arti
         else if (resource?.CloudConnectionId is { } id && cloud.Find(input.OrganizationId, id) is { } connection &&
             ManagedRegistry.IsRepository(destination.Repository))
             account = new(EntraUser, await ManagedRegistry.ExchangeAsync(http, destination.Host, connection.AzureScope().TenantId,
-                azure.Credential(connection), ct));
+                azure.RegistryCredential(connection, write: true), ct));
         else throw new InvalidDataException("The planned registry credentials are unavailable.");
         return (destination.Host, $"{destination.Host}/{destination.Repository}", account);
     }
