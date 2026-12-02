@@ -17,7 +17,7 @@ export type SystemInventory = {
   relationships: Relationship[]
 }
 
-type DisplayPlacement = { monitoringExecutionId?: string; service?: BusinessNode; environment?: BusinessNode; project?: BusinessNode; deployment: RecordedDeployment | null }
+type DisplayPlacement = { localLaunchId?: string; monitoringExecutionId?: string; service?: BusinessNode; environment?: BusinessNode; project?: BusinessNode; deployment: RecordedDeployment | null }
 export type BusinessNode = { key: string; kind: NodeKind; id: string; name: string; revision?: number; updatedUtc?: string; projectId?: string; placement?: DisplayPlacement }
 export type Binding = { source: string; target: string; label: string }
 export const nodeKey = (kind: NodeKind, id: string) => kind + ':' + id
@@ -34,7 +34,7 @@ export function businessGraph(data: SystemInventory, environment?: string) {
   for (const project of data.projects) add('project', project.id, project.name, { projectId: project.id })
   for (const resource of data.resources) add(refKinds[resource.kind], resource.id, resource.name)
   for (const p of data.placements)
-    add('placement', p.id, 'Service placement', { revision: p.revision, updatedUtc: p.updatedUtc, placement: { deployment: p.deployment, monitoringExecutionId: p.monitoringExecutionId } })
+    add('placement', p.id, 'Service placement', { revision: p.revision, updatedUtc: p.updatedUtc, placement: { deployment: p.deployment, localLaunchId: p.localLaunchId, monitoringExecutionId: p.monitoringExecutionId } })
 
   const bindings: Binding[] = []
   const servicePlacements = new Map<string, BusinessNode[]>()

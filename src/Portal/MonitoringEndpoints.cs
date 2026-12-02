@@ -52,6 +52,7 @@ internal static class MonitoringEndpoints
         return Results.Ok(new { Application = source.Service.Name, Environment = source.Environment.Name, source.Runtime.Target,
             source.Runtime.Endpoints, Launch = run?.Launch.Id, RunName = run?.Launch.Name ?? source.Project?.Name,
             Artifact = run?.Image, RunStatus = run?.Status, PlacementRevision = source.Placement.Revision, EnvironmentRevision = source.Environment.Revision,
+            PreviousLaunch = source.Placement.LocalLaunchId,
             Bound = run != null && source.Placement.LocalLaunchId == run.Launch.Id && source.Environment.ExecutionTargetId == source.Runtime.Target.Id,
             Template = MonitoringContract.Release(source.Runtime.Target.Platform) });
     }

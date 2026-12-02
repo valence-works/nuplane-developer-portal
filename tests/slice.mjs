@@ -434,7 +434,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await ownerPage.getByRole('button', { name: 'Accept invitation' }).click()
   const ownerSession = await (await acme.context.request.get(portalUrl + '/api/session')).json()
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
-  await proveExternalImage({ owner, other: contoso, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory })
+  const externalDraft = await proveExternalImage({ owner, other: contoso, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory })
   await proveOrchardMarketplace({ owner, other:contoso, portalUrl, provider, docker, until, containers, volumes, directory })
   assert.equal(owner.project.organizationId, ownerInvite.organizationId)
   assert.equal((await command(operator, replacePath, { email: orgBody.ownerEmail })).status(), 404)
@@ -1411,7 +1411,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await checkDeploymentPreviewBrowser(systemFixture)
   await (await import('./connected-monitoring.mjs')).proveMonitoring({
     owner, developer, outsider: contoso, portalUrl, project: developer.project, berthApi, publication: publishId, port: Number(directPort),
-    docker, directory, until, restartWorker: async () => {
+    docker, directory, until, direct: provider === 'Sqlite' ? externalDraft : null, restartWorker: async () => {
       await stop(monitoringWorker, 'SIGKILL')
       monitoringWorker = start('Worker', workerPort, workerEnv, 'Worker-monitoring-restarted')
       await checkHttp('http://127.0.0.1:' + workerPort + '/health')

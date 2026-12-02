@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { unlink, writeFile } from 'node:fs/promises'
 
-export async function proveMonitoring({ owner, developer, outsider, portalUrl, project, berthApi, publication, port, docker, directory, until, restartWorker }) {
+export async function proveMonitoring({ owner, developer, outsider, portalUrl, project, berthApi, publication, port, docker, directory, until, direct, restartWorker }) {
   const org = project.organizationId
   const root = portalUrl + '/api/orgs/' + org + '/system'
   const headers = actor => ({ 'X-CSRF': actor.csrfToken })
@@ -15,32 +15,51 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     return response.json()
   }
   const page = await owner.context.newPage()
-  const capture = async name => page.screenshot({path:resolve(directory, 'monitoring-' + name + '.png'), animations:'disabled', fullPage:true})
+  const capture = async name => page.screenshot({path:resolve(directory, 'monitoring-' + name + '.png'), animations:'disabled', fullPage:name !== 'mobile'})
   const flag = name => resolve(directory, name)
   const service = randomUUID(), environment = randomUUID(), application = randomUUID(), launch = randomUUID()
   let monitor, execution, started = false
   try {
-    await expect(await post(owner, berthApi, { id:launch, publicationId:publication, containerPort:port, appPath:'/demo/hello' }), 202)
+    let path = '/demo/hello', title = 'Customer portal', source = {projectId:project.id}
+    if (direct) {
+      const runtime = portalUrl + '/api/orgs/' + org + '/runtime'
+      berthApi = runtime + '/berth'
+      const orchard = await get(runtime + '/templates/orchard-core')
+      const useOrchard = orchard.compatible && orchard.storageState === 'Retained'
+      const draft = useOrchard ? { id:launch, name:'Harbor Journal', version:orchard.version, contractDigest:orchard.contractDigest } :
+        { ...direct, id:launch, name:'Registry staging' }
+      const resolved = await expect(await post(owner,runtime + (useOrchard ? '/templates/orchard-core/review' : '/review'),draft))
+      const appPath = useOrchard ? orchard.appPath : draft.appPath
+      path = useOrchard ? '/health/live' : appPath
+      title = useOrchard ? 'Harbor Journal' : 'Registry'
+      await expect(await post(owner,berthApi,{...draft, review:resolved, containerPort:useOrchard ? orchard.containerPort : draft.containerPort, appPath}),202)
+    } else await expect(await post(owner, berthApi, { id:launch, publicationId:publication, containerPort:port, appPath:path }), 202)
     started = true
     const run = await until(async () => { const {run} = await get(berthApi); return run?.status === 'Running' && run }, 'Monitoring application was not running')
+    if (direct) {
+      const current = await get(root + '/direct-source')
+      assert.equal(current.launch,launch)
+      source = {projectId:null,localLaunchId:launch,target:current.target}
+    }
     const originalNetwork = docker('inspect','--format','{{json .NetworkSettings.Networks}}',run.containerId)
-    await expect(await put('/services/' + service, {name:'Customer portal',expectedRevision:0}), 201)
+    await expect(await put('/services/' + service, {name:title,expectedRevision:0}), 201)
     await expect(await put('/environments/' + environment, {name:'Monitoring staging',expectedRevision:0}), 201)
-    await expect(await put('/placements/' + application, { serviceId:service, environmentId:environment, projectId:project.id, hostedDeploymentId:null,expectedRevision:0 }), 201)
+    await expect(await put('/placements/' + application, { serviceId:service, environmentId:environment, ...source, hostedDeploymentId:null,expectedRevision:0 }), 201)
     const options = await get(root + '/monitoring/options?application=' + application)
-    assert.deepEqual(options.endpoints, ['/demo/hello'])
+    assert.ok(options.endpoints.includes(path))
     const binding = { target:options.target.id, launch, placementRevision:1, environmentRevision:1 }
     assert.equal((await put('/monitoring/placements/' + application + '/binding', {...binding,target:randomUUID()})).status(),409)
     await page.setViewportSize({width:1400,height:960})
     await page.goto(portalUrl + '/?' + new URLSearchParams({ view:'deployment-preview',organization:org,project:project.id,previewEnv:environment,previewApplication:application }))
-    await page.getByRole('button',{name:'Use this running application'}).click()
+    if (!direct) await page.getByRole('button',{name:'Use this running application'}).click()
+    await page.getByLabel('HTTP endpoint',{exact:true}).selectOption(path)
     await page.getByRole('button',{name:'Review deployment',exact:true}).waitFor()
-    const inputs = { application, environment, target:options.target.id, launch, template:options.template.id, version:options.template.version, path:'/demo/hello' }
+    const inputs = { application, environment, target:options.target.id, launch, template:options.template.id, version:options.template.version, path }
     const review = data => post(owner,root + '/monitoring/reviews',data)
     assert.equal((await review({...inputs,path:'/different'})).status(),409)
     assert.equal((await review({...inputs,secretValue:'not accepted'})).status(),400)
     const stale = await expect(await review(inputs))
-    await expect(await put('/services/' + service,{name:'Customer portal staging',expectedRevision:1}))
+    await expect(await put('/services/' + service,{name:title + ' staging',expectedRevision:1}))
     assert.equal((await post(owner,root + '/monitoring/executions/' + stale.id + '/approve',stale)).status(),409)
     await page.getByRole('button',{name:'Review deployment',exact:true}).click()
     await page.getByRole('button',{name:'Approve deployment'}).waitFor()
@@ -50,6 +69,7 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     execution = root + '/monitoring/executions/' + current.id
     const reviewed = await get(execution)
     assert.equal(reviewed.status,'Reviewed')
+    assert.equal(reviewed.plan.project,direct ? null : project.id)
     assert.equal(reviewed.plan.endpoint.digest,run.image)
     assert.equal(reviewed.plan.endpoint.runtimeRevision,run.containerId)
     monitor = 'pb-' + reviewed.plan.monitor.replaceAll('-','') + '-'
@@ -105,6 +125,11 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     await capture('mobile')
     await page.getByRole('link',{name:'Inspect connected system'}).click()
     await page.getByRole('link',{name:'View monitoring deployment'}).waitFor()
+    const mapReceipt = page.getByRole('region',{name:'Monitoring evidence'})
+    await mapReceipt.getByText(current.id,{exact:true}).waitFor()
+    await mapReceipt.getByText('Up · HTTP 200',{exact:true}).waitFor()
+    await page.setViewportSize({width:1400,height:960})
+    await capture('business-map')
     const inventory = await get(root)
     const placement = inventory.placements.find(p => p.monitoringExecutionId === current.id)
     assert.equal(placement.projectId,null)

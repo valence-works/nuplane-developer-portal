@@ -20,7 +20,6 @@ public sealed record MonitoringPlan(int Version, Guid Organization, Guid Environ
 }
 public sealed record ActionObservation(string State, string? ProviderId = null, string? Detail = null);
 public sealed record AvailabilityObservation(string State, DateTimeOffset? ObservedAt, int? HttpStatus);
-public sealed record MonitoringTargetState(LocalApplication Application, AvailabilityObservation? Availability);
 
 public static class MonitoringContract
 {

@@ -73,6 +73,11 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
                         await StopAsync(db, record, step, "Failed", "The target could not start this action. Existing resources were retained.", ct);
                         return true;
                     }
+                    if (!await AuthorizedAsync(db, plan, record.RequestedBy, ct))
+                    {
+                        await StopAsync(db, record, step, "NeedsReview", "Approval or placement changed during reconciliation.", ct);
+                        return true;
+                    }
                     step.State = "Executing";
                     step.Detail = null;
                     step.Attempts++;
@@ -107,7 +112,7 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
         }
         var application = await db.ServicePlacements.AsNoTracking().SingleAsync(p => p.OrganizationId == plan.Organization && p.Id == plan.Application, ct);
         var appName = await db.LogicalServices.Where(s => s.OrganizationId == plan.Organization && s.Id == application.ServiceId).Select(s => s.Name).SingleAsync(ct);
-        var name = $"HTTP monitor · {appName[..Math.Min(appName.Length, 75)]} · {plan.Monitor:N}";
+        var name = $"HTTP monitor · {appName[..Math.Min(appName.Length, 85)]} · {plan.Monitor.ToString("N")[..12]}";
         var service = new LogicalService { OrganizationId = plan.Organization, Id = MonitoringContract.Identity(plan.Monitor.ToString(), "service"),
             Name = name, NameKey = name.ToUpperInvariant(), Revision = 1, UpdatedUtc = DateTime.UtcNow };
         db.LogicalServices.Add(service);
