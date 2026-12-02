@@ -20,9 +20,10 @@ internal sealed class MonitoringRunnerClient(HttpClient client)
             ?? throw new InvalidDataException("The runner returned no connection observation.");
     }
 
-    public async Task<ActionObservation> MonitoringAsync(MonitoringPlan plan, string action, bool apply, CancellationToken ct)
+    public async Task<ActionObservation> MonitoringAsync(MonitoringPlan plan, string action, bool apply, CancellationToken ct, string? recordReceipt = null)
     {
         var route = $"berths/{plan.Organization}/{plan.Endpoint.Slot}/monitoring/{action}/{(apply ? "apply" : "inspect")}";
+        if (recordReceipt != null) route += "?recordReceipt=" + Uri.EscapeDataString(recordReceipt);
         using var response = await client.PostAsJsonAsync(route, plan, PortalJson.Options, ct);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<ActionObservation>(PortalJson.Options, ct)

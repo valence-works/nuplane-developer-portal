@@ -41,15 +41,37 @@ internal static class ConnectedSystemUpgrade
                 await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO LogicalServices (OrganizationId, Id, Name, NameKey, Revision, UpdatedUtc) VALUES ({org}, {service}, 'Portal', 'PORTAL', 2, {now})");
                 await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO ServiceEnvironments (OrganizationId, Id, Name, NameKey, Revision, UpdatedUtc) VALUES ({org}, {environment}, 'Staging', 'STAGING', 1, {now})");
                 await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO ServicePlacements (OrganizationId, Id, ServiceId, EnvironmentId, ProjectId, HostedDeploymentId, Revision, UpdatedUtc, Detached) VALUES ({org}, {placement}, {service}, {environment}, {project}, {completed}, 3, {now}, 0)");
+                var monitoringSchema = db.Database.GetMigrations().Single(id => id.EndsWith("_ConnectedMonitoring", StringComparison.Ordinal));
+                await db.GetService<IMigrator>().MigrateAsync(monitoringSchema);
+                var approved = Guid.NewGuid();
+                var owner = Guid.NewGuid();
+                var legacyPlan = new {
+                    Version = 1, Organization = org, Environment = environment, EnvironmentRevision = 1, Application = placement,
+                    ApplicationName = "Portal", EnvironmentName = "Staging", PlacementRevision = 3, ServiceRevision = 2,
+                    Project = project, ProjectRevision = 0, Target = new ExecutionTarget("LocalDocker", "legacy-target", "linux/amd64"),
+                    Endpoint = new ReviewedEndpoint(project, Guid.NewGuid(), "original-container", "original-digest", 80, "/"),
+                    Template = MonitoringContract.Release("linux/amd64"), Monitor = Guid.NewGuid(), Retention = "Retain history",
+                    Actions = MonitoringContract.Actions(), SecretReferences = Array.Empty<MonitoringSecretReference>()
+                };
+                var planBytes = PortalJson.Encode(legacyPlan);
+                var fingerprint = MonitoringContract.Fingerprint(legacyPlan);
+                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO MonitoringExecutions (OrganizationId, Id, EnvironmentId, ApplicationId, RequestedBy, Plan, Fingerprint, Status, ReviewedUtc, ApprovedUtc, Revision) VALUES ({org}, {approved}, {environment}, {placement}, {owner}, {planBytes}, {fingerprint}, 'Succeeded', {now}, {now}, 7)");
+                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO MonitoringStep (OrganizationId, ExecutionId, ActionId, State, ProviderId, CompletedUtc, Attempts) VALUES ({org}, {approved}, 'history', 'Succeeded', 'original-history', {now}, 1)");
                 await db.Database.MigrateAsync();
+                var historical = await db.MonitoringExecutions.Include(e => e.Steps).SingleAsync();
+                if (historical.Id != approved || historical.Fingerprint != fingerprint || historical.Plan != planBytes ||
+                    MonitoringContract.Fingerprint(PortalJson.Decode<MonitoringPlan>(historical.Plan)) != fingerprint ||
+                    historical.Revision != 7 || historical.NextConnectionCheckUtc != null || historical.ConnectionState != null ||
+                    historical.Steps.Single().ProviderId != "original-history" || await db.Set<RelayReconnection>().AnyAsync())
+                    throw new InvalidDataException("A version 1 approval or its existing receipt changed during upgrade.");
                 var receipt = await db.CloudOperations.AsNoTracking().SingleAsync();
                 if (receipt.Id != completed || receipt.OrganizationId != org || receipt.Input != input || receipt.Result != result ||
                     receipt.Status != CloudOperationStatus.Succeeded || !await db.Projects.AnyAsync(row => row.OrganizationId == org && row.Id == project && row.ProfilePlanId == null) ||
-                    await db.HostedResourceRegistrations.AnyAsync() || await db.MonitoringExecutions.AnyAsync() ||
+                    await db.HostedResourceRegistrations.AnyAsync() ||
                     !await db.ServiceEnvironments.AnyAsync(e => e.Id == environment && e.ExecutionTargetId == null) ||
                     !await db.ServicePlacements.AnyAsync(p => p.Id == placement && p.Revision == 3 && p.ProjectId == project && p.HostedDeploymentId == completed && p.LocalLaunchId == null && p.MonitoringExecutionId == null))
                     throw new InvalidDataException("A legacy record changed or an unconfigured identity appeared during upgrade.");
-                Console.WriteLine("Populated database upgrade preserved the project, deployment receipt and existing placement without inferring an execution target.");
+                Console.WriteLine("Populated database upgrade preserved the project, deployment receipt and existing placement and version 1 monitoring receipt without inferring a target or reconnection approval.");
             }
             finally { await db.Database.EnsureDeletedAsync(); }
         }

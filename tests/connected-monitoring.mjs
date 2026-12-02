@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
-import { unlink, writeFile } from 'node:fs/promises'
+import { readFile, unlink, writeFile } from 'node:fs/promises'
 import { assertBindingResourcesSurvived, inspectMonitoringBinding, watchMonitoringCreates } from './monitoring-binding-proof.mjs'
 
 export async function proveMonitoring({ owner, developer, outsider, portalUrl, project, berthApi, publication, port, docker, directory, until, direct, restartWorker, signInOwner }) {
@@ -211,12 +211,20 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     await page.getByText('Uncertain',{exact:true}).first().waitFor()
     await capture('uncertain')
     await captureHarborReceipt('Connection unconfirmed','harbor-uncertain',current.id)
+    // Reproduce a runner exit between Docker start and recording its provider ID.
+    const compact = id => id.replaceAll('-','')
+    const journal = resolve(directory,'artifacts',compact(org),compact(reviewed.plan.endpoint.slot),'monitoring',
+      compact(environment),compact(reviewed.plan.monitor),'connect.json')
+    const claim = JSON.parse(await readFile(journal,'utf8'))
+    assert.equal(claim.receipt,relayId)
+    await writeFile(journal,JSON.stringify({...claim,receipt:null}))
     await unlink(flag('connect-unacknowledged'))
     await page.getByRole('button',{name:'Reconcile and resume'}).click()
     const success = await until(async () => {const e = await get(execution); return e.status === 'Succeeded' && e.availability?.state === 'Up' && e},'Expected surviving execution and an actual healthy HTTP sample')
     assert.deepEqual(success.steps.find(s => s.id === 'history'),failed.steps.find(s => s.id === 'history'))
     assert.equal(success.steps.find(s => s.id === 'connect').providerId,relayId)
     assert.equal(success.steps.find(s => s.id === 'connect').attempts,uncertain.steps.find(s => s.id === 'connect').attempts)
+    assert.equal(JSON.parse(await readFile(journal,'utf8')).receipt,relayId)
     assert.equal(success.canResume,false)
     assert.equal(await openRecord(owner,current.id),undefined)
     assert.equal(await openRecord(developer,current.id),undefined)

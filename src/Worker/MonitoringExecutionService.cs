@@ -67,7 +67,7 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
                     await StopAsync(db, record, null, "NeedsReview", "A completed resource changed.", ct);
                     return true;
                 }
-                if (observation.State is "Absent" or "Created")
+                if (observation.State is "Absent" or "Created" or "Unrecorded")
                 {
                     if (Failpoint(action.Id + "-before"))
                     {
@@ -81,10 +81,11 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
                     }
                     step.State = "Executing";
                     step.Detail = null;
-                    step.Attempts++;
+                    var unrecorded = observation.State == "Unrecorded" ? observation.ProviderId : null;
+                    if (unrecorded == null) step.Attempts++;
                     record.Revision++;
                     await db.SaveChangesAsync(ct);
-                    observation = await runner.MonitoringAsync(plan, action.Id, true, ct);
+                    observation = await runner.MonitoringAsync(plan, action.Id, true, ct, unrecorded);
                     if (Failpoint(action.Id + "-unacknowledged")) throw new HttpRequestException("Acknowledgement unavailable.");
                 }
             }

@@ -12,7 +12,7 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
         group.MapPost("/monitoring/{action}/inspect", (Guid org, Guid project, string action, MonitoringPlan plan,
             LocalMonitoring local, CancellationToken ct) => local.StepAsync(org, project, plan, action, false, ct));
         group.MapPost("/monitoring/{action}/apply", (Guid org, Guid project, string action, MonitoringPlan plan,
-            LocalMonitoring local, CancellationToken ct) => local.StepAsync(org, project, plan, action, true, ct));
+            LocalMonitoring local, string? recordReceipt, CancellationToken ct) => local.StepAsync(org, project, plan, action, true, ct, recordReceipt));
         group.MapPost("/monitoring/connections/relay/{mode}", (Guid org, Guid project, string mode, MonitoringPlan plan, LocalMonitoring local, CancellationToken ct) =>
             !Valid(org, project, plan) || plan.ReconnectionPolicy != MonitoringContract.SameInstanceReconnect || mode is not ("inspect" or "apply")
                 ? Task.FromResult(Results.BadRequest() as IResult) : local.RelayConnectionAsync(plan, mode == "apply", ct));
@@ -96,7 +96,7 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
         };
     }
 
-    private async Task<IResult> StepAsync(Guid org, Guid slot, MonitoringPlan p, string key, bool apply, CancellationToken ct)
+    private async Task<IResult> StepAsync(Guid org, Guid slot, MonitoringPlan p, string key, bool apply, CancellationToken ct, string? recordReceipt = null)
     {
         if (!Valid(org, slot, p) || !MonitoringContract.Actions().Any(a => a.Id == key)) return Results.BadRequest();
         var current = await ApplicationAsync(org, slot, ct);
@@ -112,6 +112,17 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
         var marker = Marker(p, key);
         var claim = File.Exists(marker) ? PortalJson.Decode<Claim>(await File.ReadAllTextAsync(marker, ct)) : null;
         var observed = await InspectAsync(p, key, claim, ct);
+        // Docker can succeed immediately before the runner exits. Finalize the matching ownership
+        // claim on apply before issuing a durable success receipt to the worker.
+        if (!apply && observed.State == "Succeeded" && claim?.Receipt == null)
+            return Results.Ok(new ActionObservation("Unrecorded", observed.ProviderId));
+        if (recordReceipt != null)
+        {
+            if (claim == null || observed.State != "Succeeded" || observed.ProviderId != recordReceipt)
+                return Results.Ok(new ActionObservation("Conflict", Detail: "The resource changed before its receipt was recorded."));
+            if (claim.Receipt == null) Save(marker, claim with { Receipt = recordReceipt }, true);
+            return Results.Ok(observed);
+        }
         if (!apply || observed.State == "Conflict") return Results.Ok(observed);
         if (!Volume(key))
         {
