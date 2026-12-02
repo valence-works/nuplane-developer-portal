@@ -184,7 +184,7 @@ export function CargoYard({ base, newestPublication, canLaunch, berthOccupied, l
             disabled={berthOccupied || launchBusy} onClick={() => setReview({ id: crypto.randomUUID(), publicationId: selected.id,
               containerPort: 8080, appPath: selected.packageId.toLowerCase() === 'acme.hello' ? '/demo/hello' : '/' })}>Launch container</button>}
         </div>
-        {berthOccupied && canLaunch && <p className="text-sm text-muted">The berth is occupied. Stop its container before launching another.</p>}
+        {berthOccupied && canLaunch && <p className="text-sm text-muted">The berth is occupied. Inspect the berth before launching another container.</p>}
         {currentReview && <form className="grid gap-3 border-t border-line pt-3" onSubmit={async event => {
           event.preventDefault()
           if (availabilityStatus === 'Available' && !berthOccupied && await onLaunch(currentReview)) setReview(undefined)
