@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { HttpError, request, type Organization } from '../api'
 import { EmptyState, EntityIcon, StatusBadge } from '../design/Primitives'
 import { DistrictMap, type MapSite } from '../harbor/district/DistrictMap'
@@ -6,6 +6,7 @@ import { buildDistrict, initialDistrict } from '../harbor/district/scene'
 import { connectedViews, type ConnectedView, type WorkspaceLocation } from '../workspace/navigation'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import '../harbor/district/district.css'
+import { IncidentAssessment, Severity, type ImpactEvent, type RunImpact, type ServiceKey } from './IncidentAssessment'
 import './connected-services.css'
 
 const services = {
@@ -13,7 +14,7 @@ const services = {
   postgres: { name: 'PostgreSQL', role: 'Application database', icon: 'database', art: 'archive', lot: 'secondWorkshop' },
   kuma: { name: 'Uptime Kuma', role: 'HTTP monitor', icon: 'endpoint', art: 'runner', lot: 'yard' },
 } as const
-type Service = keyof typeof services
+type Service = ServiceKey
 const keys: Service[] = ['orchard', 'postgres', 'kuma']
 type Summary = { runId: string; completedUtc: string; platform: string }
 type ContainerRecord = { image: string; before: string; after: string; volume: string }
@@ -57,27 +58,28 @@ const sites: MapSite[] = keys.map(key => {
   const item = services[key]
   return { placement: district.facilities.find(f => f.id === item.lot)!, title: item.name, label: item.name, description: '', artwork: item.art }
 })
-type SelectionProps = { selected: Service; select: (service: Service) => void }
+type SelectionProps = { selected: Service; select: (service: Service) => void; event: ImpactEvent }
 
-function Harbor({ selected, select }: SelectionProps) {
+function Harbor({ selected, select, event }: SelectionProps) {
   const [pan, setPan] = useState({ x: 0, y: 0 })
+  const marked = useMemo(() => sites.map((site, index) => ({ ...site, recordedSeverity: event.services[keys[index]].severity })), [event])
   return <section aria-label="Recorded service district" className="pb-panel cs-district">
     <h2>Service district</h2><p>The three facilities represent the containers in this run.</p>
-    <div className="cs-district-map"><DistrictMap scene={district} sites={sites} selected={sites.find(site => site.placement.id === services[selected].lot)}
+    <div className="cs-district-map"><DistrictMap scene={district} sites={marked} selected={marked.find(site => site.placement.id === services[selected].lot)}
       zoom={100} pan={pan} onPan={setPan} labels onSelect={id => { const service = keys.find(key => services[key].lot === id); if (service) select(service) }}/></div>
   </section>
 }
 
-function ServiceButton({ id, selected, select, detail }: SelectionProps & { id: Service; detail?: string }) {
+function ServiceButton({ id, selected, select, detail, event }: SelectionProps & { id: Service; detail?: string }) {
   const service = services[id]
-  return <button type="button" className="cs-service" aria-label={service.name} aria-pressed={selected === id} onClick={() => select(id)}>
-    <EntityIcon kind={service.icon} size={38}/><span><strong>{service.name}</strong><small>{detail ?? service.role}</small></span>
+  return <button type="button" className="cs-service" aria-label={service.name} aria-description={event.services[id].severity + '. ' + event.services[id].detail} aria-pressed={selected === id} onClick={() => select(id)}>
+    <EntityIcon kind={service.icon} size={38}/><span><strong>{service.name}</strong><small>{detail ?? service.role}</small></span><Severity value={event.services[id].severity}/>
   </button>
 }
 
-function Workbench({ run, ...selection }: SelectionProps & { run: Run }) {
+function Workbench({ run, total, ...selection }: SelectionProps & { run: Run; total: number }) {
   const notes = { orchard: 'Blog site reopened after replacement', postgres: run.tablesBefore + ' tables before · ' + run.tablesAfter + ' after',
-    kuma: run.heartbeats.length + ' recorded heartbeats' }
+    kuma: total + ' recorded heartbeats' }
   return <section aria-label="Recorded service inventory" className="pb-panel cs-inventory"><h2>Service inventory</h2>
     <p>Inspect the original and replacement containers and the data each service retained.</p>
     <div className="cs-services">{keys.map(id => <ServiceButton key={id} id={id} detail={notes[id]} {...selection}/>)}</div>
@@ -89,29 +91,35 @@ function Business({ route, ...selection }: SelectionProps & { route: string }) {
     <p>Dependencies exercised on the recorded Docker target.</p>
     <div className="cs-diagram" role="group" aria-label="Uptime Kuma checks Orchard Core over HTTP. Orchard Core uses PostgreSQL.">
       <ServiceButton id="kuma" {...selection}/>
-      <div className="cs-edge"><span>Checks HTTP</span><code>GET {route}</code><i aria-hidden="true"/></div>
+      <div className="cs-edge" data-relationship="http" data-severity={selection.event.relationships.http.severity}><span>Checks HTTP</span><code>GET {route}</code><Severity value={selection.event.relationships.http.severity}/><i aria-hidden="true"/></div>
       <ServiceButton id="orchard" {...selection}/>
-      <div className="cs-edge"><span>Uses database</span><i aria-hidden="true"/></div>
+      <div className="cs-edge" data-relationship="database" data-severity={selection.event.relationships.database.severity}><span>Uses database</span><Severity value={selection.event.relationships.database.severity}/><i aria-hidden="true"/></div>
       <ServiceButton id="postgres" {...selection}/>
     </div>
     <p className="cs-contract"><strong>Database boundary</strong> PostgreSQL stores the Orchard site. Uptime Kuma used SQLite for its own monitoring history.</p>
   </section>
 }
 
-function Heartbeats({ run }: { run: Run }) {
+function Heartbeats({ run, events, selected, select }: { run: Run; events: ImpactEvent[]; selected?: number; select: (id: number) => void }) {
   return <section className="pb-panel cs-beats" aria-label="Heartbeat history">
-    <h2>Heartbeat history</h2><p>Recorded by Uptime Kuma for Orchard’s <code>GET {run.route}</code>.</p>
-    <ol>{run.heartbeats.map(row => <li key={row.id} data-phase={row.phase}>
-      <div><StatusBadge tone={row.status === 'Up' ? 'success' : 'error'}>{row.status}</StatusBadge><small>Heartbeat #{row.id}</small></div>
-      <strong>{phases[row.phase]}</strong><Time value={row.observedUtc}/>
-    </li>)}</ol>
+    <h2>Heartbeat history</h2><p>Select a recorded Uptime Kuma check of Orchard’s <code>GET {run.route}</code> to inspect its impact.</p>
+    <ol>{events.map(event => {
+      const row = run.heartbeats.find(beat => beat.id === event.heartbeatId)
+      return <li key={event.heartbeatId} data-phase={row?.phase}><button type="button" className="cs-beat"
+        aria-label={'Inspect heartbeat #' + event.heartbeatId} aria-description={event.label + '. ' + event.status + '. ' + time(event.observedUtc)}
+        aria-pressed={selected === event.heartbeatId} onClick={() => select(event.heartbeatId)}>
+        <span><StatusBadge tone={event.status === 'Up' ? 'success' : 'error'}>{event.status}</StatusBadge><small>Heartbeat #{event.heartbeatId}</small></span>
+        <strong>{row ? phases[row.phase] ?? event.label : event.label}</strong><Time value={event.observedUtc}/>
+      </button></li>
+    })}</ol>
   </section>
 }
 
-function Evidence({ run, selected }: { run: Run; selected: Service }) {
+function Evidence({ run, selected, event }: { run: Run; selected: Service; event: ImpactEvent }) {
   const item = services[selected], service = run.services[selected]
   return <aside className="pb-inspector cs-evidence" aria-label="Service evidence">
     <div className="pb-entity-heading"><EntityIcon kind={item.icon} size={44}/><div><p className="pb-kicker">Service evidence</p><h2>{item.name}</h2></div></div>
+    <div className="cs-service-impact" data-service={selected}><Severity value={event.services[selected].severity}/><p>{event.services[selected].detail}</p></div>
     {selected === 'orchard' ? <p>The Blog site reopened using its retained site data and PostgreSQL database after both containers were replaced.</p>
       : selected === 'postgres' ? <p>Orchard used PostgreSQL. The application database contained <strong>{run.tablesBefore} tables</strong> before replacement and <strong>{run.tablesAfter}</strong> after reopening.</p>
       : <p>The upstream Uptime Kuma dashboard configured an anonymous <code>GET {run.route}</code> check. Its SQLite history survived container replacement.</p>}
@@ -135,13 +143,20 @@ export default function ConnectedServices({ organization, route, navigate, recor
   const selected = keys.find(key => key === service)
   const index = useObservation<Summary[]>(base, revision, id)
   const validId = id && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
-  const detail = useObservation<Run>(validId ? base + '/' + encodeURIComponent(id) : undefined, revision)
+  const path = validId ? base + '/' + encodeURIComponent(id) : undefined
+  const detail = useObservation<Run>(path, revision, route.view)
+  const impact = useObservation<RunImpact>(path ? path + '/impact' : undefined, revision, route.view)
+  const events = impact?.value?.events
+  const latest = events?.at(-1)
+  const event = route.heartbeat === undefined ? latest : events?.find(item => String(item.heartbeatId) === route.heartbeat)
+  const selectHeartbeat = (heartbeat: number) => navigate({ ...route, heartbeat: String(heartbeat) })
   const list = index?.value, run = detail?.value
   const returnView = route.view === 'harbor-connected-services' ? route.project ? 'harbor-review' : 'world'
     : route.view === 'business-connected-services' ? 'business-map' : route.project ? 'releases' : 'deployments'
-  const destination = (observation?: string, nextService?: string) => ({ ...route, observation, service: nextService })
+  const destination = (observation?: string, nextService?: string) => ({ ...route, observation, service: nextService,
+    heartbeat: observation === id ? route.heartbeat : undefined })
   const select = (next: Service) => navigate(destination(id, next))
-  const error = index?.problem || detail?.problem || (id && !validId ? 'This record ID is invalid.' : '')
+  const error = index?.problem || detail?.problem || impact?.problem || (id && !validId ? 'This record ID is invalid.' : '')
   useEffect(() => {
     if (list?.length && !id) navigate({ ...route, observation: list[0].runId, service }, true)
   }, [list, id, service, route, navigate])
@@ -161,16 +176,23 @@ export default function ConnectedServices({ organization, route, navigate, recor
       {!harbor && !business && organization.role === 'Owner' && recordAction}
     </div>
     {error ? <div className="pb-panel cs-message"><p role="alert">{error}</p><button type="button" className="secondary" onClick={() => retry(n => n + 1)}>Retry reading records</button></div>
-      : !index || (id && !run) ? <p role="status">Reading recorded observations…</p>
+      : !index || (id && (!run || !events)) ? <p role="status">Reading recorded observations…</p>
       : !id && !list?.length ? <EmptyState title="No recorded connected-service runs" icon="stack">This organization has no recorded Orchard, PostgreSQL and Uptime Kuma qualification.</EmptyState>
       : !selected ? <div className="pb-panel cs-message"><p role="alert">This service is unavailable in the selected run.</p><button type="button" className="secondary" onClick={() => select('orchard')}>Select Orchard Core</button></div>
-      : run && <Fragment>
+      : run && events && <Fragment>
         <section className="cs-run" aria-label="Recorded target"><div><span>Recorded target</span><strong>Controlled Docker · {run.platform}</strong></div>
           <div><span>Started</span><Time value={run.startedUtc}/></div><div><span>Completed</span><Time value={run.completedUtc}/></div>
           <div><span>Run ID</span><code>{run.runId}</code></div></section>
-        <div className="cs-body">{harbor ? <Harbor selected={selected} select={select}/> : business ? <Business route={run.route} selected={selected} select={select}/> :
-          <Workbench run={run} selected={selected} select={select}/>}<Evidence run={run} selected={selected}/></div>
-        <Heartbeats run={run}/>
+        <Heartbeats run={run} events={events} selected={event?.heartbeatId} select={selectHeartbeat}/>
+        {event ? <div className="cs-analysis">
+          <IncidentAssessment event={event}/>
+          <div className="cs-service-view">{harbor ? <Harbor selected={selected} select={select} event={event}/> : business ?
+            <Business route={run.route} selected={selected} select={select} event={event}/> :
+            <Workbench run={run} total={events.length} selected={selected} select={select} event={event}/>}
+            <Evidence run={run} selected={selected} event={event}/>
+          </div>
+        </div> : <div className="pb-panel cs-message"><p role="alert">{latest ? 'This heartbeat is unavailable in the selected run.' : 'No heartbeat assessment is available for this run.'}</p>
+          {latest && <button type="button" className="secondary" onClick={() => selectHeartbeat(latest.heartbeatId)}>Show latest heartbeat</button>}</div>}
       </Fragment>}
   </div>
 }

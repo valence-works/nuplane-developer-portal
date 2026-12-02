@@ -80,7 +80,9 @@ function App() {
       if (replace) history.replaceState(null, '', href)
       else {
         history.pushState(null, '', href)
-        if (next.view !== 'harbor-review' || locationState.view !== next.view || locationState.project !== next.project) window.scrollTo(0, 0)
+        const inspectingSameRun = isConnectedView(next.view) && next.view === locationState.view &&
+          next.organization === locationState.organization && next.observation === locationState.observation
+        if (!inspectingSameRun && (next.view !== 'harbor-review' || locationState.view !== next.view || locationState.project !== next.project)) window.scrollTo(0, 0)
       }
     }
     setLocationState(next)
@@ -116,7 +118,7 @@ function App() {
   const route: WorkspaceLocation = {
     view, organization: organization?.id, project: project?.id,
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
-    ...(isConnectedView(view) && { observation: locationState.observation, service: locationState.service }),
+    ...(isConnectedView(view) && { observation: locationState.observation, service: locationState.service, heartbeat: locationState.heartbeat }),
     preview: isPreviewView(view) ? locationState.preview : undefined,
     environment: locationState.environment, business: locationState.business, deployment: view === 'blueprint' ? locationState.deployment : undefined, catalog: locationState.catalog, template: locationState.template,
     harbor: view === 'harbor-review' || view === 'deployments' ? locationState.harbor : undefined,
@@ -133,7 +135,7 @@ function App() {
     : organization && isConnectedView(view) ? <Suspense fallback={<p role="status">Opening connected services…</p>}>
       <ConnectedServices key={organization.id + session.subject} route={route} navigate={navigate} organization={organization}
         recordAction={<RecordConnectedRun organizationId={organization.id} organizationName={organization.name} token={session.csrfToken}
-          onRecorded={observation => navigate({ ...route, observation, service: 'orchard' })}/>}/>
+          onRecorded={observation => navigate({ ...route, observation, service: 'orchard', heartbeat: undefined })}/>}/>
     </Suspense> : organization && isPreviewView(view) ? <Suspense fallback={<p role="status">Opening change preview…</p>}>
       <DeploymentChangePreview token={session.csrfToken} key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'system-configuration' ? owner ? <Suspense fallback={<p role="status">Opening configuration…</p>}>

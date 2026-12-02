@@ -5,7 +5,7 @@ import { BerthArtwork, type BerthObservation } from '../BerthArtwork'
 import { coastalOffsets, DistrictMaterials, SeaEdge, TerrainTile } from './Terrain'
 import { projectGrid, tileCorners, type Direction, type DistrictFacility, type DistrictProp, type DistrictScene, type Point } from './scene'
 
-export type MapSite = { placement: DistrictFacility; title: string; label: string; description: string; projectId?: string; artwork?: WorldArtKey }
+export type MapSite = { placement: DistrictFacility; title: string; label: string; description: string; projectId?: string; artwork?: WorldArtKey; recordedSeverity?: string }
 export const scales = [65, 100, 145, 210] as const
 const vacant: BerthObservation = { phase: 'empty', occupied: false }
 const unknown: BerthObservation = { phase: 'unknown', occupied: null }
@@ -149,7 +149,7 @@ export function DistrictMap({ scene, sites, selected, observed, hostedObserved, 
         return <g key={layer.key} data-placement={facility.id}>
           <ellipse cx={g.center.x + g.width * .035} cy={g.center.y + 2} rx={g.width * .37} ry={g.width * .10} fill="#383830" opacity=".25"/>
           <foreignObject x={g.x} y={g.y} width={g.width} height={g.height}>
-            <button type="button" className="harbor-landmark" data-site={facility.id} {...cargoEvents(facility.id)} data-project-id={site.projectId} aria-label={[site.title, site.description].filter(Boolean).join(', ')} aria-pressed={selected?.placement.id === facility.id} onClick={() => onSelect(facility.id)}>
+            <button type="button" className="harbor-landmark" data-site={facility.id} {...cargoEvents(facility.id)} data-project-id={site.projectId} aria-label={[site.title, site.description].filter(Boolean).join(', ')} aria-description={site.recordedSeverity} aria-pressed={selected?.placement.id === facility.id} onClick={() => onSelect(facility.id)}>
               {facility.kind === 'berth' ? <BerthArtwork {...(facility.planned ? vacant : facility.id === 'hosted-berth' ? hostedObserved ?? unknown : observed ?? unknown)}/> : <img alt="" src={artFor(site).src} draggable={false}/>}
             </button></foreignObject>
         </g>
@@ -157,8 +157,8 @@ export function DistrictMap({ scene, sites, selected, observed, hostedObserved, 
       {labels && sites.map(site => {
         const g = geometry(site), isSelected = selected?.placement.id === site.placement.id
         return <g key={site.placement.id} transform={`translate(${g.center.x} ${g.y + g.height - 4}) scale(${units})`} aria-hidden="true">
-          <foreignObject x="-89" y="-6" width="178" height="30" className="harbor-label-wrap"><button tabIndex={-1} type="button" data-selected={isSelected || undefined}
-            className="harbor-label" {...cargoEvents(site.placement.id)} onClick={() => onSelect(site.placement.id)}>{site.label}</button></foreignObject></g>
+          <foreignObject x="-89" y="-6" width="178" height={site.recordedSeverity ? 44 : 30} className="harbor-label-wrap"><button tabIndex={-1} type="button" data-selected={isSelected || undefined}
+            className="harbor-label" {...cargoEvents(site.placement.id)} onClick={() => onSelect(site.placement.id)}>{site.label}{site.recordedSeverity && <span className="cs-map-impact" data-severity={site.recordedSeverity}>{site.recordedSeverity}</span>}</button></foreignObject></g>
       })}
     </svg>
   </div>
