@@ -1,0 +1,297 @@
+{
+  "observedUtc": "2026-12-02T23:11:29.265314+00:00",
+  "checkedBuilds": {
+    "source": "6e26c7fe4f956c90045ed8c8f8e9e49eda94a722",
+    "platform": "linux/amd64",
+    "asterCore": {
+      "version": "0.1.0-packboat.6e26c7f",
+      "archiveSha512": "36J1H/A+mRHp/xlg2mzZcJu+cKubEZEI5WoOGyhAr6HPK354axBGbWX65OfPluZpCwp4vMP13e/OtuIxbp7vaw=="
+    },
+    "sharedDependencies": [
+      "aster.core/0.1.0-packboat.6e26c7f",
+      "aster.persistence.sqlitejson/0.1.0-packboat.6e26c7f",
+      "aster.persistence.sqlserverjson/0.1.0-packboat.6e26c7f",
+      "cshells.abstractions/0.0.31",
+      "cshells.aspnetcore.abstractions/0.0.31",
+      "cshells.aspnetcore/0.0.31",
+      "cshells/0.0.31",
+      "jetbrains.annotations/2025.2.4",
+      "microsoft.bcl.cryptography/9.0.13",
+      "microsoft.data.sqlclient.extensions.abstractions/7.0.3",
+      "microsoft.data.sqlclient.internal.logging/7.0.3",
+      "microsoft.data.sqlclient/7.0.3",
+      "microsoft.data.sqlite.core/9.0.21",
+      "microsoft.data.sqlite/9.0.21",
+      "microsoft.extensions.dependencymodel/10.0.1",
+      "microsoft.identitymodel.abstractions/8.16.0",
+      "microsoft.identitymodel.jsonwebtokens/8.16.0",
+      "microsoft.identitymodel.logging/8.16.0",
+      "microsoft.identitymodel.protocols.openidconnect/8.16.0",
+      "microsoft.identitymodel.protocols/8.16.0",
+      "microsoft.identitymodel.tokens/8.16.0",
+      "microsoft.sqlserver.server/1.0.0",
+      "sqlitepclraw.bundle_e_sqlite3/2.1.13",
+      "sqlitepclraw.core/2.1.13",
+      "sqlitepclraw.lib.e_sqlite3/2.1.13",
+      "sqlitepclraw.provider.e_sqlite3/2.1.13",
+      "system.configuration.configurationmanager/9.0.13",
+      "system.identitymodel.tokens.jwt/8.16.0",
+      "system.security.cryptography.protecteddata/9.0.13"
+    ],
+    "portals": {
+      "beacon": {
+        "totalDependencyIdentities": 29,
+        "exclusiveDependencies": [],
+        "releases": [
+          {
+            "image": "sha256:c1bfcb76ce83b6a6a196cf0930aa4f3ce0d8e475d332b4aae691f3128aac99b0",
+            "candidate": "nuplane-local/candidate:a9ca409b5bb14b68891b7591b5dcd196",
+            "base": "127.0.0.1:37755/proof/custom@sha256:4593d9cb3296ddf00fa3ffa70347e138df8ca89fa6c6f7645b286f3368f7107e",
+            "package": {
+              "id": "Aster.Core",
+              "version": "0.1.0-packboat.6e26c7f",
+              "sha512": "36J1H/A+mRHp/xlg2mzZcJu+cKubEZEI5WoOGyhAr6HPK354axBGbWX65OfPluZpCwp4vMP13e/OtuIxbp7vaw=="
+            },
+            "planId": "4d4fe7e6-2345-496c-bc26-52e09f19a73f",
+            "buildId": "a9ca409b-5bb1-4b68-891b-7591b5dcd196",
+            "projectId": "41378e4e-2e4f-4e4b-9c62-941c54d7c1d9",
+            "settingsSha256": "5dea15822296420085f2ed49968d5ee1cd6a83547dffcd86a1ed77a3382587a1",
+            "archiveSha256": "dc74c0e38312c4886b0c4c654ad23805367af11970548dda872fd5ac9e90907e",
+            "publishedImage": "nuplaneregj622q2wsk3ako.azurecr.io/nuplane/system/packboat-pilot-beacon@sha256:c1bfcb76ce83b6a6a196cf0930aa4f3ce0d8e475d332b4aae691f3128aac99b0"
+          },
+          {
+            "image": "sha256:9311ef46df19643615c2c3b2cb05dadcbfa62d6ecf1b348a81c05233f7eb3c38",
+            "candidate": "nuplane-local/candidate:c0cec9fa579d475ca6e0e6dd6891c8e9",
+            "base": "127.0.0.1:37755/proof/custom@sha256:4593d9cb3296ddf00fa3ffa70347e138df8ca89fa6c6f7645b286f3368f7107e",
+            "package": {
+              "id": "Aster.Core",
+              "version": "0.1.0-packboat.6e26c7f",
+              "sha512": "36J1H/A+mRHp/xlg2mzZcJu+cKubEZEI5WoOGyhAr6HPK354axBGbWX65OfPluZpCwp4vMP13e/OtuIxbp7vaw=="
+            },
+            "planId": "c2af3612-7e50-4aed-97b8-a3026ff347dc",
+            "buildId": "c0cec9fa-579d-475c-a6e0-e6dd6891c8e9",
+            "projectId": "1e830391-010d-42ab-b644-cbdb85727ef9",
+            "settingsSha256": "070adebde284d51be1e9e282b9b45f8284938f603228379ae8d13a2120bffd1d",
+            "archiveSha256": "3d55c5883822a9c25239b98129bde0767e69523c992ba4b004a6f94e8333578c",
+            "publishedImage": "nuplaneregj622q2wsk3ako.azurecr.io/nuplane/system/packboat-pilot-beacon@sha256:9311ef46df19643615c2c3b2cb05dadcbfa62d6ecf1b348a81c05233f7eb3c38"
+          }
+        ]
+      },
+      "linden": {
+        "totalDependencyIdentities": 83,
+        "exclusiveDependencies": [
+          "aster.elsa/0.1.0-packboat.6e26c7f",
+          "cronos/0.11.1",
+          "cshells.fastendpoints.abstractions/0.0.28",
+          "cshells.fastendpoints/0.0.28",
+          "distributedlock.core/1.0.9",
+          "distributedlock.filesystem/1.0.3",
+          "elsa.api.common/3.9.0",
+          "elsa.caching/3.9.0",
+          "elsa.common/3.9.0",
+          "elsa.expressions/3.9.0",
+          "elsa.features/3.9.0",
+          "elsa.keyvalues/3.9.0",
+          "elsa.mediator/3.9.0",
+          "elsa.tenants/3.9.0",
+          "elsa.workflows.core/3.9.0",
+          "elsa.workflows.management/3.9.0",
+          "elsa.workflows.runtime/3.9.0",
+          "elsa/3.9.0",
+          "fastendpoints.attributes/8.2.0",
+          "fastendpoints.core/8.2.0",
+          "fastendpoints.jobqueues/8.2.0",
+          "fastendpoints.messaging.core/8.2.0",
+          "fastendpoints.messaging/8.2.0",
+          "fastendpoints.security/8.2.0",
+          "fastendpoints.swagger/8.2.0",
+          "fastendpoints/8.2.0",
+          "fluentvalidation/12.1.1",
+          "humanizer.core/3.0.10",
+          "ironcompress/1.7.0",
+          "json.more.net/3.0.1",
+          "jsonpointer.net/7.0.2",
+          "jsonschema.net/9.4.0",
+          "linqkit.core/1.2.11",
+          "microsoft.aspnetcore.authentication.jwtbearer/10.0.9",
+          "namotion.reflection/3.5.0",
+          "newtonsoft.json/13.0.4",
+          "njsonschema.annotations/11.6.1",
+          "njsonschema.newtonsoftjson/11.6.1",
+          "njsonschema.yaml/11.6.1",
+          "njsonschema/11.6.1",
+          "nswag.annotations/14.7.1",
+          "nswag.aspnetcore/14.7.1",
+          "nswag.core.yaml/14.7.1",
+          "nswag.core/14.7.1",
+          "nswag.generation.aspnetcore/14.7.1",
+          "nswag.generation/14.7.1",
+          "open.linq.asyncextensions/1.2.0",
+          "scrutor/7.0.0",
+          "shortguid/2.0.1",
+          "snappier/1.3.1",
+          "system.linq.dynamic.core/1.7.2",
+          "throttledebounce/2.0.2",
+          "yamldotnet/16.3.0",
+          "zstdsharp.port/0.8.6"
+        ],
+        "releases": [
+          {
+            "image": "sha256:f0a20c438fb4ab5a5fe412faac881e227b424920e3e191117cd34fe4581f0d6c",
+            "candidate": "nuplane-local/candidate:08bc3c6c83ff425ebd34bb0cc388d14d",
+            "base": "127.0.0.1:37755/proof/elsa@sha256:c63f247d96b1f55f4bfe1f3037adbf85d121becf117f5a1c7b42da0e518f7716",
+            "package": {
+              "id": "Aster.Core",
+              "version": "0.1.0-packboat.6e26c7f",
+              "sha512": "36J1H/A+mRHp/xlg2mzZcJu+cKubEZEI5WoOGyhAr6HPK354axBGbWX65OfPluZpCwp4vMP13e/OtuIxbp7vaw=="
+            },
+            "planId": "f8ac33b7-43fa-4fd9-b745-6ba2bf79603c",
+            "buildId": "08bc3c6c-83ff-425e-bd34-bb0cc388d14d",
+            "projectId": "69e33bb7-671b-4c9a-85b5-d21456369095",
+            "settingsSha256": "2685cbbda7d2f79381f48b670affe90a3e0b17ed84ea73db9d7a0a5893540183",
+            "archiveSha256": "9bcb625c8e5da74a7213fa0dd75cc9d9a10aa49895eaa1652f30899f48d09e33",
+            "publishedImage": "nuplaneregj622q2wsk3ako.azurecr.io/nuplane/system/packboat-pilot-linden@sha256:f0a20c438fb4ab5a5fe412faac881e227b424920e3e191117cd34fe4581f0d6c"
+          },
+          {
+            "image": "sha256:226e8803fa75247e98116d6be09d6106c94674b2bb8d2a6fe4f9fb8c23b908dc",
+            "candidate": "nuplane-local/candidate:d57f1f6e1a48483fa207f4419004b12a",
+            "base": "127.0.0.1:37755/proof/elsa@sha256:c63f247d96b1f55f4bfe1f3037adbf85d121becf117f5a1c7b42da0e518f7716",
+            "package": {
+              "id": "Aster.Core",
+              "version": "0.1.0-packboat.6e26c7f",
+              "sha512": "36J1H/A+mRHp/xlg2mzZcJu+cKubEZEI5WoOGyhAr6HPK354axBGbWX65OfPluZpCwp4vMP13e/OtuIxbp7vaw=="
+            },
+            "planId": "a4f98680-2ce0-405f-a193-05ee427e23c7",
+            "buildId": "d57f1f6e-1a48-483f-a207-f4419004b12a",
+            "projectId": "9c093b59-f010-45a1-a2fb-5667386423b2",
+            "settingsSha256": "c412a82761abea5d5d85706b405aa1693493ca7e37fce8c8187e4385a04bc401",
+            "archiveSha256": "1703ad27b52529d5047f62e484362a0568453935475013a4323ed530f5bd077c",
+            "publishedImage": "nuplaneregj622q2wsk3ako.azurecr.io/nuplane/system/packboat-pilot-linden@sha256:226e8803fa75247e98116d6be09d6106c94674b2bb8d2a6fe4f9fb8c23b908dc"
+          }
+        ]
+      }
+    },
+    "packboatSource": "d0763ee129cbb06729132e2909430e33c9ac6ccb"
+  },
+  "loadedAsterCoreSha256": "41af9c53605b16674a8656b1a5c06193bc3a01d805ae42a21d174c0729e17abc",
+  "crossCredentialsHttpStatus": 401,
+  "anonymousWriteHttpStatus": 401,
+  "activations": {
+    "beacon": {
+      "initial": null,
+      "updated": null
+    },
+    "linden": {
+      "initial": "e931b3ecc2029d14",
+      "updated": "7b50d2eb198d64e7"
+    }
+  },
+  "initial": {
+    "beacon": {
+      "revision": "packboat-pilot-beacon--r1-c1bfcb76-ready",
+      "image": "nuplaneregj622q2wsk3ako.azurecr.io/nuplane/system/packboat-pilot-beacon@sha256:c1bfcb76ce83b6a6a196cf0930aa4f3ce0d8e475d332b4aae691f3128aac99b0",
+      "release": 1,
+      "activeResourceVersion": 1,
+      "configuration": "North dispatch desk",
+      "record": "North route uses loading bay 4. Collect the signed manifest before departure."
+    },
+    "linden": {
+      "revision": "packboat-pilot-linden--r1-f0a20c43",
+      "image": "nuplaneregj622q2wsk3ako.azurecr.io/nuplane/system/packboat-pilot-linden@sha256:f0a20c438fb4ab5a5fe412faac881e227b424920e3e191117cd34fe4581f0d6c",
+      "release": 1,
+      "activeResourceVersion": 1,
+      "configuration": "Supplier onboarding desk",
+      "record": "Submit proof of insurance to the supplier desk before your first delivery."
+    }
+  },
+  "upgraded": {
+    "beacon": {
+      "revision": "packboat-pilot-beacon--r2-9311ef46",
+      "image": "nuplaneregj622q2wsk3ako.azurecr.io/nuplane/system/packboat-pilot-beacon@sha256:9311ef46df19643615c2c3b2cb05dadcbfa62d6ecf1b348a81c05233f7eb3c38",
+      "release": 2,
+      "activeResourceVersion": 2,
+      "configuration": "Regional dispatch desk",
+      "record": "North route has moved to loading bay 2. Bring the revised manifest to dispatch."
+    },
+    "linden": {
+      "revision": "packboat-pilot-linden--r2-226e8803",
+      "image": "nuplaneregj622q2wsk3ako.azurecr.io/nuplane/system/packboat-pilot-linden@sha256:226e8803fa75247e98116d6be09d6106c94674b2bb8d2a6fe4f9fb8c23b908dc",
+      "release": 2,
+      "activeResourceVersion": 2,
+      "configuration": "Partner readiness desk",
+      "record": "Include the signed delivery checklist with the insurance certificate."
+    }
+  },
+  "duringUpgrade": {
+    "beacon": {
+      "retained": {
+        "revision": "packboat-pilot-beacon--r2-9311ef46",
+        "image": "nuplaneregj622q2wsk3ako.azurecr.io/nuplane/system/packboat-pilot-beacon@sha256:9311ef46df19643615c2c3b2cb05dadcbfa62d6ecf1b348a81c05233f7eb3c38",
+        "release": 2,
+        "activeResourceVersion": 1,
+        "configuration": "Regional dispatch desk",
+        "record": "North route uses loading bay 4. Collect the signed manifest before departure."
+      },
+      "otherAtUpgrade": {
+        "revision": "packboat-pilot-linden--r1-f0a20c43",
+        "image": "nuplaneregj622q2wsk3ako.azurecr.io/nuplane/system/packboat-pilot-linden@sha256:f0a20c438fb4ab5a5fe412faac881e227b424920e3e191117cd34fe4581f0d6c",
+        "release": 1,
+        "activeResourceVersion": 1,
+        "configuration": "Supplier onboarding desk",
+        "record": "Submit proof of insurance to the supplier desk before your first delivery."
+      }
+    },
+    "linden": {
+      "retained": {
+        "revision": "packboat-pilot-linden--r2-226e8803",
+        "image": "nuplaneregj622q2wsk3ako.azurecr.io/nuplane/system/packboat-pilot-linden@sha256:226e8803fa75247e98116d6be09d6106c94674b2bb8d2a6fe4f9fb8c23b908dc",
+        "release": 2,
+        "activeResourceVersion": 1,
+        "configuration": "Partner readiness desk",
+        "record": "Submit proof of insurance to the supplier desk before your first delivery."
+      },
+      "otherAtUpgrade": {
+        "revision": "packboat-pilot-beacon--r2-9311ef46",
+        "image": "nuplaneregj622q2wsk3ako.azurecr.io/nuplane/system/packboat-pilot-beacon@sha256:9311ef46df19643615c2c3b2cb05dadcbfa62d6ecf1b348a81c05233f7eb3c38",
+        "release": 2,
+        "activeResourceVersion": 2,
+        "configuration": "Regional dispatch desk",
+        "record": "North route has moved to loading bay 2. Bring the revised manifest to dispatch."
+      }
+    }
+  },
+  "portals": {
+    "beacon": {
+      "url": "https://packboat-pilot-beacon.wittycoast-135561b3.westeurope.azurecontainerapps.io/dispatch/portal",
+      "database": "packboat-pilot-beacon",
+      "revision": "packboat-pilot-beacon--r2-9311ef46",
+      "tenant": "beacon-dispatch",
+      "channel": "driver-handover"
+    },
+    "linden": {
+      "url": "https://packboat-pilot-linden.wittycoast-135561b3.westeurope.azurecontainerapps.io/suppliers/portal",
+      "database": "packboat-pilot-linden",
+      "revision": "packboat-pilot-linden--r2-226e8803",
+      "tenant": "linden-suppliers",
+      "channel": "onboarding-approved"
+    }
+  },
+  "screenshots": [
+    "beacon-initial",
+    "linden-initial",
+    "beacon-retained",
+    "linden-during-beacon-upgrade",
+    "beacon-upgraded",
+    "linden-retained",
+    "linden-upgraded"
+  ],
+  "packboatControlPlane": {
+    "nuplane-staging-portal": "nuplane-staging-portal--packboat-7e6922dfa9d3",
+    "nuplane-staging-worker": "nuplane-staging-worker--packboat-44227a7810a9"
+  },
+  "mergedSampleSource": "97b4106569ef450c76430c9e8cef6da627dac654",
+  "qualification": {
+    "nativeAmd64": "https://github.com/valence-works/packboat/actions/runs/46989740925",
+    "packboat": "https://github.com/valence-works/packboat/actions/runs/46989740856"
+  }
+}

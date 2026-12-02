@@ -11,6 +11,10 @@ Start here for a discovery conversation or architecture review. [Vision](vision.
 
 ## Start the next architecture review
 
+> Open the [two-portal staging checkpoint](../reviews/two-business-portals/README.md#azure-staging-releases) at this revision. Compare the dependencies both portals load with the settings and release records each owns. Follow the Beacon upgrade while Linden is still on its original revision. Which evidence shows the same capability was reused, and which proves the releases were independent?
+
+## Orchard outage review
+
 > Open the [Orchard incident staging checkpoint](../reviews/orchard-severity/README.md#signed-in-staging-review) at this revision. Compare heartbeat #6 with heartbeat #7 on the three surfaces. Which measurements justify the change from Critical to Recovered? Which dependency would need an independent observation before its health could be stated? Trace the answers through [decision 0006](decisions/0006-observed-severity-and-impact.md) and the [original run](../reviews/orchard-severity/observation.json).
 
 ## Approval and recovery review
