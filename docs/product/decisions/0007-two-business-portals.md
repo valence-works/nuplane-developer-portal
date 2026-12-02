@@ -13,3 +13,7 @@ Use distinct SQLite files for the local qualification. The pinned Aster SQLite p
 ## Verification
 
 Record the initial and upgraded A and B releases. Write different retained records under the same logical ID. Upgrade A and verify its retained record and new settings while B still serves its original release and data. Upgrade B independently and verify both records again. Exercise a post-upgrade write in each portal and verify that the other record does not change. Check anonymous writes and opposite-portal credentials are denied, and verify Elsa enters a finished workflow for its own activations. Capture both actual staging pages and their release evidence. Customer data, commercial identity, cross-version Aster migrations and multi-replica behavior are outside this synthetic qualification.
+
+## Implementation and qualification
+
+[PR #91](https://github.com/valence-works/packboat/pull/91) delivered the shared runner fixture and the two sample configurations. Native Linux AMD64 verified independent SQLite upgrades. Azure staging verified independent SQL Server upgrades and retained records. [Measured dependency reuse and staging screenshots](../../reviews/two-business-portals/README.md) · [Exact build and release receipt](../../reviews/two-business-portals/staging.json)
