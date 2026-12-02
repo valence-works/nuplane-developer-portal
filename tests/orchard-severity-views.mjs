@@ -92,6 +92,21 @@ export async function proveOrchardSeverity({page,portalUrl,organization,project,
       await navigation.getByRole('link',{name,exact:true}).click()
       await page.waitForURL(u=>u.searchParams.get('view')===mode && u.searchParams.get('heartbeat')===String(critical.heartbeatId))
       assert.equal(await check(critical),evidence)
+      const visual = page.getByRole('region',{name:{
+        Harbor:'Recorded service district', Workbench:'Recorded service inventory', 'Business map':'Recorded dependencies',
+      }[name]})
+      for (const [service,title] of Object.entries({orchard:'Orchard Core',postgres:'PostgreSQL',kuma:'Uptime Kuma'})) {
+        const severity = critical.services[service].severity
+        const resource = visual.getByRole('button',{name:title,exact:true})
+        assert.ok((await resource.getAttribute('aria-description')).includes(severity))
+        if (name==='Harbor') await visual.getByRole('button').filter({hasText:title}).getByText(severity,{exact:true}).waitFor()
+        else await resource.getByText(severity,{exact:true}).waitFor()
+      }
+      if (name==='Business map') {
+        for (const [edge,finding] of Object.entries(critical.relationships)) {
+          await visual.locator('[data-relationship="'+edge+'"]').getByText(finding.severity,{exact:true}).waitFor()
+        }
+      }
       await capture(name.toLowerCase().replace(' ','-'))
     }
     await page.reload()
