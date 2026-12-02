@@ -44,7 +44,7 @@ export default function PublicationBlueprint({ project, route, navigate }: {
   }, [project.id,project.organizationId,route.operation,route.deployment,attempt])
 
   const harbor: WorkspaceLocation = {...route, view:'harbor-review', operation:route.deployment, deployment:undefined,
-    harbor:route.deployment ? {facility:'hosted-berth'} : {facility:'yard',publication:route.operation,digest:trace?.digest}}
+    harbor:route.deployment ? {facility:'hosted-berth'} : {facility:'yard',publication:trace?.publicationId,digest:trace?.digest}}
   const nodeButton = (key: Node, detail: string) => <button type="button" className="blueprint-node" aria-pressed={selected === key}
     onClick={() => setSelected(key)}><EntityIcon kind={nodes[key].icon} size={52}/><span><strong>{nodes[key].label}</strong><small>{detail}</small></span></button>
   const link = (view: WorkspaceLocation['view'], operation: string, label: string) =>
@@ -53,7 +53,8 @@ export default function PublicationBlueprint({ project, route, navigate }: {
 
   return <section className="publication-blueprint" aria-label="Publication Blueprint">
     <header className="blueprint-header"><div className="pb-entity-heading"><EntityIcon kind="blueprint" size={50}/><div>
-      <h1>Publication Blueprint</h1><p>{project.name}</p></div></div><WorkspaceLink route={harbor} navigate={navigate} className="secondary">Return to Harbor</WorkspaceLink></header>
+      <h1>Publication Blueprint</h1><p>{project.name}</p></div></div>
+      {(trace || error || !route.operation) && <WorkspaceLink route={harbor} navigate={navigate} className="secondary">Return to Harbor</WorkspaceLink>}</header>
     {!route.operation ? <EmptyState icon="candidate" title="Select a published image">Open a publication in the Cargo Yard to trace its build.</EmptyState>
       : error ? <div className="panel" role="alert">{error} <button type="button" className="secondary" onClick={() => setAttempt(n => n+1)}>Retry</button></div>
       : !trace ? <p role="status">Reading the publication records…</p> : <div className="blueprint-layout">
