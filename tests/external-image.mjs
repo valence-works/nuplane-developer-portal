@@ -1,7 +1,8 @@
+import { publishRegistryFixture } from './registry-image.mjs'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 
-export async function proveExternalImage({ owner, other, portalUrl, repositoryHost, docker, until, localImages, containers, directory }) {
+export async function proveExternalImage({ owner, other, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory }) {
   const org = owner.project.organizationId
   const root = portalUrl + '/api/orgs/' + org + '/runtime'
   const page = await owner.context.newPage()
@@ -18,10 +19,8 @@ export async function proveExternalImage({ owner, other, portalUrl, repositoryHo
     assert.ok(source)
     const repository = source.namespace + '/registry'
     const tag = repositoryHost + '/' + repository + ':fixture'
-    // Reuse the standalone registry image already pulled by this isolated test harness.
-    docker('tag', 'registry:2', tag)
     localImages.push(tag)
-    docker('push', tag)
+    await publishRegistryFixture(docker, registry, tag, directory)
     await page.goto(portalUrl + '/?' + new URLSearchParams({ view: 'deployments', organization: org }))
     const harbor = page.getByRole('region', { name: 'Organization deployments' })
     await harbor.getByRole('button', { name: 'Deploy a registry image' }).click()

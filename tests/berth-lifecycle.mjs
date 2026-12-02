@@ -1,3 +1,4 @@
+import { publishRegistryFixture } from './registry-image.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -131,15 +132,7 @@ try {
   destination = docker('port', registry, '5000/tcp')
   await until(() => fetch('http://' + destination + '/v2/').then(r => r.ok, () => false), 'test registry')
   const tag = destination + '/fixture:local'
-  // Serve a known local fixture using the same registry binary/configuration as the test service.
-  // A fresh scratch image also works on engines with lazy or partial upstream image indexes.
-  const fixture = resolve(artifacts, 'fixture')
-  await mkdir(fixture)
-  docker('cp', registry + ':/bin/registry', resolve(fixture, 'registry'))
-  docker('cp', registry + ':/etc/docker/registry/config.yml', resolve(fixture, 'config.yml'))
-  await writeFile(resolve(fixture, 'Dockerfile'), 'FROM scratch\nCOPY registry /registry\nCOPY config.yml /config.yml\nENTRYPOINT ["/registry","serve","/config.yml"]\n')
-  docker('build', '--network=none', '-q', '-t', tag, fixture)
-  docker('push', tag)
+  await publishRegistryFixture(docker, registry, tag, artifacts)
   const manifest = 'http://' + destination + '/v2/fixture/manifests/'
   const headers = { Accept: 'application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json' }
   const digest = (await fetch(manifest + 'local', { headers })).headers.get('docker-content-digest')
