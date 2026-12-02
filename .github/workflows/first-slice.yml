@@ -27,11 +27,19 @@ jobs:
         if: matrix.database == 'Sqlite'
       - run: node tests/berth-lifecycle.mjs
         if: matrix.database == 'Sqlite'
+      - run: node tests/orchard-template.mjs
+        if: matrix.database == 'Sqlite'
       - run: npm ci && npm run build
         working-directory: src/Web
       - run: npx playwright install --with-deps chromium
         working-directory: src/Web
       - run: npm --prefix src/Web run test:e2e -- ${{ matrix.database }}
+      - uses: actions/upload-artifact@v4
+        if: success() && matrix.database == 'Sqlite'
+        with:
+          name: orchard-implementation-screen
+          path: .artifacts/tests/*/orchard-berth.png
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
