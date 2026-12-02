@@ -50,7 +50,8 @@
 .world-toolbar { padding-block: 12px; }
 .ahr-world h1 { margin: 0; color: #1f3c33; font: 500 clamp(1.75rem, 3.3vw, 2.8rem)/1.08 Georgia, serif; letter-spacing: -.043em; }
 .world-selectors { gap: 9px 16px; }
-.world-selectors label { display: grid; gap: 2px; color: #4a6053; font: 600 .72rem/1.2 system-ui, sans-serif; }
+.world-selectors > div { display: grid; gap: 2px; min-width: 0; }
+.world-selectors label { color: #4a6053; font: 600 .72rem/1.2 system-ui, sans-serif; }
 .world-selectors select {
   max-width: min(38vw, 30ch);
   height: 36px;
@@ -113,3 +114,36 @@
   .world-inspector { gap: 14px; align-items: flex-start; }
   .world-actions { width: 100%; }
 }
+
+.world-terrain-module { position: absolute; pointer-events: none; }
+.world-terrain-art {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  pointer-events: none;
+}
+.world-district-ground {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  pointer-events: auto;
+  background: transparent;
+}
+.world-district-ground:hover { background: #ffe59910; }
+.world-district-ground:focus-visible { background: #fff1a35c; }
+.world-terrain-module .ahr-site { pointer-events: auto; }
+.world-map .ahr-site[data-site='yard'][data-stock='0'] > img { visibility: hidden; }
+.world-map .ahr-site[data-site='yard']:is([data-stock='0'], [data-stock='1'])::before,
+.world-map .ahr-site[data-site='yard']:not([data-stock='3'])::after { display: none; }
+.world-digests, .world-overflow { max-width: 100%; }
+.world-digests summary, .world-overflow summary { cursor: pointer; font-size: .83rem; }
+.world-digests li { overflow-wrap: anywhere; font-size: .75rem; }
+.world-overflow .world-actions { margin-top: 6px; }

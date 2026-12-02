@@ -109,7 +109,7 @@ function App() {
   const resourceLabel = resourceView && sections.find(item => item.view === resourceView)!.label
   if (organization && project && view === 'harbor-review') return <main className="harbor-world">
     <Suspense fallback={<p role="status">Loading Harbor review…</p>}>
-      <ProjectHarborReview key={project.id} project={project} projects={organizationProjects} organizationName={organization.name} token={session.csrfToken}
+      <ProjectHarborReview key={project.id} project={project} projects={organizationProjects} organizationName={organization.name} subject={session.subject} token={session.csrfToken}
         navigate={navigate} />
     </Suspense>
   </main>
