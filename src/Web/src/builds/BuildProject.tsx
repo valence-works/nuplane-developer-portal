@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { request, type OperationKind, type Project, type StoredPackage } from '../api'
+import { request, type Operation, type OperationKind, type Project, type StoredPackage } from '../api'
 import { LiveWork, ProgressBadge, QueueMessage, useLiveWork } from './LiveWork'
 import { ReleaseWorkshop } from './ReleaseWorkshop'
 import { AutomaticBuildWatch } from './AutomaticBuildWatch'
 import { projectViews, viewForOperation, type ProjectView } from '../workspace/navigation'
 import { EmptyState, EntityIcon } from '../design/Primitives'
 
-export function BuildProject({ project, subject, token, view, operationId, onSelect, packageAction, releaseAction, operationLink, projectPicker, canBuild, canPublish }: {
+export function BuildProject({ project, subject, token, view, operationId, onSelect, packageAction, releaseAction, operationLink, harborLink, projectPicker, canBuild, canPublish }: {
   project: Project; subject: string | null; token: string; view: ProjectView | 'packages' | 'workshop'; operationId: string | null;
   onSelect: (kind: OperationKind, id: string, replace?: boolean) => void
   packageAction: (primary: boolean) => ReactNode; releaseAction: (id: string) => ReactNode
   operationLink: (kind: OperationKind, id: string, label: string) => ReactNode
+  harborLink: (operation?: Operation) => ReactNode
   projectPicker: ReactNode; canBuild: boolean; canPublish: boolean
 }) {
   const [file, setFile] = useState<File>()
@@ -219,6 +220,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
   return <div className="project-workspace">
     <header className="project-heading">
       <h1 className="pb-entity-heading wrap-anywhere"><EntityIcon kind="project" size={44}/>{project.name}</h1>
+      {harborLink()}
       {!inWorkshop && activePhase.kind === 'Plan' && canBuild && packageAction(!id)}
     </header>
     {inWorkshop && <ReleaseWorkshop project={project} subject={subject} base={base} token={token} releaseAction={releaseAction}
@@ -241,6 +243,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
           <div className="project-operation-header">
             <div className="flex flex-wrap items-center gap-2">
               <EntityIcon kind={activePhase.kind === 'Plan' ? 'manifest' : activePhase.kind === 'Build' ? 'build' : 'candidate'} size={36}/><h2 ref={operationHeading} tabIndex={-1}>{heading}</h2>
+              {operation && harborLink(operation)}
               {id && <span aria-live="polite" data-testid="operation-status">
                 {operation?.result?.automaticReviewReason ? 'Needs explicit build' : operation
                   ? <ProgressBadge status={operation.status} stage={operation.stage} />

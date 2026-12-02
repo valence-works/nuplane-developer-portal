@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
+
+export async function proveHarborContext({ owner, outsider, login, portalUrl, publication, buildId, planId, otherProjectBuild, image, directory, containers, until }) {
+  const project = owner.project
+  const digest = image.split('@')[1]
+  const projectUrl = new URL(portalUrl)
+  projectUrl.search = new URLSearchParams({ organization: project.organizationId, project: project.id, operation: publication, view: 'candidates' })
+  const start = await owner.context.newPage()
+  let harborUrl
+  try {
+    await start.goto(projectUrl.href)
+    const show = start.getByRole('link', { name: 'Show image in Harbor', exact: true })
+    await show.waitFor()
+    harborUrl = new URL(await show.getAttribute('href'), portalUrl)
+    assert.equal(harborUrl.searchParams.get('digest'), digest)
+    assert.equal(harborUrl.searchParams.get('publication'), publication)
+  } finally { await start.close() }
+
+  const forbidden = await outsider.context.newPage()
+  try {
+    await forbidden.goto(harborUrl.href)
+    await forbidden.getByText('This project is unavailable.', { exact: true }).waitFor()
+    assert.equal(await forbidden.getByRole('region', { name: 'Cargo Yard' }).count(), 0)
+  } finally { await forbidden.close() }
+
+  const actor = await login('pilot-owner@example.invalid', harborUrl.href)
+  const { page } = actor
+  try {
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    const harbor = page.getByRole('region', { name: 'Artisan Harbor', exact: true })
+    const cargo = harbor.getByRole('region', { name: 'Cargo Yard', exact: true })
+    const available = cargo.getByRole('status').getByText('Available in registry', { exact: true })
+    const exact = cargo.getByText('docker pull ' + image, { exact: true })
+    const writes = []
+    page.on('request', request => { if (request.method() !== 'GET' && request.url().startsWith(owner.api)) writes.push(request.url()) })
+    await exact.waitFor()
+    await available.waitFor()
+    await cargo.getByRole('link', { name: 'View source build', exact: true }).click()
+    await page.getByRole('link', { name: 'Show build in Harbor', exact: true }).click()
+    const workshop = harbor.getByRole('complementary', { name: project.name + ' inspector' })
+    await workshop.getByText(buildId, { exact: true }).waitFor()
+    await workshop.getByRole('link', { name: 'Open workbench' }).click()
+    assert.equal(new URL(page.url()).searchParams.get('operation'), buildId)
+    await page.getByRole('link', { name: 'Review source plan', exact: true }).click()
+    await page.getByRole('link', { name: 'Show plan in Harbor', exact: true }).click()
+    await workshop.getByText(planId, { exact: true }).waitFor()
+    await page.reload()
+    await workshop.getByText(planId, { exact: true }).waitFor()
+    await page.goBack()
+    await page.getByRole('region', { name: 'Operation details' }).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('operation'), planId)
+    await page.goForward()
+    await workshop.getByText(planId, { exact: true }).waitFor()
+
+    const wrongOperation = new URL(page.url())
+    wrongOperation.searchParams.set('operation', otherProjectBuild)
+    await page.goto(wrongOperation.href)
+    await workshop.getByText('This operation is unavailable in this project.').waitFor()
+    assert.equal(await workshop.getByRole('link', { name: 'Open workbench' }).count(), 0)
+    const unavailable = new URL(harborUrl)
+    unavailable.searchParams.set('digest', 'sha256:' + 'f'.repeat(64))
+    await page.goto(unavailable.href)
+    await cargo.getByText('This image is unavailable in this project’s published inventory.').waitFor()
+    assert.equal(await cargo.getByRole('button', { name: 'Launch container' }).count(), 0)
+
+    // Exercise paging and exact selection on an enlarged response in this browser only.
+    // The pinned publication, its availability check, the launch and the container are real.
+    const extra = Array.from({ length: 29 }, (_, index) => ({ id: randomUUID(), buildId: randomUUID(),
+      packageId: 'Viewport.Example', version: '1.0.' + index, digest: 'sha256:' + (index + 1).toString(16).padStart(64, '0'),
+      publishedUtc: '2026-01-01T00:00:00Z' }))
+    const inventory = owner.api + '/releases'
+    await page.route(inventory, async route => {
+      const response = await route.fetch()
+      const current = await response.json()
+      const sameDigest = { ...current.candidates.find(item => item.id === publication), id: randomUUID(), buildId: randomUUID() }
+      await route.fulfill({ response, json: { ...current, candidates: [...extra, sameDigest, ...current.candidates] } })
+    })
+    await page.goto(harborUrl.href)
+    await exact.waitFor()
+    await cargo.getByRole('navigation', { name: 'Image pages' }).waitFor()
+    const source = await cargo.getByRole('link', { name: 'View source build', exact: true }).getAttribute('href')
+    assert.equal(new URL(source, portalUrl).searchParams.get('operation'), buildId)
+    const search = cargo.getByLabel('Search images')
+    await search.fill(digest)
+    const crate = cargo.getByRole('button', { pressed: true })
+    await crate.focus()
+    await page.keyboard.press('Enter')
+    assert.equal(await cargo.locator('.workshop-crate').count(), 1)
+    await page.unroute(inventory)
+    await cargo.getByRole('button', { name: 'Refresh registry' }).click()
+    await available.waitFor()
+    await cargo.getByRole('button', { name: 'Launch container', exact: true }).focus()
+    await page.keyboard.press('Enter')
+    const form = cargo.getByRole('form', { name: 'Review launch' })
+    await form.getByText(image, { exact: true }).waitFor()
+    await form.getByRole('button', { name: 'Cancel' }).click()
+    const berth = harbor.getByRole('button', { name: 'Service Berth, Container runtime, Empty', exact: true })
+    await crate.dragTo(berth, { steps: 20 })
+    await form.getByText(image, { exact: true }).waitFor()
+    await form.getByLabel('App path').fill('/demo/hello?from=harbor')
+    await page.reload()
+    await form.getByText(image, { exact: true }).waitFor()
+    assert.equal(await form.getByLabel('App path').inputValue(), '/demo/hello?from=harbor')
+    assert.deepEqual(writes, [])
+    await page.screenshot({ path: resolve(directory, 'harbor-launch-review.png'), fullPage: true })
+    const accepted = page.waitForResponse(response => response.url() === owner.api + '/berth' && response.request().method() === 'POST')
+    await form.getByRole('button', { name: 'Launch', exact: true }).click()
+    const response = await accepted
+    assert.equal(response.status(), 202, await response.text())
+    const run = await response.json()
+    containers.unshift('packboat-' + [project.organizationId, project.id, run.launch.id].map(value => value.replaceAll('-', '')).join('-'))
+    assert.equal(run.launch.publicationId, publication)
+    assert.equal(run.image, image)
+    assert.equal(run.launch.appPath, '/demo/hello?from=harbor')
+    const inspector = harbor.getByRole('complementary', { name: 'Service Berth inspector' })
+    const app = inspector.getByRole('link', { name: 'Open app' })
+    await app.waitFor()
+    const url = await app.getAttribute('href')
+    assert.equal(new URL(url).search, '?from=harbor')
+    assert.equal(await until(async () => {
+      const result = await fetch(url)
+      return result.ok && await result.text()
+    }, 'The Harbor launch never served the sample endpoint'), 'Hello from the Nuplane developer portal.')
+    assert.deepEqual(writes, [owner.api + '/berth'])
+    await inspector.getByRole('button', { name: 'Stop container' }).click()
+    await inspector.getByText('Stopped', { exact: true }).waitFor()
+    await inspector.getByRole('button', { name: 'Remove container', exact: true }).click()
+    await inspector.getByRole('button', { name: 'Confirm removal' }).click()
+    await inspector.getByText('The pad is vacant.').waitFor()
+  } finally { await actor.context.close() }
+}

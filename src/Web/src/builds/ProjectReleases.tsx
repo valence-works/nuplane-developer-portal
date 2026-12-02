@@ -28,7 +28,8 @@ const formatDate = (value: string) => new Date(value).toLocaleString()
 const shortDigest = (digest: string) => digest.slice(0, 19)
 const describe = (error: unknown) => error instanceof Error ? error.message : 'The request failed.'
 
-export function ProjectReleases({ project, token, owner, selectedId, onSelect, back }: {
+export function ProjectReleases({ project, token, owner, selectedId, onSelect, back, harborLink }: {
+  harborLink: (candidate: Candidate) => ReactNode
   project: Project; token: string; owner: boolean; selectedId?: string; onSelect: (id: string) => void; back: ReactNode
 }) {
   const root = `/api/orgs/${project.organizationId}/projects/${project.id}`
@@ -133,6 +134,7 @@ export function ProjectReleases({ project, token, owner, selectedId, onSelect, b
                   <p className="font-semibold wrap-anywhere">{item.packageId} {item.version}{item.digest === state.stableDigest && <span className="ml-2"><StatusBadge tone="success">Stable</StatusBadge></span>}</p>
                   <p className="text-sm text-muted"><code title={item.digest}>{shortDigest(item.digest)}</code> · {formatDate(item.publishedUtc)}</p>
                 </div></div>
+                {harborLink(item)}
                 <button type="button" className="secondary" aria-pressed={selectedId === item.id} onClick={() => {
                   setCompareError('')
                   setPromotionError('')

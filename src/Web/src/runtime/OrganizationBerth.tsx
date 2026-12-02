@@ -10,13 +10,17 @@ import { observeBerth } from '../harbor/observeBerth'
 import { RegistryImageReview } from './RegistryImageReview'
 import type { RuntimeSources } from './registryImage'
 import '../harbor/district/district.css'
+import { workspaceHref, type WorkspaceLocation } from '../workspace/navigation'
 import './runtime.css'
 
 const scene = buildDistrict()
 const placement = scene.facilities.find(facility => facility.id === 'berth-0')!
 const origin = { x: 0, y: 0 }
 
-export default function OrganizationBerth({ organization, token }: { organization: Organization; token: string }) {
+export default function OrganizationBerth({ organization, subject, token, route, navigate }: {
+  organization: Organization; subject: string | null; token: string
+  route: WorkspaceLocation; navigate: (next: WorkspaceLocation) => void
+}) {
   const base = '/api/orgs/' + organization.id + '/runtime'
   const runtime = useLocalBerth(base, token)
   const [sources, setSources] = useState<RuntimeSources>()
@@ -42,6 +46,9 @@ export default function OrganizationBerth({ organization, token }: { organizatio
   function magnify(index: number) { setZoom(index); setPan(origin) }
   const enabled = sources?.enabled && runtime.state?.enabled
   const canLaunch = Boolean(enabled && sources.canManage && runtime.state?.canLaunchHere && !runtime.error && !berthReserved(runtime.state?.run))
+  function historyRoute(launch?: string, open = true): WorkspaceLocation {
+    return { view: 'deployments', organization: organization.id, harbor: open ? { launch, berthTab: 'history' } : undefined }
+  }
   return <section className="harbor-content" aria-label="Organization deployments">
     <section className="harbor-map" aria-label="Organization deployment harbor">
       <DistrictMap scene={scene} sites={sites} selected={sites[0]} observed={observation} zoom={scales[zoomIndex]}
@@ -60,6 +67,8 @@ export default function OrganizationBerth({ organization, token }: { organizatio
       : !sources.enabled ? <Inspector title="Organization deployments"><EmptyState icon="target" title="No deployment target available">A trusted local Docker target is required to deploy a registry image.</EmptyState></Inspector>
       : reviewing ? <RegistryImageReview base={base} token={token} sources={sources} launching={runtime.busy}
           canLaunch={canLaunch} launchError={runtime.actionError} onLaunch={runtime.launch} onInspect={() => setReviewing(false)}/>
-      : <HarborRuntimeInspector key={runtime.state?.run?.launch.id ?? 'vacant'} organizationRuntime projectName={organization.name} base={base} runtime={runtime} observed={observation}/>}
+      : <HarborRuntimeInspector historyScope={subject ? JSON.stringify([subject, organization.id, 'organization-berth']) : undefined}
+          launchId={route.harbor?.launch} historyOpen={route.harbor?.berthTab === 'history' || Boolean(route.harbor?.launch)}
+          onHistory={(id, open = true) => navigate(historyRoute(id, open))} historyHref={id => workspaceHref(historyRoute(id))} organizationRuntime projectName={organization.name} base={base} runtime={runtime} observed={observation}/>}
   </section>
 }

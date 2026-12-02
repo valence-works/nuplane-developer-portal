@@ -1,20 +1,27 @@
 import { useEffect, useState } from 'react'
 import { request } from '../api'
-import { useLocalBerth } from '../builds/WorkshopCargo'
+import { berthReserved, useLocalBerth } from '../builds/WorkshopCargo'
 import { EntityIcon, Inspector, StatusBadge } from '../design/Primitives'
+import { BerthHistory, JournalLink } from './BerthHistory'
 import { phaseLabels, type BerthObservation } from './BerthArtwork'
 
 export type HarborRuntime = ReturnType<typeof useLocalBerth>
-type Tab = 'Overview' | 'Logs' | 'Config'
+type Tab = 'Overview' | 'Logs' | 'Config' | 'History'
 
-export function HarborRuntimeInspector({ base, projectName, runtime, observed, onWorkshop, organizationRuntime = false }: {
+export function HarborRuntimeInspector({ base, projectName, runtime, observed, onWorkshop, organizationRuntime = false,
+  launchId, historyOpen, onHistory, historyHref, historyScope, onBrowseCargo }: {
   base: string; projectName: string; runtime: HarborRuntime; observed?: BerthObservation; onWorkshop?: () => void; organizationRuntime?: boolean
+  launchId?: string; historyOpen?: boolean; onHistory?: (launchId?: string, open?: boolean) => void
+  historyHref?: (launchId?: string) => string; historyScope?: string; onBrowseCargo?: () => void
 }) {
   const run = runtime.state?.run
   const [tab, setTab] = useState<Tab>('Overview')
-  const [removing, setRemoving] = useState(false)
-  const [log, setLog] = useState<{ text: string; failed?: boolean }>()
+  const [localLaunch, setLocalLaunch] = useState<string>()
+  const [removingId, setRemovingId] = useState<string>()
+  const removing = Boolean(run && removingId === run.launch.id)
+  const [log, setLog] = useState<{ url: string; text: string; failed?: boolean }>()
   const live = Boolean(runtime.state?.enabled && !runtime.error)
+  const vacant = live && observed?.occupied === false && !berthReserved(run)
   const phase = observed?.phase
   const status = phase ? phaseLabels[phase] : 'Connecting'
   const running = live && run?.status === 'Running'
@@ -27,8 +34,22 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
   const canAct = live && !runtime.busy && runtime.state?.canManage
   const restartable = run?.containerId && ['Created','Exited','Stopped'].includes(run.status)
   const removable = run?.containerId && ['Created','Exited','Stopped','Dead'].includes(run.status)
-  const showTab = tab === 'Logs' && !logsAvailable ? 'Overview' : tab
+  const showHistory = onHistory ? Boolean(historyOpen || launchId) : tab === 'History'
+  const showTab = showHistory ? 'History' : tab === 'Logs' && !logsAvailable ? 'Overview' : tab
+  function openHistory(id?: string) {
+    if (onHistory) onHistory(id, true)
+    else { setTab('History'); setLocalLaunch(id) }
+  }
+  function selectTab(next: Tab) {
+    if (next === 'History') openHistory()
+    else {
+      if (showHistory) onHistory?.(undefined, false)
+      setTab(next)
+    }
+  }
   const logUrl = run && `${base}/berth/${run.launch.id}/logs`
+
+  const displayedLog = log?.url === logUrl ? log : undefined
 
   useEffect(() => {
     if (showTab !== 'Logs' || !logUrl) return
@@ -38,9 +59,9 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
     async function read() {
       try {
         const value = await request<{ text: string }>(logUrl!, { signal: abort.signal })
-        if (!abort.signal.aborted) setLog({ text: value.text || 'No container output yet.' })
+        if (!abort.signal.aborted) setLog({ url: logUrl!, text: value.text || 'No container output yet.' })
       } catch (reason) {
-        if (!abort.signal.aborted) setLog({ text: reason instanceof Error ? reason.message : 'Container logs could not be read.', failed: true })
+        if (!abort.signal.aborted) setLog({ url: logUrl!, text: reason instanceof Error ? reason.message : 'Container logs could not be read.', failed: true })
       }
       if (!abort.signal.aborted && running) timer = setTimeout(read, 2000)
     }
@@ -48,26 +69,30 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
     return () => { abort.abort(); clearTimeout(timer) }
   }, [showTab, logUrl, running])
 
-  return <Inspector title={organizationRuntime ? 'Organization Berth' : 'Service Berth'} eyebrow="Container runtime" className="harbor-inspector">
+  return <Inspector title={organizationRuntime ? 'Organization Berth' : 'Service Berth'} eyebrow="Container runtime" className={showHistory ? 'harbor-inspector harbor-history-inspector' : 'harbor-inspector'}>
     <p className="harbor-project-name"><EntityIcon kind={organizationRuntime ? 'organization' : 'project'} size={22}/>{projectName}</p>
     <div className="harbor-badges">
+      {showHistory && <span>Current Berth</span>}
       <StatusBadge tone={phase === 'running' ? 'success' : phase === 'failed' || phase === 'dead' ? 'error' : phase === 'unavailable' || phase === 'unknown' ? 'warning' : 'neutral'}>{status}</StatusBadge>
       {running && <StatusBadge tone={readiness === 'healthy' ? 'success' : readiness === 'unhealthy' ? 'error' : 'neutral'}>
         {readiness ? `Health: ${readiness}` : 'Readiness unknown'}
       </StatusBadge>}
     </div>
     <nav className="harbor-tabs" aria-label="Berth details">
-      {(['Overview','Logs','Config'] as const).map(item => <button key={item} type="button" aria-current={showTab === item ? 'page' : undefined}
-        disabled={item === 'Logs' && !logsAvailable} onClick={() => setTab(item)}>{item}</button>)}
+      {(['Overview','Logs','Config','History'] as const).map(item => <button key={item} type="button" aria-current={showTab === item ? 'page' : undefined}
+        disabled={item === 'Logs' && !logsAvailable} onClick={() => selectTab(item)}>{item}</button>)}
     </nav>
     {runtime.error && <p className="harbor-feedback" role="alert">{runtime.error}{run && ' Showing the last known observation.'}</p>}
-    {runtime.actionError && <p className="harbor-feedback" role="alert">{runtime.actionError}</p>}
-    {run?.error && <p className="harbor-feedback" role="alert">{run.error}</p>}
-    {showTab === 'Logs' ? <div className="harbor-log"><h3>Container output</h3>
-      <pre aria-label="Container logs" role={log?.failed ? 'alert' : undefined}>{log?.text ?? 'Loading logs…'}</pre></div> :
+    {runtime.actionError && <p className="harbor-feedback" role="alert">Request failed. {runtime.actionError} Check launch history for the recorded outcome.</p>}
+    {!showHistory && run?.error && <p className="harbor-feedback" role="alert">{run.error}</p>}
+    {showHistory ? <BerthHistory base={base} scope={historyScope} launchId={onHistory ? launchId : localLaunch}
+      href={historyHref} onOpen={openHistory}
+      observation={JSON.stringify([run?.launch.id, run?.status, run?.containerId, runtime.error])}/> :
+      showTab === 'Logs' ? <div className="harbor-log"><h3>Container output</h3>
+      <pre aria-label="Container logs" role={displayedLog?.failed ? 'alert' : undefined}>{displayedLog?.text ?? 'Loading logs…'}</pre></div> :
       showTab === 'Config' ? <dl className="harbor-facts">
         <dt>Execution target</dt><dd>Local Docker</dd>
-        {run && <><dt>{phase === 'empty' ? 'Last launch ID' : 'Launch ID'}</dt><dd><code>{run.launch.id}</code></dd>
+        {run && <><dt>{vacant ? 'Last launch ID' : 'Launch ID'}</dt><dd><JournalLink href={historyHref?.(run.launch.id)} onOpen={() => openHistory(run.launch.id)}><code>{run.launch.id}</code></JournalLink></dd>
           {run.launch.publicationId && <><dt>Publication ID</dt><dd><code>{run.launch.publicationId}</code></dd></>}
           {run.launch.source && <><dt>Source registry</dt><dd><code>{run.launch.source.registry}</code></dd>
             <dt>Selected reference</dt><dd><code>{run.launch.source.reference}</code></dd>
@@ -80,23 +105,27 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
           {run.exitCode != null && <><dt>Exit code</dt><dd>{run.exitCode}</dd></>}
         </>}
       </dl> : <dl className="harbor-facts">
-        {image && phase !== 'empty' && <><dt>Image</dt><dd><code>{image}</code></dd></>}
-        {digest && phase !== 'empty' && <><dt>Digest</dt><dd><details><summary>{digest.slice(0, 20)}…</summary><code>{digest}</code></details></dd></>}
-        {run?.launch.source && phase !== 'empty' && <><dt>Provenance</dt><dd>External registry image</dd><dt>Verification</dt><dd>{run.launch.source.verification}</dd></>}
+        {image && !vacant && <><dt>Image</dt><dd><code>{image}</code></dd></>}
+        {digest && !vacant && <><dt>Digest</dt><dd><details><summary>{digest.slice(0, 20)}…</summary><code>{digest}</code></details></dd></>}
+        {run?.launch.source && !vacant && <><dt>Provenance</dt><dd>External registry image</dd><dt>Verification</dt><dd>{run.launch.source.verification}</dd></>}
         <dt>Target</dt><dd>Local Docker</dd>
+        {runtime.error && runtime.state?.enabled && <><dt>Last known occupancy</dt><dd>{run?.containerId ? 'Container retained' : 'No container recorded'}</dd>
+          {run && <><dt>Last observed state</dt><dd>{run.status}</dd></>}</>}
         <dt>Endpoint</dt><dd>{endpoint ? <code>{endpoint.slice('http://'.length)}</code> : 'No observed endpoint'}</dd>
-        {phase === 'empty' && <><dt>Occupancy</dt><dd>The pad is vacant.</dd></>}
+        {vacant && <><dt>Occupancy</dt><dd>The pad is vacant.</dd></>}
       </dl>}
     <div className="harbor-actions">
-      {endpoint && <a className="harbor-primary-action" href={endpoint} target="_blank" rel="noreferrer">Open app <span aria-hidden="true">↗</span></a>}
-      {logsAvailable && showTab !== 'Logs' && <button type="button" onClick={() => setTab('Logs')}>View logs</button>}
-      {live && run && runtime.state?.canManage && <>
+      {!showHistory && run?.error && <JournalLink href={historyHref?.(run.launch.id)} onOpen={() => openHistory(run.launch.id)}>View launch record</JournalLink>}
+      {!showHistory && vacant && onBrowseCargo && <button className="harbor-primary-action" type="button" onClick={onBrowseCargo}>Browse Cargo Yard</button>}
+      {!showHistory && endpoint && <a className="harbor-primary-action" href={endpoint} target="_blank" rel="noreferrer">Open app <span aria-hidden="true">↗</span></a>}
+      {!showHistory && logsAvailable && showTab !== 'Logs' && <button type="button" onClick={() => setTab('Logs')}>View logs</button>}
+      {!showHistory && live && run && runtime.state?.canManage && <>
         {running && <button type="button" disabled={!canAct} onClick={() => void runtime.stop(run.launch.id)}>Stop container</button>}
         {restartable && <button type="button" disabled={!canAct} onClick={() => void runtime.restart(run.launch.id)}>{run.status === 'Created' ? 'Start container' : 'Restart container'}</button>}
-        {removable && !removing && <button type="button" disabled={!canAct} onClick={() => setRemoving(true)}>Remove container</button>}
+        {removable && !removing && <button type="button" disabled={!canAct} onClick={() => setRemovingId(run.launch.id)}>Remove container</button>}
         {removable && removing && <div className="harbor-confirm"><p>Remove this container and its writable data? {organizationRuntime ? 'The source image stays in its registry.' : 'The published image stays in the Cargo Yard.'}</p>
-          <button type="button" disabled={!canAct} onClick={async () => { if (await runtime.remove(run.launch.id)) setRemoving(false) }}>Confirm removal</button>
-          <button type="button" onClick={() => setRemoving(false)}>Cancel</button></div>}
+          <button type="button" disabled={!canAct} onClick={async () => { if (await runtime.remove(run.launch.id)) setRemovingId(undefined) }}>Confirm removal</button>
+          <button type="button" onClick={() => setRemovingId(undefined)}>Cancel</button></div>}
       </>}
       {onWorkshop && <button className="harbor-workbench-link" type="button" onClick={onWorkshop}>Open Release Workshop <span aria-hidden="true">↗</span></button>}
     </div>

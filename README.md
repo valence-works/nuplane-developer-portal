@@ -10,7 +10,7 @@ Packboat helps development teams build, verify, and run container images from Nu
 
 Packboat gives a project two ways to work. In **Harbor**, select a Workshop to open its project or a Berth to inspect a real container. In **Workbench**, review exact package versions, follow build logs and publish an immutable image. The Cargo Yard holds published images. A stopped container keeps its Berth until you remove it.
 
-Signing in opens **World**. A new workspace starts on an empty sea. Create a browser-local island linked to an accessible project, then enter its Harbor. **Marketplace** lets you assemble a sample ingredient recipe for review. Actual package selection and builds use the project’s Package library and build plan. Use **Workbench** to go straight to an existing project. Saved project and operation links open the corresponding technical view. [Implementation screenshots](docs/reviews/handcrafted-portal/README.md) · [Approved application design](https://github.com/valence-works/packboat/pull/30)
+Workspace members enter **World** after signing in. Operators without an organization open organization setup. A new workspace starts on an empty sea. Create a browser-local island linked to an accessible project, then enter its Harbor. **Marketplace** lets you assemble a sample ingredient recipe for review. Actual package selection and builds use the project’s Package library and build plan. Use **Workbench** to go straight to an existing project. Saved project and operation links open the corresponding technical view. [Implementation screenshots](docs/reviews/handcrafted-portal/README.md) · [Approved application design](https://github.com/valence-works/packboat/pull/30)
 
 ## From package to running image
 
@@ -39,17 +39,19 @@ Open `http://localhost:5315` and sign in as `acme-dev` or `contoso-dev` with pas
 
 Choose **Workbench**, open **Build a new version** in the project, upload `.artifacts/packages/Acme.Hello.0.1.0.nupkg`, and review the plan. Choose **Build image**, then choose **Publish candidate**. Copy the Docker run command from the published candidate, then open `http://127.0.0.1:8080/demo/hello`.
 
-### Launch a published image in the Release Workshop
+### Launch a published image from the Harbor
 
-Open **Release Workshop** from the Workbench project tabs and choose **View images** in the Cargo Yard. Search by package, version, tag, or digest. Select an available digest to see its verified source build and publication details.
+Select the **Cargo Yard** on the Harbor map, or open **Release Workshop** from the Workbench project tabs. Choose **View images** if the inventory is collapsed. Search by package, version, tag, or digest. Select an available digest to see its verified source build and publication details.
 
 Choose **Launch container**, or drag the selected image onto the highlighted Berth. Review the generated name, container port and application path, then choose **Launch**. Docker assigns a loopback host port. Use **Open app** to visit that endpoint and **View container logs** for diagnostics. A running process and a passing health check are reported separately.
 
-Refresh or return to the project to inspect the same instance. **Stop container** keeps it on the Berth, **Restart container** starts it again, and **Remove container** asks for confirmation before freeing the slot. The published digest remains in the Cargo Yard for future launches.
+A Harbor image link carries the exact publication and digest. Follow the source build or plan into Workbench, then use its Harbor link to return to the same record. Refresh or return to the project to inspect the same instance. **Stop container** keeps it on the Berth, **Restart container** starts it again, and **Remove container** asks for confirmation before freeing the slot. The published digest remains in the Cargo Yard for future launches.
 
 ### Recover a previous launch
 
-With a project open and signed in, read `GET /api/orgs/{organizationId}/projects/{projectId}/berth/launches` for the latest 20 launch records. Append `/{launchId}` to retrieve a particular launch, including one older than the list. Each record contains the reviewed inputs, image digest, last recorded status and any saved diagnostics. `isLatest` identifies the latest launch for that project. These records remain readable during a Docker outage while the local runner and its journal are available. Open the Berth inspector for a fresh runtime observation.
+Select the **Service Berth** and open **History** to inspect the inputs, digest, outcome, and diagnostics for a previous launch. Copy the record link to reopen it. If the runner disconnects, a record already read in this session shows when it was last observed.
+
+For the API, read `GET /api/orgs/{organizationId}/projects/{projectId}/berth/launches` for the latest 20 launch records. Append `/{launchId}` to retrieve a particular launch, including one older than the list. Each record contains the reviewed inputs, image digest, last recorded status and any saved diagnostics. `isLatest` identifies the latest launch for that project. These records remain readable during a Docker outage while the local runner and its journal are available. Open the Berth inspector for a fresh runtime observation.
 
 ## Configure a project workspace
 
