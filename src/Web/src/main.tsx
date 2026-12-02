@@ -8,13 +8,14 @@ import { AcceptInvitation, clearInvitation, OrganizationSetup, readInvitation } 
 import { MemberResources, OrganizationWorkspace } from './workspace/OrganizationWorkspace'
 import { ProjectList } from './workspace/ProjectList'
 import { EntryShell, WorkspaceLink, WorkspaceShell } from './workspace/WorkspaceShell'
-import { isProjectView, readWorkspaceLocation, resourceSections, sections, viewForOperation, workspaceHref,
+import { isPreviewView, isProjectView, readWorkspaceLocation, resourceSections, sections, viewForOperation, workspaceHref,
   type WorkspaceLocation, type ResourceView } from './workspace/navigation'
 import { EmptyState } from './design/Primitives'
 import './styles.css'
 import './design/shell.css'
 
 const SystemManagement = lazy(() => import('./system/SystemManagement').then(module => ({ default: module.SystemManagement })))
+const DeploymentChangePreview = lazy(() => import('./deployment-preview/DeploymentPreview'))
 const BusinessMap = lazy(() => import('./system/BusinessMap'))
 const PublicationBlueprint = lazy(() => import('./blueprint/PublicationBlueprint'))
 const World = lazy(() => import('./workspace/World').then(module => ({ default: module.World })))
@@ -113,6 +114,7 @@ function App() {
   const route: WorkspaceLocation = {
     view, organization: organization?.id, project: project?.id, planSection: locationState.planSection, packageQuery: locationState.packageQuery,
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
+    preview: isPreviewView(view) ? locationState.preview : undefined,
     environment: locationState.environment, business: locationState.business, deployment: view === 'blueprint' ? locationState.deployment : undefined, catalog: locationState.catalog, template: locationState.template,
     harbor: view === 'harbor-review' || view === 'deployments' ? locationState.harbor : undefined,
   }
@@ -124,8 +126,10 @@ function App() {
     {projectContext && !project && (locationState.project || unavailableOrganization) && <p className="notice" role="status">This project is unavailable.</p>}
     {organization && view === 'world' ? <Suspense fallback={<p role="status">Opening World…</p>}>
       <World key={organization.id + session.subject} organization={organization} projects={organizationProjects} subject={session.subject} route={route} navigate={navigate}/>
-    </Suspense> : unavailableOrganization && (view === 'deployments' || view === 'marketplace' || view === 'business-map' || view === 'system-configuration') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access to inspect its deployments.</EmptyState>
-    : organization && view === 'system-configuration' ? owner ? <Suspense fallback={<p role="status">Opening configuration…</p>}>
+    </Suspense> : unavailableOrganization && (isPreviewView(view) || view === 'deployments' || view === 'marketplace' || view === 'business-map' || view === 'system-configuration') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access to inspect its deployments.</EmptyState>
+    : organization && isPreviewView(view) ? <Suspense fallback={<p role="status">Opening change preview…</p>}>
+      <DeploymentChangePreview key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
+    </Suspense> : organization && view === 'system-configuration' ? owner ? <Suspense fallback={<p role="status">Opening configuration…</p>}>
       <SystemManagement key={organization.id + session.subject} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : <EmptyState title="Owner access required" icon="organization">Open the business map to inspect configured dependencies.</EmptyState>
     : organization && view === 'business-map' ? <Suspense fallback={<p role="status">Opening business map…</p>}>
@@ -147,7 +151,8 @@ function App() {
       harborLink={candidate => <WorkspaceLink route={{ ...route, view: 'harbor-review', operation: undefined,
         harbor: { facility: 'yard', digest: candidate.digest, publication: candidate.id } }} navigate={navigate} className="project-text-link">Show in Harbor</WorkspaceLink>}
       owner={owner} selectedId={route.operation} onSelect={operation => navigate({ ...route, view: 'releases', operation })}
-      back={<WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink>} />
+      back={<div className="flex flex-wrap gap-2"><WorkspaceLink route={{view:'deployment-preview',organization:organization.id,project:project.id}} navigate={navigate} className="secondary">Preview monitoring</WorkspaceLink>
+        <WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink></div>} />
     : project && view === 'profile' && organization.canBuild ? <section className="plan-editor">
       <header className="plan-title"><h1>Build plan</h1><span>Draft in this tab</span></header><ProfileEditor key={[project.id, route.operation].join('/')} project={project} subject={session.subject}
         token={session.csrfToken} planId={route.operation} initialQuery={route.packageQuery} section={route.planSection ?? 'packages'}
