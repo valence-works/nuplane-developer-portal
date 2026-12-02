@@ -687,6 +687,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     const label = health ? `Docker health check: ${health}` : 'Application readiness unknown'
     return berthInspector.getByText(label, { exact: true }).isVisible()
   }, 'Berth did not reflect the observed Docker health check')
+  assert.ok(await berthInspector.evaluate(inspector => inspector.scrollWidth <= inspector.clientWidth + 1),
+    'Long container logs must fit inside the inspector without pushing commands offscreen')
   await releaseWorkshop.screenshot({ path: resolve(directory, 'berth-running.png'), animations: 'disabled' })
   const runtimeId = docker('inspect', '--format', '{{.Id}}', berthContainer)
   await berthInspector.getByRole('button', { name: 'Stop container', exact: true }).click()

@@ -271,7 +271,7 @@ export function BerthInspector({ base, runtime, onBrowse }: {
     return () => { abort.abort(); clearTimeout(timer) }
   }, [base, id, run?.status, run?.containerId, showLogs])
 
-  return <section className="workshop-inspector grid min-w-0 gap-3" aria-label="Berth">
+  return <section className="workshop-inspector grid min-w-0 grid-cols-1 gap-3" aria-label="Berth">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2>Berth</h2>
       <button type="button" className="secondary" onClick={onBrowse}>View images</button>
@@ -309,9 +309,9 @@ export function BerthInspector({ base, runtime, onBrowse }: {
               </div>
             </div> : <button type="button" className="secondary" disabled={!canAct} onClick={() => setReviewRemoval(true)}>Remove container</button>)}
         </div>
-        {Boolean(run.containerId) && !activeStatuses.has(run.status) && <details open={showLogs} onToggle={event => setShowLogs(event.currentTarget.open)}>
+        {Boolean(run.containerId) && !activeStatuses.has(run.status) && <details className="min-w-0" open={showLogs} onToggle={event => setShowLogs(event.currentTarget.open)}>
           <summary>View container logs</summary>
-          <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap" aria-label="Container logs">{log || 'Loading logs…'}</pre>
+          <pre className="mt-2 max-h-60 overflow-auto wrap-anywhere whitespace-pre-wrap" aria-label="Container logs">{log || 'Loading logs…'}</pre>
         </details>}
       </>}
   </section>
