@@ -24,6 +24,10 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddJsonFile("profile/shells.json");
 var settings = builder.Configuration.GetRequiredSection("CShells:Shells:Consumer:Configuration:Capability").Get<HostSettings>()!;
 builder.Services.AddSingleton(settings);
+#if BUSINESS_PILOT
+builder.Services.AddSingleton(builder.Configuration.GetRequiredSection(
+    "CShells:Shells:Consumer:Configuration:BusinessPortal").Get<PortalSettings>()!);
+#endif
 builder.Services.AddCShellsAspNetCore(shells => shells.WithAssemblies(typeof(CapabilityFeature).Assembly)
     .WithConfigurationProvider(builder.Configuration).WithWebRouting(options =>
     {
@@ -48,12 +52,19 @@ public sealed class CapabilityFeature : IWebShellFeature
     public void ConfigureServices(IServiceCollection services)
     {
         services.AddAsterCore();
+#if BUSINESS_PILOT
+        BusinessPortal.RegisterStorage(services);
+#else
         services.AddAsterSqliteJson(options => options.ConnectionString = "Data Source=/data/resources.db;Pooling=False");
+#endif
         Activation.Register(services);
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints, IHostEnvironment? environment)
     {
+#if BUSINESS_PILOT
+        BusinessPortal.Map(endpoints);
+#endif
         var group = endpoints.MapGroup("/resources").AddEndpointFilter(async (context, next) =>
         {
             var token = Environment.GetEnvironmentVariable("PROOF_TOKEN");
