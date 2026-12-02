@@ -343,9 +343,9 @@ export function BuildProject({ project, token, view, operationId, onSelect, pack
             {operationLink('Build', latestBuild.id, 'View build')}
           </div>}
         </section>
-        {activePhase.kind !== 'Publish' && <AutomaticBuildWatch base={base} token={token} />}
+        {(inWorkshop || activePhase.kind !== 'Publish') && <AutomaticBuildWatch base={base} token={token} />}
       </div>
-      <LiveWork items={snapshot?.items} connection={connection} selectedId={id} publicationsOnly={activePhase.kind === 'Publish'}
+      <LiveWork items={snapshot?.items} connection={connection} selectedId={id} publicationsOnly={!inWorkshop && activePhase.kind === 'Publish'}
         onSelect={select} onReconnect={reconnect} />
     </div>
   </div>
