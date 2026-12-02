@@ -8,9 +8,9 @@ Packboat helps development teams build, verify, and run container images from Nu
 
 ## A working harbor for your software
 
-The preview gives a project two ways to work. In **Harbor**, select a Workshop to open its project or a Berth to inspect a real container. In **Workbench**, review exact package versions, follow build logs and publish an immutable image. The Cargo Yard holds published images. A stopped container keeps its Berth until you remove it.
+Packboat gives a project two ways to work. In **Harbor**, select a Workshop to open its project or a Berth to inspect a real container. In **Workbench**, review exact package versions, follow build logs and publish an immutable image. The Cargo Yard holds published images. A stopped container keeps its Berth until you remove it.
 
-**World** opens on an empty sea. Create a browser-local island linked to an accessible project, then enter its Harbor. **Marketplace** lets you assemble a sample ingredient recipe for review. Actual package selection and builds use the project’s Package library and build plan. The preview keeps Workbench as the signed-in landing page while the new application screens are under review. [Implementation screenshots](docs/reviews/handcrafted-portal/README.md) · [Visual review](https://github.com/valence-works/packboat/pull/30)
+Signing in opens **World**. A new workspace starts on an empty sea. Create a browser-local island linked to an accessible project, then enter its Harbor. **Marketplace** lets you assemble a sample ingredient recipe for review. Actual package selection and builds use the project’s Package library and build plan. Use **Workbench** to go straight to an existing project. Saved project and operation links open the corresponding technical view. [Implementation screenshots](docs/reviews/handcrafted-portal/README.md) · [Approved application design](https://github.com/valence-works/packboat/pull/30)
 
 ## From package to running image
 
@@ -37,7 +37,7 @@ dotnet run --project src/AppHost
 
 Open `http://localhost:5315` and sign in as `acme-dev` or `contoso-dev` with password `nuplane-local-only`. These are local development fixtures. Each account sees its own organization's `hello-host` project. Use **Appearance** to choose Light, Dark, or follow your system setting. The realm disables public registration.
 
-Open **Build a new version** in the project, upload `.artifacts/packages/Acme.Hello.0.1.0.nupkg`, and review the plan. Choose **Build image**, then choose **Publish candidate**. Copy the Docker run command from the published candidate, then open `http://127.0.0.1:8080/demo/hello`.
+Choose **Workbench**, open **Build a new version** in the project, upload `.artifacts/packages/Acme.Hello.0.1.0.nupkg`, and review the plan. Choose **Build image**, then choose **Publish candidate**. Copy the Docker run command from the published candidate, then open `http://127.0.0.1:8080/demo/hello`.
 
 ### Launch a published image in the Release Workshop
 

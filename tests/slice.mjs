@@ -324,6 +324,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   async function workspace(actor, expectedOrganization) {
     const { context, page } = actor
     try {
+      await page.getByRole('region', { name: 'Workspace world' }).waitFor()
+      await page.getByRole('navigation', { name: 'Packboat' }).getByRole('link', { name: 'Workbench' }).click()
       await page.getByRole('heading', { name: 'hello-host' }).waitFor({ timeout: 10_000 })
     } catch (error) {
       throw new Error('After sign-in: ' + (await page.locator('body').innerText()).slice(0, 1000), { cause: error })
