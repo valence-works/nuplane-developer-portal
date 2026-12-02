@@ -1,83 +1,166 @@
 import { useEffect, useRef, useState } from 'react'
 import { request, type StoredPackage } from '../api'
 
-export type PackageChoice = Pick<StoredPackage, 'id' | 'packageId' | 'version'>
 export interface Feed { id: string; name: string }
-interface Hit { id: string; version: string; description?: string }
+interface Hit { id: string; version: string | null; description?: string; title?: string; updateAvailable?: boolean }
 interface Matches { feedId: string; name: string; packages: Hit[]; error?: string }
+export interface Discovery {
+  q: string; source: string; prerelease: boolean; picked?: { id: string; feedId: string; version?: string; limit?: number }
+}
+export const newSearch: Discovery = { q: '', source: '', prerelease: false }
 
-export function FeedSearch({ base, feeds, token, initialQuery, add, disabled, onBusy }: {
-  base: string; feeds: Feed[]; token: string; initialQuery?: string; add?: (value: PackageChoice) => void; disabled: boolean; onBusy?: (value: boolean) => void
+export function PackageAvailability({ base, pkg, prerelease }: { base: string; pkg: StoredPackage; prerelease: boolean }) {
+  const [hit, setHit] = useState<Hit>()
+  const [state, setState] = useState('Checking…')
+  const [attempt, retry] = useState(0)
+  useEffect(() => {
+    if (!pkg.feedId) return
+    const abort = new AbortController()
+    setHit(undefined); setState('Checking…')
+    const query = new URLSearchParams({ q: pkg.packageId, feedId: pkg.feedId, prerelease: String(prerelease), selectedVersion: pkg.version })
+    request<Matches[]>(base + '/feeds/search?' + query, { signal: abort.signal }).then(groups => {
+      if (abort.signal.aborted) return
+      const group = groups.find(g => g.feedId === pkg.feedId)
+      setHit(group?.packages.find(p => p.id.toLowerCase() === pkg.packageId.toLowerCase()))
+      setState(group?.error ?? (prerelease ? 'No listed match' : 'No stable match'))
+    }, () => { if (!abort.signal.aborted) setState('Feed unavailable') })
+    const refresh = () => { if (!document.hidden) retry(v => v + 1) }
+    const timer = window.setInterval(refresh, 60000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => { abort.abort(); clearInterval(timer); document.removeEventListener('visibilitychange', refresh) }
+  }, [base, pkg.id, pkg.feedId, pkg.packageId, pkg.version, prerelease, attempt])
+  if (!pkg.feedId) return <span className="text-sm text-muted">{pkg.sourceFeed ? 'Source unavailable' : 'No feed for archive'}</span>
+  return hit?.version ? <><strong>{hit.version}</strong>{hit.updateAvailable && <small className="plan-update">Update available</small>}</>
+    : <><span className="text-sm text-muted">{hit ? 'Unknown' : state}</span>{state !== 'Checking…' && <button className="plan-text" onClick={() => retry(v => v + 1)}>Check again</button>}</>
+}
+
+export function FeedSearch({ base, feeds, token, initialQuery, discovery, change, selected = [], importPackage, done, disabled, onImporting }: {
+  base: string; feeds: Feed[]; token: string; initialQuery?: string; disabled: boolean
+  discovery?: Discovery; change?: (value: Discovery) => void; selected?: StoredPackage[]
+  importPackage?: (pkg: { id: string }, feedId: string) => Promise<void>; done?: () => void; onImporting?: (busy: boolean) => void
 }) {
-  const [q, setQ] = useState(initialQuery ?? '')
-  const [source, setSource] = useState('')
-  const [preview, setPreview] = useState(true)
+  const [local, setLocal] = useState({ ...newSearch, q: initialQuery ?? '' })
+  const filters = discovery ?? local
+  const update = change ?? setLocal
+  const { q, source, prerelease, picked } = filters
+  const [attempt, retry] = useState(0)
   const [matches, setMatches] = useState<Matches[]>()
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [choice, setChoice] = useState<{ feed: Feed; id: string; versions: string[]; version: string }>()
-  const [busy, setBusy] = useState(false)
-  const alive = useRef(true)
-  useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+  const [searchError, setSearchError] = useState('')
+  const [history, setHistory] = useState<string[]>()
+  const limit = picked?.limit ?? 200
+  const pages = useRef<{ key: string; versions: string[]; more: boolean } | null>(null)
+  const [reading, setReading] = useState(false)
+  const [more, setMore] = useState(false)
+  const [historyError, setHistoryError] = useState('')
+  const [importError, setImportError] = useState('')
+  const [adding, setAdding] = useState(false)
+  const select = useRef<HTMLSelectElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const focusVersion = useRef(false)
+  const available = !source || feeds.some(f => f.id === source)
+  const feed = feeds.find(f => f.id === picked?.feedId)
+  const current = selected.find(p => p.packageId.toLowerCase() === picked?.id.toLowerCase())
+  const sameSource = current && current.feedId === feed?.id
+  const pickedHit = matches?.find(g => g.feedId === picked?.feedId)?.packages.find(p => p.id.toLowerCase() === picked?.id.toLowerCase())
+  const version = [picked?.version, sameSource ? current.version : undefined, pickedHit?.version].find(v => v && history?.includes(v)) ?? history?.[0]
   useEffect(() => {
     const abort = new AbortController()
-    setMatches(undefined); setError(''); setLoading(false)
-    if (!q.trim() || !feeds.length) return
-    setLoading(true)
+    setMatches(undefined); setSearchError('')
+    if (!q.trim() || !feeds.length || !available) return
     const timer = setTimeout(() => {
-      const query = new URLSearchParams({ q: q.trim(), prerelease: String(preview) })
+      const query = new URLSearchParams({ q: q.trim(), prerelease: String(prerelease) })
       if (source) query.set('feedId', source)
-      request<Matches[]>(base + '/feeds/search?' + query, { signal: abort.signal }).then(setMatches,
-        reason => { if (!abort.signal.aborted) setError(reason.message) }).finally(() => { if (!abort.signal.aborted) setLoading(false) })
+      request<Matches[]>(base + '/feeds/search?' + query, { signal: abort.signal }).then(rows => {
+        if (!abort.signal.aborted) setMatches(rows.sort((a, b) => Number(!!b.packages.length) - Number(!!a.packages.length)))
+      }, reason => { if (!abort.signal.aborted) setSearchError(reason.message) })
     }, 250)
     return () => { clearTimeout(timer); abort.abort() }
-  }, [q, source, preview, base, feeds.length])
-  async function choose(feed: Feed, id: string, suggested?: string) {
-    setChoice(undefined); setError(''); setBusy(true); onBusy?.(true)
-    try {
-      const all = await request<string[]>(base + '/feed/versions?' + new URLSearchParams({ feedId: feed.id, packageId: id }))
-      const versions = all.filter(v => preview || !v.includes('-'))
-      if (!versions.length) throw Error('This package has no matching versions.')
-      if (alive.current) setChoice({ feed, id, versions, version: suggested && versions.includes(suggested) ? suggested : versions[0] })
-    } catch (reason) { if (alive.current) setError((reason as Error).message) }
-    finally { if (alive.current) { setBusy(false); onBusy?.(false) } }
+  }, [base, q, source, prerelease, feeds.length, available, attempt])
+  useEffect(() => {
+    const abort = new AbortController()
+    setHistoryError(''); setImportError('')
+    if (!picked || !feed) { pages.current = null; setHistory(undefined); setMore(false); return }
+    const key = JSON.stringify([base, picked.id, feed.id, prerelease, attempt])
+    const previous = pages.current?.key === key ? pages.current : undefined
+    setHistory(previous?.versions); setMore(previous?.more ?? false); setReading(true)
+    const packageId = picked.id, feedId = feed.id
+    async function read() {
+      const versions = [...previous?.versions ?? []]
+      let hasMore = previous?.more ?? true
+      while (hasMore && versions.length < limit) {
+        const query = new URLSearchParams({ packageId, feedId, prerelease: String(prerelease), skip: String(versions.length) })
+        const page = await request<string[]>(base + '/feed/versions?' + query, { signal: abort.signal })
+        versions.push(...page)
+        hasMore = page.length === 200
+      }
+      if (!abort.signal.aborted) {
+        pages.current = { key, versions, more: hasMore }
+        setHistory(versions); setMore(hasMore)
+      }
+    }
+    void read().catch(e => { if (!abort.signal.aborted) setHistoryError(e.message) })
+      .finally(() => { if (!abort.signal.aborted) setReading(false) })
+    return () => abort.abort()
+  }, [base, picked?.id, feed?.id, prerelease, attempt, limit])
+  useEffect(() => { if (history && focusVersion.current) { select.current?.focus(); focusVersion.current = false } }, [history])
+  function choose(id: string, feedId: string, button: HTMLButtonElement) {
+    trigger.current = button; focusVersion.current = true
+    update({ ...filters, picked: { id, feedId } })
+    if (picked?.id === id && picked.feedId === feedId) select.current?.focus()
   }
-  async function importPackage() {
-    if (!choice || !add) return
-    setError(''); setBusy(true); onBusy?.(true)
+  async function add() {
+    if (!importPackage || !picked || !feed || !version) return
+    setAdding(true); onImporting?.(true); setImportError('')
     try {
-      const pkg = await request<PackageChoice>(base + '/packages/from-feed', { method: 'POST',
-        headers: { 'X-CSRF': token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ feedId: choice.feed.id, packageId: choice.id, version: choice.version }) })
-      if (alive.current) { add(pkg); setChoice(undefined) }
-    } catch (reason) { if (alive.current) setError((reason as Error).message) }
-    finally { if (alive.current) { setBusy(false); onBusy?.(false) } }
+      const pkg = await request<{ id: string }>(base + '/packages/from-feed', { method: 'POST',
+        headers: { 'X-CSRF': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ feedId: feed.id, packageId: picked.id, version }) })
+      await importPackage(pkg, feed.id)
+    } catch (reason) { setImportError((reason as Error).message) }
+    finally { setAdding(false); onImporting?.(false) }
   }
-  return <section className="grid min-w-0 gap-3" aria-label="Find packages">
-    <h3>Find packages</h3>
-    {!feeds.length ? <p className="text-sm text-muted">No package feeds are available to this project.</p> :
-      <fieldset disabled={busy || disabled} className="grid min-w-0 gap-2">
-        <label className="grid gap-1">Package source<select value={source} onChange={e => { setSource(e.target.value); setChoice(undefined) }}>
-          <option value="">All available feeds</option>{feeds.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
-        <label className="grid gap-1">Search package feeds<input type="search" className="field" placeholder="Package name or keyword" maxLength={100}
-          value={q} onChange={e => { setQ(e.target.value); setChoice(undefined) }} /></label>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={preview} onChange={e => { setPreview(e.target.checked); setChoice(undefined) }} />Include prerelease versions</label>
-        {loading && <p role="status">Searching feeds…</p>}
-        {matches?.map(group => <div key={group.feedId} className="grid gap-1">
-          <strong>{group.name}</strong>
-          {group.error && <p className="text-sm">{group.error}</p>}
+  return <section className="plan-discovery grid min-w-0 gap-4" aria-label="Find packages">
+    <div className="plan-heading"><h2>Find packages</h2>{done && <button className="secondary" disabled={adding} onClick={done}>Done · {selected.length} in plan</button>}</div>
+    {!feeds.length ? <p>No package feeds are available to this project.</p> : <fieldset disabled={disabled || adding} className="grid min-w-0 gap-4">
+      <div className="plan-filters">
+        <label>Search packages<input type="search" className="field" placeholder="Package name or ID" maxLength={100}
+          value={q} onChange={e => update({ ...filters, q: e.target.value, picked: undefined })}/></label>
+        <label>Package source<select aria-label="Package source" value={source} onChange={e => update({ ...filters, source: e.target.value, picked: undefined })}>
+          <option value="">All available feeds</option>{!available && <option value={source}>Unavailable source</option>}
+          {feeds.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+        <label className="plan-check"><input type="checkbox" checked={prerelease} onChange={e => update({ ...filters, prerelease: e.target.checked, picked: undefined })}/>Include prerelease versions</label>
+      </div>
+      {!q.trim() && <p className="text-sm text-muted">Search by package name or exact ID.</p>}
+      {!available && <p role="alert">This source is unavailable. Choose another source to search.</p>}
+      <div className={picked && feed ? 'plan-browser' : ''}><div className="min-w-0">
+        {available && q.trim() && !matches && !searchError && <p role="status">Searching feeds…</p>}
+        {searchError && <p role="alert">{searchError} <button className="secondary" onClick={() => retry(v => v + 1)}>Retry</button></p>}
+        {matches?.map(group => <section key={group.feedId} className="plan-source"><h3>{group.name}</h3>
+          {group.error && <p>{group.error} <button className="plan-text" onClick={() => retry(v => v + 1)}>Retry search</button></p>}
           {!group.error && !group.packages.length && <p className="text-sm text-muted">No matching packages.</p>}
-          {group.packages.map(hit => <button type="button" className="secondary grid text-left wrap-anywhere" key={hit.id}
-            onClick={() => void choose({ id: group.feedId, name: group.name }, hit.id, hit.version)}>
-            <strong>{hit.id}</strong><span>{hit.version}</span>{hit.description && <small>{hit.description}</small>}</button>)}
-          {!group.packages.length && /^[a-z0-9_][a-z0-9_.-]*$/i.test(q.trim()) && <button className="secondary" type="button"
-            onClick={() => void choose({ id: group.feedId, name: group.name }, q.trim())}>Look up exact ID {q.trim()}</button>}
-        </div>)}
-        {choice && <div className="grid gap-2 rounded border border-line p-3"><strong>{choice.id}</strong><span>{choice.feed.name}</span>
-          <label className="grid gap-1">Package version<select value={choice.version} onChange={e => setChoice({ ...choice, version: e.target.value })}>
-            {choice.versions.map(v => <option key={v}>{v}</option>)}</select></label>
-          {add && <button type="button" className="primary" onClick={() => void importPackage()}>Add to profile</button>}</div>}
-      </fieldset>}
-    {error && <p className="notice" role="alert">{error}</p>}
+          {group.packages.map(hit => {
+            const pin = selected.find(p => p.packageId.toLowerCase() === hit.id.toLowerCase())
+            return <div key={hit.id} className="plan-result"><div>
+              <button type="button" className="plan-package-name" onClick={e => choose(hit.id, group.feedId, e.currentTarget)}>{hit.title || hit.id}</button>
+              {hit.description && <p>{hit.description}</p>}{hit.title && hit.title !== hit.id && <small>{hit.id}</small>}
+              {pin && <small className="plan-pin">In plan · {pin.version}{pin.feedId !== group.feedId && ' · another source'}</small>}
+            </div><div><small>Latest eligible</small><strong>{hit.version ?? 'Unknown'}</strong></div></div>
+          })}
+          {!group.packages.length && /^[a-z0-9_][a-z0-9_.-]*$/i.test(q.trim()) && <button className="secondary" onClick={e => choose(q.trim(), group.feedId, e.currentTarget)}>Look up exact ID {q.trim()}</button>}
+        </section>)}
+      </div>{picked && feed && <aside className="plan-inspector" aria-label="Version history"><div><small>Version history</small><h3>{pickedHit?.title || picked.id}</h3><small>{pickedHit?.title && pickedHit.title !== picked.id ? picked.id + ' · ' : ''}{feed.name}</small></div>
+        <div className="plan-actions">{current && <div><small>In plan</small><strong>{current.version}</strong></div>}
+          <div><small>Latest eligible</small><strong>{pickedHit?.version ?? 'Unknown'}</strong></div></div>
+        {historyError ? <p role="alert">{historyError} <button className="secondary" onClick={() => retry(v => v + 1)}>Retry versions</button></p>
+          : !history ? <p role="status">Reading versions…</p> : history.length ? <label>Choose an exact version<select ref={select} aria-label="Choose an exact version" value={version}
+            onChange={e => update({ ...filters, picked: { ...picked, version: e.target.value } })}>{history.map(v => <option key={v} value={v}>{v}</option>)}</select></label>
+          : <p>No eligible versions for this filter.</p>}
+        {more && <button className="secondary" disabled={reading} onClick={() => update({ ...filters, picked: { ...picked, limit: limit + 200 } })}>Show older versions</button>}
+        {importPackage && version && <><button className="primary" disabled={sameSource && current.version === version}
+          onClick={() => void add()}>{sameSource && current.version === version ? 'Already in plan' : current ? 'Use ' + version : 'Add ' + version + ' to plan'}</button>
+          <small>Adding a release imports its archive into the project library.</small></>}
+        {importError && <p role="alert">{importError}</p>}
+        <button className="plan-text" onClick={() => { update({ ...filters, picked: undefined }); trigger.current?.focus() }}>Close version history</button>
+      </aside>}</div>
+    </fieldset>}
   </section>
 }

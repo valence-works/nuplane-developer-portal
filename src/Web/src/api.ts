@@ -19,7 +19,7 @@ export interface Project {
   latestBuild: (Pick<Operation, 'id' | 'status' | 'stage'> & { createdUtc: string }) | null
 }
 export interface StoredPackage {
-  id: string; packageId: string; version: string; sha512: string; sourceFeed: string | null
+  id: string; packageId: string; version: string; sha512: string; sourceFeed: string | null; feedId?: string | null
   title: string; description: string | null
 }
 export type OperationKind = 'Plan' | 'Build' | 'Publish'

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Azure.Core;
+using NuGet.Versioning;
 using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal;
@@ -44,15 +45,15 @@ internal sealed class ConfiguredFeed(HttpClient client, IConfiguration configura
     public async Task VerifyAsync(string address, WorkspaceCredentials.Credential? credential, CancellationToken ct) =>
         _ = await GetContentAddressAsync(CreateSource(address, true, credential), ct);
 
-    internal sealed record SearchHit(string Id, string Version, string? Description);
+    internal sealed record SearchHit(string Id, string? Version, string? Description, string? Title, bool? UpdateAvailable);
 
-    public async Task<SearchHit[]> SearchAsync(string query, bool prerelease, WorkspaceResource? resource, CancellationToken ct)
+    public async Task<SearchHit[]> SearchAsync(string query, bool prerelease, WorkspaceResource? resource, CancellationToken ct, NuGetVersion? selected = null)
     {
         var source = ReadSource(resource);
         var endpoint = await ServiceAsync(source, "SearchQueryService", ct);
         if (endpoint is null)
             throw new NotSupportedException("This feed supports lookup by exact package ID only.");
-        var uri = new UriBuilder(endpoint) { Query = $"q={Uri.EscapeDataString(query)}&prerelease={prerelease.ToString().ToLowerInvariant()}&take=25" }.Uri;
+        var uri = new UriBuilder(endpoint) { Query = $"q={Uri.EscapeDataString(query)}&prerelease={prerelease.ToString().ToLowerInvariant()}&semVerLevel=2.0.0&take=25" }.Uri;
         // A public search service can be delegated to another host. Keep credentials at their registered origin.
         using var response = source.IsWorkspace && uri.GetLeftPart(UriPartial.Authority) != source.Index.GetLeftPart(UriPartial.Authority)
             ? await workspaceClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct)
@@ -60,11 +61,29 @@ internal sealed class ConfiguredFeed(HttpClient client, IConfiguration configura
         response.EnsureSuccessStatusCode();
         using var document = await ReadJsonAsync(response, ct);
         return document.RootElement.GetProperty("data").EnumerateArray().Take(25)
-            .Select(item => new SearchHit(item.GetProperty("id").GetString()!, item.GetProperty("version").GetString()!,
-                item.TryGetProperty("description", out var description) ? description.GetString() : null))
-            .Where(item => item.Id is { Length: > 0 and <= 100 } && item.Version is { Length: > 0 and <= 100 })
-            .Select(item => item with { Description = item.Description is { Length: > 320 } text ? text[..320] : item.Description }).ToArray();
+            .Where(item => Text(item, "id") is { Length: > 0 and <= 100 })
+            .Select(item =>
+            {
+                var versions = item.TryGetProperty("versions", out var history) && history.ValueKind == JsonValueKind.Array
+                    ? history.EnumerateArray().Select(entry => Text(entry, "version")) : Enumerable.Empty<string?>();
+                var latest = EligibleVersions(versions.Prepend(Text(item, "version")), prerelease).FirstOrDefault();
+                var description = Text(item, "description");
+                return new SearchHit(Text(item, "id")!, latest?.ToNormalizedString(),
+                    description is { Length: > 320 } ? description[..320] : description, Text(item, "title"),
+                    latest is null || selected is null ? null : VersionComparer.VersionRelease.Compare(latest, selected) > 0);
+            }).ToArray();
     }
+
+    private static string? Text(JsonElement item, string key) =>
+        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() : null;
+
+    internal static IEnumerable<NuGetVersion> EligibleVersions(IEnumerable<string?> versions, bool prerelease) =>
+        versions.Where(v => v is { Length: > 0 and <= 100 })
+            .Select(v => NuGetVersion.TryParse(v, out var parsed) ? parsed : null).OfType<NuGetVersion>()
+            .Where(v => prerelease || !v.IsPrerelease)
+            .Distinct<NuGetVersion>(VersionComparer.VersionRelease)
+            .OrderByDescending(v => v, VersionComparer.VersionRelease);
 
     private async Task<Uri> GetContentAddressAsync(Source source, CancellationToken ct)
     {
