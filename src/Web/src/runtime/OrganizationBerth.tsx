@@ -1,3 +1,4 @@
+import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import { useEffect, useMemo, useState } from 'react'
 import { request, type Organization } from '../api'
 import { berthReserved, useLocalBerth } from '../builds/WorkshopCargo'
@@ -58,9 +59,11 @@ export default function OrganizationBerth({ organization, subject, token, route,
     <section className="harbor-map" aria-label="Organization deployment harbor">
       <DistrictMap scene={scene} sites={sites} selected={sites[0]} observed={observation} zoom={scales[zoomIndex]}
         labels pan={pan} onPan={setPan} onSelect={inspectBerth}/>
-      {sources?.enabled && sources.canManage && <div className="harbor-map-tools">
-        <button type="button" onClick={() => { if (route.template) navigate({view:'deployments', organization:organization.id}); setReviewing(true) }}>Deploy a registry image</button>
-      </div>}
+      <div className="harbor-map-tools">
+        <WorkspaceLink route={{view:'deployment-preview',organization:organization.id}} navigate={navigate}>Preview monitoring</WorkspaceLink>
+        {sources?.enabled && sources.canManage &&
+        <button type="button" onClick={() => { if (route.template) navigate({view:'deployments', organization:organization.id}); setReviewing(true) }}>Deploy a registry image</button>}
+      </div>
       <div className="harbor-zoom" aria-label="Map zoom">
         <button aria-label="Zoom out" disabled={!zoomIndex} onClick={() => magnify(zoomIndex - 1)}>−</button>
         <button aria-label="Recenter map at 100%" onClick={() => magnify(1)}>{scales[zoomIndex]}%</button>
