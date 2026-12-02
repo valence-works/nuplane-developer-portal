@@ -13,7 +13,7 @@ internal static partial class OciRuntimeEndpoints
 {
     // An organization placement has no backing build project. Real project IDs are nonempty.
     private static readonly Guid Slot = Guid.Empty;
-    private sealed record SelectImage(string SourceId, string Repository, string Reference);
+    private sealed record SelectImage(string SourceId, string Repository, string Reference, Guid Id, string Name, int? ContainerPort, string? AppPath);
     private sealed record Confirm(Guid Id, string Name, int? ContainerPort, string? AppPath, OciArtifact? Review);
 
     public static void MapOciRuntime(this RouteGroupBuilder api)
@@ -81,7 +81,15 @@ internal static partial class OciRuntimeEndpoints
         if (platform is not ("linux/amd64" or "linux/arm64")) return Results.Conflict(new { error = "A supported local Linux Docker target is required." });
         var artifact = await registries.ReviewAsync(org, source, draft.Repository, draft.Reference, platform, ct);
         if (artifact is null) return Results.NotFound(new { error = "The registry has no manifest at this reference." });
-        var ticket = Tickets(org, http, protection).Protect(PortalJson.Encode(artifact), TimeSpan.FromMinutes(30));
+        return ProtectReview(org, draft.Id, draft.Name, draft.ContainerPort, draft.AppPath, artifact, http, protection);
+    }
+
+    private static IResult ProtectReview(Guid org, Guid id, string name, int? port, string? path, OciArtifact artifact,
+        HttpContext http, IDataProtectionProvider protection)
+    {
+        var launch = new BerthLaunch(id, null, port, path, artifact, name);
+        if (!launch.IsValid()) return Results.BadRequest(new { error = "Provide a display name and either no endpoint or a valid port with a root-relative app path." });
+        var ticket = Tickets(org, http, protection).Protect(PortalJson.Encode(launch), TimeSpan.FromMinutes(30));
         return Results.Ok(artifact with { Ticket = ticket });
     }
 
@@ -92,13 +100,13 @@ internal static partial class OciRuntimeEndpoints
         if (!runner.Enabled) return Results.NotFound();
         if (input.Review?.Ticket is not { Length: > 0 and <= 16000 } ticket) return Results.BadRequest(new { error = "Review the image before launching." });
         var artifact = input.Review with { Ticket = null };
+        var launch = new BerthLaunch(input.Id, null, input.ContainerPort, input.AppPath, artifact, input.Name);
         try
         {
-            if (PortalJson.Decode<OciArtifact>(Tickets(org, http, protection).Unprotect(ticket)) != artifact)
-                return Results.BadRequest(new { error = "The reviewed image changed. Review it again." });
+            if (PortalJson.Decode<BerthLaunch>(Tickets(org, http, protection).Unprotect(ticket)) != launch)
+                return Results.BadRequest(new { error = "The deployment inputs changed. Review them again." });
         }
         catch (CryptographicException) { return Results.BadRequest(new { error = "The review expired or belongs to a different session. Review the image again." }); }
-        var launch = new BerthLaunch(input.Id, null, input.ContainerPort, input.AppPath, artifact, input.Name);
         var source = artifact.Template is null
             ? (await SourcesAsync(org, runner, db, config, ct)).FirstOrDefault(artifact.Matches)
             : OrchardTemplate.Matches(org, launch) ? OrchardTemplate.Source : null;
@@ -114,7 +122,7 @@ internal static partial class OciRuntimeEndpoints
     }
 
     private static ITimeLimitedDataProtector Tickets(Guid org, HttpContext http, IDataProtectionProvider provider) =>
-        provider.CreateProtector("packboat.external-oci.review.v1", org.ToString("N"), http.User.FindFirstValue(PortalFeature.IssuerClaim)!,
+        provider.CreateProtector("packboat.external-oci.review.v2", org.ToString("N"), http.User.FindFirstValue(PortalFeature.IssuerClaim)!,
             http.User.FindFirstValue("sub")!).ToTimeLimitedDataProtector();
 
     private static async Task<OciSource[]> SourcesAsync(Guid org, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct)

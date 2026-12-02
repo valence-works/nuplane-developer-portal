@@ -37,18 +37,30 @@ export async function proveExternalImage({ owner, other, portalUrl, repositoryHo
     await page.getByLabel('Publish a loopback HTTP endpoint').check()
     await page.getByLabel('Container port').fill('5000')
     await page.getByLabel('Application path').fill('/v2/')
+    const resolving = page.waitForResponse(response => response.url() === root + '/review' && response.request().method() === 'POST')
     await page.getByRole('button', { name: 'Review deployment' }).click()
     const review = page.getByRole('complementary', { name: 'Review deployment inspector' })
     await review.getByText('Unknown · external registry image', { exact: true }).waitFor()
     const digest = await review.locator('dt').filter({ hasText: 'Exact deployment digest' }).locator('+ dd').innerText()
     assert.match(digest, /^sha256:[a-f0-9]{64}$/)
     assert.deepEqual(requests.map(path => path.split('/').at(-1)), ['review'])
+    const resolution = await resolving
+    const { id, name, containerPort, appPath } = resolution.request().postDataJSON()
+    const reviewed = { id, name, containerPort, appPath, review: await resolution.json() }
+    const confirmation = data => owner.context.request.post(root + '/berth', { headers: { 'X-CSRF': owner.csrfToken }, data })
+    for (const edit of [{ name: name + ' edited' }, { containerPort: 5050 }, { appPath: '/another/' }, { id: crypto.randomUUID() }]) {
+      const altered = await confirmation({ ...reviewed, ...edit })
+      assert.equal(altered.status(), 400)
+      assert.match((await altered.json()).error, /inputs changed/)
+    }
+    assert.equal((await (await owner.context.request.get(root + '/berth')).json()).run, null)
     await review.getByRole('button', { name: 'Confirm deployment' }).click()
     const inspector = harbor.getByRole('complementary', { name: 'Organization Berth inspector' })
     const endpoint = inspector.getByRole('link', { name: 'Open app' })
     await endpoint.waitFor({ timeout: 90000 })
     await inspector.getByText('External registry image', { exact: true }).waitFor()
     const run = (await (await owner.context.request.get(root + '/berth')).json()).run
+    assert.equal((await confirmation(reviewed)).status(), 202)
     assert.ok(run.containerId)
     containers.push(run.containerId)
     assert.equal(run.launch.source.digest, digest)

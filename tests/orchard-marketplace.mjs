@@ -30,10 +30,19 @@ export async function proveOrchardMarketplace({ owner, other, portalUrl, provide
       assert.equal(await button.isDisabled(), true)
       return
     }
+    const resolving = page.waitForResponse(response => response.url() === descriptor + '/review' && response.request().method() === 'POST')
     await button.click()
     const review = page.getByRole('complementary', { name:'Review Orchard deployment inspector' })
     await review.getByText(info.digest, { exact:true }).waitFor()
     assert.deepEqual(writes, [descriptor + '/review'])
+    assert.equal(docker('volume', 'ls', '-q', '--filter', 'name=^' + info.volumeName + '$'), '')
+    const resolution = await resolving
+    const reviewedDraft = { ...resolution.request().postDataJSON(), review: await resolution.json(), containerPort: info.containerPort, appPath: info.appPath }
+    for (const edit of [{ name: 'Updated site' }, { containerPort: info.containerPort + 1 }]) {
+      const altered = await owner.context.request.post(root + '/berth', { headers: { 'X-CSRF': owner.csrfToken }, data: { ...reviewedDraft, ...edit } })
+      assert.equal(altered.status(), 400)
+      assert.match((await altered.json()).error, /inputs changed/)
+    }
     assert.equal(docker('volume', 'ls', '-q', '--filter', 'name=^' + info.volumeName + '$'), '')
     if (provider !== 'Sqlite') return
     const reviewed = page.waitForRequest(request => request.url() === root + '/berth' && request.method() === 'POST')

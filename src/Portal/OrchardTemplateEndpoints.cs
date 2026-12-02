@@ -5,6 +5,8 @@ namespace Nuplane.Portal;
 
 internal static partial class OciRuntimeEndpoints
 {
+    private sealed record SelectOrchard(Guid Id, string Name);
+
     private static async Task<IResult> OrchardDescriptorAsync(Guid org, HttpContext http, LocalBerthClient runner, CancellationToken ct)
     {
         OrchardTarget? target = null;
@@ -21,7 +23,7 @@ internal static partial class OciRuntimeEndpoints
             OrchardTemplate.ReadinessPath, ContainerPort = 80, AppPath = "/", StorageState = target?.Storage.State ?? "Unavailable" });
     }
 
-    private static async Task<IResult> ReviewOrchardAsync(Guid org, HttpContext http, LocalBerthClient runner, OciRegistry registries,
+    private static async Task<IResult> ReviewOrchardAsync(Guid org, SelectOrchard draft, HttpContext http, LocalBerthClient runner, OciRegistry registries,
         IDataProtectionProvider protection, CancellationToken ct)
     {
         if (!runner.Enabled) return Results.NotFound();
@@ -35,7 +37,6 @@ internal static partial class OciRuntimeEndpoints
         if (artifact is null || !OrchardTemplate.MatchesArtifact(artifact))
             return Results.Conflict(new { error = "The upstream registry no longer matches the curated release digests." });
         artifact = artifact with { Template = OrchardTemplate.Bind(org, target.Storage.VolumeId ?? Guid.NewGuid(), target.Storage.State) };
-        var ticket = Tickets(org, http, protection).Protect(PortalJson.Encode(artifact), TimeSpan.FromMinutes(30));
-        return Results.Ok(artifact with { Ticket = ticket });
+        return ProtectReview(org, draft.Id, draft.Name, 80, "/", artifact, http, protection);
     }
 }
