@@ -69,3 +69,7 @@
 .harbor-cargo .workshop-cargo-list { max-height: 16rem; overflow: auto; }
 .harbor-cargo > .project-text-link { align-self: start; margin-top: 1rem; }
 .harbor-landmark[draggable=true], .harbor-label[draggable=true] { cursor: grab; }
+@media (min-width: 801px) {
+  .harbor-content:has(.harbor-cargo) { align-items: start; }
+  .harbor-cargo { max-height: clamp(470px, calc(100svh - 160px), 960px); overflow-y: auto; scrollbar-gutter: stable; }
+}
