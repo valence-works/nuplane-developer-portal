@@ -48,6 +48,8 @@ internal static partial class OciRuntimeEndpoints
         });
         group.MapGet("/templates", () => Results.Ok(DeploymentTemplates.Current.Select(template =>
             new { template.Definition.Id, template.Definition.Name, template.Definition.Version, template.Definition.SchemaVersion, template.ContractDigest })));
+        group.MapGet("/templates/{templateId}/versions/{version}", (string templateId, string version) =>
+            DeploymentTemplates.ByVersion(templateId, version) is { } template ? Results.Bytes(template.Manifest, "application/json") : Results.NotFound());
         group.MapGet("/templates/{templateId}", TemplateDescriptorAsync);
         group.MapPost("/templates/{templateId}/review", ReviewTemplateAsync);
         group.MapPost("/review", ReviewAsync);

@@ -31,10 +31,16 @@ public sealed class DeploymentTemplate
     };
     public TemplateDefinition Definition { get; }
     public string ContractDigest { get; }
+    public ReadOnlyMemory<byte> Manifest { get; }
     public OciSource Source => new(Definition.Id, Definition.Name, Definition.Artifact.Registry, Definition.Artifact.Repository);
     public string VolumeName(Guid org) => $"packboat-{org:N}-{Definition.Requirements.Volume.NameSuffix}";
 
-    private DeploymentTemplate(TemplateDefinition definition, string digest) => (Definition, ContractDigest) = (definition, digest);
+    private DeploymentTemplate(TemplateDefinition definition, ReadOnlySpan<byte> manifest)
+    {
+        Definition = definition;
+        Manifest = manifest.ToArray();
+        ContractDigest = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Manifest.Span));
+    }
 
     public static DeploymentTemplate Read(ReadOnlySpan<byte> manifest)
     {
@@ -71,7 +77,7 @@ public sealed class DeploymentTemplate
             throw new InvalidDataException("Unsupported template provenance.");
         if (d.Lifecycle != new TemplateLifecycle("KeepContainer", "SameContainer", "RetainVolume", "ReviewRetainedVolume"))
             throw new InvalidDataException("The local Docker profile requires retaining data through container removal and replacement.");
-        return new(d, "sha256:" + Convert.ToHexStringLower(SHA256.HashData(manifest)));
+        return new(d, manifest);
     }
 
     private static bool Key(string value) => Regex.IsMatch(value, @"\A[a-z0-9][a-z0-9-]{0,62}\z");
@@ -112,12 +118,13 @@ public static class DeploymentTemplates
     private static readonly ImmutableArray<DeploymentTemplate> Releases = [BuiltIn("orchard-core-3.0.1.json")];
     public static readonly ImmutableArray<DeploymentTemplate> Current = [Releases.Single(t => t.Definition.Id == "orchard-core" && t.Definition.Version == "3.0.1")];
     public static DeploymentTemplate? ById(string id) => Current.FirstOrDefault(t => t.Definition.Id == id);
+    public static DeploymentTemplate? ByVersion(string id, string version) => Releases.FirstOrDefault(t => t.Definition.Id == id && t.Definition.Version == version);
     public static bool IsReserved(string id) => Releases.Any(t => t.Definition.Id == id);
     public static bool AcceptsLegacyReview(DeploymentTemplate template) => template.ContractDigest == OriginalOrchard;
 
     public static DeploymentTemplate? Resolve(TemplateBinding binding)
     {
-        var template = Releases.FirstOrDefault(t => t.Definition.Id == binding.Id && t.Definition.Version == binding.Version);
+        var template = ByVersion(binding.Id, binding.Version);
         if (template is null) return null;
         if (binding.SchemaVersion == template.Definition.SchemaVersion && binding.ContractDigest == template.ContractDigest) return template;
         return binding is { SchemaVersion: null, ContractDigest: null } && AcceptsLegacyReview(template) ? template : null;
