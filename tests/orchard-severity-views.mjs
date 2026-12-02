@@ -60,6 +60,7 @@ export async function proveOrchardSeverity({page,portalUrl,organization,project,
   async function check(event) {
     await page.locator('[data-heartbeat-id="'+event.heartbeatId+'"]').and(assessment).waitFor()
     assert.equal(await button(event.heartbeatId).getAttribute('aria-pressed'),'true')
+    assert.equal(await assessment.getByRole('status').textContent(), 'Heartbeat #'+event.heartbeatId+'. '+event.severity+'. '+event.reason)
     const body=await assessment.innerText()
     for (const value of [event.severity,event.reason,event.intent,event.freshness,event.readiness,
       event.relationships.http.detail,event.relationships.database.detail]) assert.ok(body.includes(value),'Assessment missing '+value)

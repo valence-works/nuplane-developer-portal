@@ -19,6 +19,7 @@ const relationships = { http: 'Uptime Kuma → Orchard Core', database: 'Orchard
 export function IncidentAssessment({ event }: { event: ImpactEvent }) {
   return <section className="pb-panel cs-assessment" aria-label="Incident assessment" data-heartbeat-id={event.heartbeatId}>
     <header><h2>Incident assessment</h2><Severity value={event.severity}/></header>
+    <span className="sr-only" role="status" aria-atomic="true">Heartbeat #{event.heartbeatId}. {event.severity}. {event.reason}</span>
     <p className="cs-event-source"><strong>{event.label}</strong> · Uptime Kuma heartbeat #{event.heartbeatId} · <Instant value={event.observedUtc}/></p>
     <p>{event.reason}</p>
     <dl className="cs-facts">
