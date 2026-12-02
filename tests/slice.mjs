@@ -10,6 +10,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { proveAzureProvisioning } from './azure-provisioning.mjs'
+import { createRegistryFixture, proveRegistryFacilities } from './registry-facilities.mjs'
 import { proveExternalImage } from './external-image.mjs'
 import { proveHarborContext } from './harbor-context.mjs'
 import { provePortalWorld } from './portal-world.mjs'
@@ -75,9 +76,9 @@ async function reservePort() {
   return port
 }
 
-function start(project, port, env, name = project) {
+function start(project, port, env, name = project, projectRoot = 'src') {
   const output = openSync(resolve(directory, `${name}.log`), 'a')
-  const app = resolve(root, 'src', project)
+  const app = resolve(root, projectRoot, project)
   const assembly = resolve(app, 'bin/Debug/net10.0', `Nuplane.Portal${project === 'Portal' ? '' : '.' + project}.dll`)
   const child = spawn('dotnet', [assembly], {
     cwd: app,
@@ -248,8 +249,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   let runner = start('Runner', runnerPort, runnerEnv)
   await checkHttp(runnerUrl + '/health')
   const workspaceKey = randomBytes(32).toString('base64')
+  const fixture = cloud ? null : await createRegistryFixture(directory, resolve(root, 'src/Portal/appsettings.json'))
   start('Portal', portalPort, {
-    ...common, Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development', AutomaticBuilds__PollSeconds: '1',
+    ...common, ...(fixture && { ASPNETCORE_CONTENTROOT: fixture.contentRoot }),
+    Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development', AutomaticBuilds__PollSeconds: '1',
     Feed__ServiceIndex: feedOrigin + '/v3/index.json', Feed__ReadToken: feedToken, Feed__AllowLoopback: 'true',
     Workspace__CredentialKey: workspaceKey, Workspace__DevelopmentRegistry: repositoryHost,
     Berth__Endpoint: runnerUrl + '/', Berth__Token: token,
@@ -1307,6 +1310,13 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await managed.page.reload()
   await managed.page.getByRole('heading', { name: 'Published candidate' }).waitFor()
   assert.equal(await managed.page.getByRole('link', { name: 'Build a new version' }).count(), 0)
+  const fixturePort = await reservePort()
+  const registryWorker = start('RegistryFixture', fixturePort, { ...common, ASPNETCORE_CONTENTROOT: fixture.contentRoot,
+    Fixture__Calls: fixture.callsFile }, 'RegistryFixture', 'tests')
+  await checkHttp(`http://127.0.0.1:${fixturePort}/health`)
+  await proveRegistryFacilities({ owner, developer, outsider: contoso, portalUrl, baseImage, fixture, until, directory })
+  await stop(registryWorker, 'SIGTERM')
+  console.log(`${provider}: Harbor registry draft, approved preview, provider failures, stale scope, tenant isolation and assigned projects passed against the controlled provider.`)
   await member.getByRole('button', { name: 'Edit access' }).click()
   await member.getByLabel('Role', { exact: true }).selectOption('Owner')
   await member.getByRole('button', { name: 'Save access', exact: true }).click()

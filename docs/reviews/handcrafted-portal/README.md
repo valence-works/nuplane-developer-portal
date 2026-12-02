@@ -24,6 +24,8 @@ The catalog follows the six-card reference with a searchable grid, category filt
 
 The signed-in Cargo Yard can open a review for one exact publication from either a button or a native drag. A failed Docker launch remains selectable by launch ID. Its record preserves the digest, reviewed inputs and diagnostic. [Map launch review](harbor-launch-review.jpg) · [A real failed launch](harbor-failed-launch.jpg)
 
+The registry facility captures use the real Portal, worker and database with a controlled Azure provider. The preview shows the resolved cloud scope and waits for explicit apply. The resulting facility lists projects assigned to the resource. [Registry preview](harbor-registry-preview.jpg) · [Provider operation](harbor-registry-created.jpg) · [A consuming project](harbor-registry-consumer.jpg)
+
 ## Workbench and shared surfaces
 
 ![A real build plan showing the project’s image ingredients, build action and operation history](workbench.jpg)

@@ -20,7 +20,7 @@ export const resourceSections = { 'base-images': 'BaseImage', feeds: 'Feed', reg
 export type ResourceView = keyof typeof resourceSections
 export type WorkspaceView = typeof sections[number]['view'] | ProjectView | 'releases' | 'workshop' | 'harbor-review' | 'world' | 'marketplace' | 'access'
 export type HarborLocation = {
-  facility?: string; resource?: string; digest?: string; publication?: string
+  facility?: string; resource?: string; registry?: string; digest?: string; publication?: string
   zoom?: number; study?: 'studies' | 'construction'; launch?: string; berthTab?: 'history'
 }
 export type WorkspaceLocation = {
@@ -56,7 +56,7 @@ function readHarborLocation(query: URLSearchParams): HarborLocation {
   const study = query.get('study')
   const zoom = Number(query.get('zoom')) || (query.get('scale') === 'facility' ? 145 : undefined)
   return {
-    facility, zoom, resource: query.get('resource') ?? undefined,
+    facility, zoom, resource: query.get('resource') ?? undefined, registry: facility === 'yard' ? query.get('registry') ?? undefined : undefined,
     digest: query.get('digest')?.toLowerCase(), publication: query.get('publication') ?? undefined,
     study: study === 'studies' || study === 'construction' ? study : undefined,
     launch: query.get('launch') ?? undefined, berthTab: query.get('berthTab') === 'history' ? 'history' : undefined,
@@ -71,10 +71,11 @@ export function workspaceHref(route: WorkspaceLocation) {
   if (route.environment) query.set('environment', route.environment)
   if (route.operation) query.set('operation', route.operation)
   if (route.view === 'harbor-review' && route.harbor) {
-    const { facility, resource, digest, publication, zoom, study, launch, berthTab } = route.harbor
+    const { facility, resource, registry, digest, publication, zoom, study, launch, berthTab } = route.harbor
     if (facility) query.set('facility', facility)
     if (resource) query.set('resource', resource)
     if (facility === 'yard') {
+      if (registry) query.set('registry', registry)
       if (digest) query.set('digest', digest)
       if (publication) query.set('publication', publication)
     }

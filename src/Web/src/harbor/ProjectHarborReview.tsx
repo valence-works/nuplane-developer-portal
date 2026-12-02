@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { request, type Project } from '../api'
+import { request, type Organization, type Project } from '../api'
 import { useLocalBerth } from '../builds/WorkshopCargo'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { HarborArtReview } from './HarborArtReview'
@@ -10,8 +10,8 @@ function readPlacement(key?: string): WorkshopSocketIds {
   try { return key ? parseWorkshopSocketIds(sessionStorage.getItem(key)) : {} } catch { return {} }
 }
 
-export default function ProjectHarborReview({ project, projects, subject, token, route, navigate }: {
-  project: Project; projects: Project[]; subject?: string | null; token: string; route: WorkspaceLocation; navigate: (next: WorkspaceLocation, replace?: boolean) => void
+export default function ProjectHarborReview({ organization, project, projects, subject, token, route, navigate }: {
+  organization: Organization; project: Project; projects: Project[]; subject?: string | null; token: string; route: WorkspaceLocation; navigate: (next: WorkspaceLocation, replace?: boolean) => void
 }) {
   const base = `/api/orgs/${project.organizationId}/projects/${project.id}`
   const runtime = useLocalBerth(base, token)
@@ -46,7 +46,7 @@ export default function ProjectHarborReview({ project, projects, subject, token,
   }, [prior, scope, storageKey, workshopLayout])
 
   const currentInventory = inventory?.base === base ? inventory.value : undefined
-  return <HarborArtReview layoutScope={JSON.stringify([subject, project.organizationId, project.id])} project={project} workshopLayout={workshopLayout}
+  return <HarborArtReview organization={organization} token={token} layoutScope={JSON.stringify([subject, project.organizationId, project.id])} project={project} workshopLayout={workshopLayout}
     base={base} runtime={runtime} registry={currentInventory?.destination} registryError={inventory?.base === base ? inventory.error : undefined} feed={source?.base === base ? source.value : undefined}
     route={route} navigate={navigate} />
 }

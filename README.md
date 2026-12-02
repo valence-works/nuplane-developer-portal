@@ -82,6 +82,12 @@ Automatic builds need a baseline with archived dependency checksums. Verify a fr
 
 Aspire runs the React and Tailwind UI, the ASP.NET Core and CShells API, the Wolverine worker, and the image runner. Keycloak handles sign-in. EF Core uses SQLite by default, and local data and build artifacts live under `.artifacts/dev`. The local registry is unauthenticated and listens on loopback. The local runner shares your Docker daemon and is intended for trusted development inputs.
 
+### Inspect or provision a registry from the Harbor
+
+Open **Cargo Yard → Registry facilities** to see registered hosts and the projects configured to use each repository. Owners can see all organization registries. Members see registries assigned to their visible projects.
+
+With an authorized Azure connection, select **Layout → Draft registry facility**. Enter the registry name, choose the connection and request a Pulumi preview. Inspect the subscription, region, Basic SKU, resource target and proposed changes before choosing **Approve and create**. The resulting facility shows the recorded provider operation and its configured consumers. A changed cloud connection requires a fresh preview.
+
 ## Manage organization access
 
 1. Sign in as the local `portal-operator` account. Use **Create an organization** to provision the organization's `hello-host` starter project and create its first owner's invite. Use `pilot-owner@example.invalid` for the local owner.
