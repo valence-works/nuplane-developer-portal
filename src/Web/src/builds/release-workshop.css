@@ -486,3 +486,22 @@ button.workshop-station[data-drop-active='true'] {
     justify-content: center;
   }
 }
+
+.workshop-berth[data-compatible="true"] .workshop-sign {
+  outline: 3px dashed var(--color-brand);
+  outline-offset: 3px;
+}
+.workshop-crate[draggable="true"],
+.workshop-registry-station[draggable="true"] {
+  cursor: grab;
+  user-select: none;
+}
+
+.workshop-registry-station[draggable="true"] .workshop-sign {
+  border-color: #347d93;
+}
+
+.workshop-sign .workshop-drag-label {
+  color: #20495c;
+  font-weight: 650;
+}
