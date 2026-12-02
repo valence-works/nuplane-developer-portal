@@ -93,3 +93,14 @@
   .dp-step-title { flex-wrap: wrap; gap: .35rem; }
   .dp-controls a, .dp-controls button { display: inline-flex; align-items: center; min-height: 2.75rem; }
 }
+.dp-deploy-setup { display: grid; justify-items: start; gap: .75rem; border-block-start: 1px solid var(--pb-line); padding-top: 1rem; }
+.dp-deploy-setup .dp-inputs { width: 100%; }
+.dp-deploy-setup label { display: grid; gap: .35rem; }
+.dp-facts { display: grid; grid-template-columns: minmax(7rem, .5fr) minmax(0, 1.5fr); gap: .5rem 1rem; padding-block: .75rem; border-block: 1px solid var(--pb-line); }
+.dp-facts dt { font-weight: 650; }
+.dp-facts dd { margin: 0; overflow-wrap: anywhere; }
+.dp-step-copy details { color: var(--pb-muted); font-size: .85rem; margin-top: .25rem; overflow-wrap: anywhere; }
+.dp-step-copy details summary { cursor: pointer; }
+.dp-action[data-state="Succeeded"] { color: var(--pb-teal); }
+.dp-action:is([data-state="Failed"], [data-state="Uncertain"]) { border-color: var(--pb-warning); }
+@media (max-width: 500px) { .dp-facts { grid-template-columns: 1fr; gap: .25rem; } .dp-facts dd + dt { margin-top: .5rem; } }

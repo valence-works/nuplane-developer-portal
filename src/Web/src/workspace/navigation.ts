@@ -23,7 +23,7 @@ export type HarborLocation = {
   facility?: string; resource?: string; registry?: string; digest?: string; publication?: string
   zoom?: number; study?: 'studies' | 'construction'; launch?: string; berthTab?: 'history'
 }
-export type PreviewLocation = { environment?: string; application?: string; monitor?: string; fingerprint?: string }
+export type PreviewLocation = { environment?: string; application?: string; monitor?: string; fingerprint?: string; execution?: string }
 export function isPreviewView(view: string | null) {
   return view === 'deployment-preview' || view === 'harbor-change-preview'
 }
@@ -55,7 +55,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
     ...((query.has('mapEnvironment') || query.has('mapNode')) && { business: { environment: query.get('mapEnvironment') ?? undefined, node: query.get('mapNode') ?? undefined } }),
     ...(isPreviewView(view) && { preview: {
       environment: query.get('previewEnv') ?? undefined, application: query.get('previewApplication') ?? undefined,
-      monitor: query.get('previewMonitor') ?? undefined, fingerprint: query.get('reviewedPlan') ?? undefined,
+      execution: query.get('execution') ?? undefined, monitor: query.get('previewMonitor') ?? undefined, fingerprint: query.get('reviewedPlan') ?? undefined,
     } }),
     deployment: view === 'blueprint' ? query.get('deployment') ?? undefined : undefined,
     ...(view === 'harbor-review' && { harbor: readHarborLocation(query) }),
@@ -88,6 +88,7 @@ export function workspaceHref(route: WorkspaceLocation) {
   if (isPreviewView(route.view) && route.preview) {
     if (route.preview.environment) query.set('previewEnv', route.preview.environment)
     if (route.preview.application) query.set('previewApplication', route.preview.application)
+    if (route.preview.execution) query.set('execution', route.preview.execution)
     if (route.preview.monitor) query.set('previewMonitor', route.preview.monitor)
     if (route.preview.fingerprint) query.set('reviewedPlan', route.preview.fingerprint)
   }

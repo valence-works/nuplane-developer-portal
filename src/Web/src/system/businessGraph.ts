@@ -1,12 +1,12 @@
 export type Identity = { id: string; name: string; revision: number; updatedUtc: string }
 export type RecordedDeployment = { id: string; revision: string; image: string; digest: string; publicationId: string; completedUtc: string }
-export type Placement = { id: string; serviceId: string; environmentId: string; projectId: string; revision: number; updatedUtc: string; deployment: RecordedDeployment | null }
+export type Placement = { id: string; serviceId: string; environmentId: string; projectId: string | null; localLaunchId?: string; monitoringExecutionId?: string; revision: number; updatedUtc: string; deployment: RecordedDeployment | null }
 
 export const kinds = { service: 'Logical service', environment: 'Environment', placement: 'Service placement',
   project: 'Image project', feed: 'Package feed', registry: 'Container registry' } as const
 export type NodeKind = keyof typeof kinds
 const refKinds = { Service: 'service', Environment: 'environment', Placement: 'placement', Project: 'project', Feed: 'feed', Registry: 'registry' } as const
-const labels = { HasPlacement: 'Has placement', AssignedToEnvironment: 'Assigned to environment', UsesImageProject: 'Uses image project',
+const labels = { HasPlacement: 'Has placement', AssignedToEnvironment: 'Assigned to environment', Observes: 'Observes', UsesImageProject: 'Uses image project',
   UsesPackageFeed: 'Uses package feed', PublishesToRegistry: 'Publishes to registry' } as const
 type NodeRef = { kind: keyof typeof refKinds; id: string }
 type Relationship = { kind: keyof typeof labels; source: NodeRef; target: NodeRef }
@@ -17,7 +17,7 @@ export type SystemInventory = {
   relationships: Relationship[]
 }
 
-type DisplayPlacement = { service?: BusinessNode; environment?: BusinessNode; project?: BusinessNode; deployment: RecordedDeployment | null }
+type DisplayPlacement = { monitoringExecutionId?: string; service?: BusinessNode; environment?: BusinessNode; project?: BusinessNode; deployment: RecordedDeployment | null }
 export type BusinessNode = { key: string; kind: NodeKind; id: string; name: string; revision?: number; updatedUtc?: string; projectId?: string; placement?: DisplayPlacement }
 export type Binding = { source: string; target: string; label: string }
 export const nodeKey = (kind: NodeKind, id: string) => kind + ':' + id
@@ -34,7 +34,7 @@ export function businessGraph(data: SystemInventory, environment?: string) {
   for (const project of data.projects) add('project', project.id, project.name, { projectId: project.id })
   for (const resource of data.resources) add(refKinds[resource.kind], resource.id, resource.name)
   for (const p of data.placements)
-    add('placement', p.id, 'Service placement', { revision: p.revision, updatedUtc: p.updatedUtc, placement: { deployment: p.deployment } })
+    add('placement', p.id, 'Service placement', { revision: p.revision, updatedUtc: p.updatedUtc, placement: { deployment: p.deployment, monitoringExecutionId: p.monitoringExecutionId } })
 
   const bindings: Binding[] = []
   const servicePlacements = new Map<string, BusinessNode[]>()

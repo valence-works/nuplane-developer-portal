@@ -26,6 +26,7 @@ public sealed class ServiceEnvironment : ISystemIdentity
 {
     public Guid OrganizationId { get; set; }
     public Guid Id { get; set; }
+    public string? ExecutionTargetId { get; set; }
     public string Name { get; set; } = "";
     public string NameKey { get; set; } = "";
     public int Revision { get; set; }
@@ -38,7 +39,9 @@ public sealed class ServicePlacement
     public Guid Id { get; init; }
     public Guid ServiceId { get; init; }
     public Guid EnvironmentId { get; init; }
-    public Guid ProjectId { get; set; }
+    public Guid? ProjectId { get; set; }
+    public Guid? LocalLaunchId { get; set; }
+    public Guid? MonitoringExecutionId { get; set; }
     public Guid? HostedDeploymentId { get; set; }
     public int Revision { get; set; }
     public DateTime UpdatedUtc { get; set; }
@@ -55,6 +58,7 @@ internal static class ConnectedSystemModel
         placement.HasKey(x => new { x.OrganizationId, x.Id });
         placement.HasIndex(x => new { x.OrganizationId, x.ServiceId, x.EnvironmentId }).IsUnique().HasFilter("[Detached] = 0");
         placement.Property(x => x.Revision).IsConcurrencyToken();
+        placement.HasOne<MonitoringExecution>().WithMany().HasForeignKey(x => new { x.OrganizationId, x.MonitoringExecutionId }).OnDelete(DeleteBehavior.Restrict);
         placement.HasOne<LogicalService>().WithMany().HasForeignKey(x => new { x.OrganizationId, x.ServiceId }).OnDelete(DeleteBehavior.Restrict);
         placement.HasOne<ServiceEnvironment>().WithMany().HasForeignKey(x => new { x.OrganizationId, x.EnvironmentId }).OnDelete(DeleteBehavior.Restrict);
         placement.HasOne<ImageProject>().WithMany().HasForeignKey(x => new { x.OrganizationId, x.ProjectId }).OnDelete(DeleteBehavior.Restrict);

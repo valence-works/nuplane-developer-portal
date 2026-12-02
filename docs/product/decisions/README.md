@@ -5,6 +5,7 @@
 | [0001 · Independent products and compatible hosts](0001-independent-hosts.md) | Owner-approved direction, source audit complete | Package compatibility, product boundaries and cross-host proof |
 | [0002 · Organization identity and configured relationships](0002-system-identities.md) | Owner-approved separation, relational design selected for P0 | Logical identity, deployment evidence and presentation |
 | [0003 · Deployment change preview](0003-deployment-change-preview.md) | Selected for the preview increment | Shared change set, construction study and future execution boundary |
+| [0004 · Add monitoring to a running application](0004-connected-monitoring.md) | Owner approved endpoint scope and review flow | Local Docker, reviewed execution and recovery |
 
 The [typed relationship API](../../api/connected-system.md) implements decision 0002. The [versioned deployment template contract](../../deployment-template-contract.md) and [protected distribution proof](../../protected-distribution.md) describe the two other executable foundations.
 

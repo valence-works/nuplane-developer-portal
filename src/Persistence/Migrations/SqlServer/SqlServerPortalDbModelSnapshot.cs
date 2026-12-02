@@ -295,6 +295,102 @@ namespace Persistence.Migrations.SqlServer
                     b.ToTable("Memberships");
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.MonitoringExecution", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ApplicationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ApprovedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Detail")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("EnvironmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(71)
+                        .HasColumnType("nvarchar(71)");
+
+                    b.Property<Guid?>("Lease")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("LeaseUntilUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Plan")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("RequestedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ReviewedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("OrganizationId", "Id");
+
+                    b.HasIndex("OrganizationId", "ApplicationId");
+
+                    b.HasIndex("OrganizationId", "EnvironmentId");
+
+                    b.HasIndex("Status", "LeaseUntilUtc");
+
+                    b.ToTable("MonitoringExecutions");
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.MonitoringStep", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ExecutionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActionId")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CompletedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Detail")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ProviderId")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("OrganizationId", "ExecutionId", "ActionId");
+
+                    b.ToTable("MonitoringStep");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.Operation", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -569,6 +665,9 @@ namespace Persistence.Migrations.SqlServer
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ExecutionTargetId")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(120)
@@ -612,7 +711,13 @@ namespace Persistence.Migrations.SqlServer
                     b.Property<Guid?>("HostedDeploymentId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<Guid>("ProjectId")
+                    b.Property<Guid?>("LocalLaunchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("MonitoringExecutionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ProjectId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<int>("Revision")
@@ -630,6 +735,8 @@ namespace Persistence.Migrations.SqlServer
                     b.HasIndex("OrganizationId", "EnvironmentId");
 
                     b.HasIndex("OrganizationId", "HostedDeploymentId");
+
+                    b.HasIndex("OrganizationId", "MonitoringExecutionId");
 
                     b.HasIndex("OrganizationId", "ProjectId");
 
@@ -811,6 +918,30 @@ namespace Persistence.Migrations.SqlServer
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.MonitoringExecution", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.ServicePlacement", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "ApplicationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Nuplane.Portal.Persistence.ServiceEnvironment", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "EnvironmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.MonitoringStep", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.MonitoringExecution", null)
+                        .WithMany("Steps")
+                        .HasForeignKey("OrganizationId", "ExecutionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.Operation", b =>
                 {
                     b.HasOne("Nuplane.Portal.Persistence.PackageVersion", null)
@@ -891,11 +1022,15 @@ namespace Persistence.Migrations.SqlServer
                         .HasPrincipalKey("OrganizationId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Nuplane.Portal.Persistence.MonitoringExecution", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "MonitoringExecutionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Nuplane.Portal.Persistence.ImageProject", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId", "ProjectId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Nuplane.Portal.Persistence.LogicalService", null)
                         .WithMany()
@@ -920,6 +1055,11 @@ namespace Persistence.Migrations.SqlServer
                         .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.MonitoringExecution", b =>
+                {
+                    b.Navigation("Steps");
                 });
 #pragma warning restore 612, 618
         }

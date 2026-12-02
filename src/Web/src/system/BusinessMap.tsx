@@ -99,9 +99,10 @@ function DependencyInspector({ organization, selected, graph, data, route, navig
         {placed.project && <WorkspaceLink route={{ ...route, project: placed.project.id, view: 'harbor-review', operation: recorded.id, harbor: { facility: 'hosted-berth' } }} navigate={navigate}>Inspect hosted operation</WorkspaceLink>}
       </> : <p>{data.canManage ? 'No hosted operation is linked to this placement.' : 'Hosted operation details require owner access.'}</p>}
       <p className="bm-muted">Live runtime health is available from its runtime inspector when supported.</p></section>}
+    {placed?.environment && <WorkspaceLink route={{ view:'deployment-preview', organization:organization.id, project:selected.projectId,
+      preview:{ environment:placed.environment.id, application:placed.monitoringExecutionId ? undefined : selected.id, execution:placed.monitoringExecutionId } }}
+      navigate={navigate}>{placed.monitoringExecutionId ? 'View monitoring deployment' : 'Add monitoring to this application'}</WorkspaceLink>}
     {selected.projectId && <div className="bm-project-links">
-      {placed?.environment && <WorkspaceLink route={{ view:'deployment-preview', organization:organization.id, project:selected.projectId,
-        preview:{ environment:placed.environment.id, application:selected.id } }} navigate={navigate}>Preview monitoring for this application</WorkspaceLink>}
       <WorkspaceLink route={{ ...route, project: selected.projectId, view: 'harbor-review', operation: undefined, harbor: { facility: 'workshop', resource: selected.projectId } }} navigate={navigate}>Open project in Harbor</WorkspaceLink>
       <WorkspaceLink route={{ ...route, project: selected.projectId, view: 'project', operation: undefined, harbor: undefined }} navigate={navigate}>Open project in Workbench</WorkspaceLink>
     </div>}

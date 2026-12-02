@@ -1,5 +1,11 @@
 # Implementation checkpoint
 
+## Connected monitoring on local Docker · 2 December 2026
+
+From a placement in the Business map, select **Add monitoring to this application**. Select the running local deployment, template and route, then choose **Review deployment**. Approval starts a durable execution. The receipt links back to the resulting configured relationship.
+
+The [decision](decisions/0004-connected-monitoring.md) records the approved network boundary and [interaction design](../reviews/connected-monitoring/interaction-review.png). [Application qualification](../reviews/connected-monitoring/applications/README.md) demonstrates real Orchard to PostgreSQL communication and retained Uptime Kuma history after replacement. Local HTTP monitoring and upstream Kuma setup have different configuration contracts. Hosted multi-resource deployment is outside this increment. The Build Plan design in [#72](https://github.com/valence-works/packboat/issues/72) retains priority over [#64](https://github.com/valence-works/packboat/issues/64).
+
 ## HTTP monitoring change preview · 2 December 2026
 
 **Journey.** From Workbench → Releases or the Harbor map, open **Preview monitoring**, choose an environment and application, then select **Preview changes**. The Business map can also open a draft for its selected placement. Workbench lists the ordered changes. Harbor lets you select the same application, monitor, HTTP connection and proposed storage in a construction study. Switching surfaces and reopening the review preserve the selections and plan fingerprint. A changed source requires an explicit refresh.

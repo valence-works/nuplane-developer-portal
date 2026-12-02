@@ -28,6 +28,15 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct);
     }
 
+    public async Task<T?> InspectMonitoringAsync<T>(MonitoringPlan plan, string action, CancellationToken ct)
+    {
+        using var request = Message(plan.Organization, plan.Endpoint.Slot, HttpMethod.Post, "monitoring/" + action);
+        request.Content = JsonContent.Create(plan);
+        using var response = await http.SendAsync(request, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct);
+    }
+
     private HttpRequestMessage Message(Guid org, Guid slot, HttpMethod method, string path)
     {
         var request = new HttpRequestMessage(method, new Uri(Endpoint!, $"berths/{org:D}/{slot:D}/{path}"));

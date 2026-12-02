@@ -291,7 +291,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const portal = start('Portal', portalPort, portalEnvironment)
   await checkHttp(portalUrl + '/health')
   const marker = resolve(directory, 'accepted-before-crash.txt')
-  const workerEnv = { ...common, Runner__Endpoint: runnerUrl + '/', Runner__PortalEndpoint: portalUrl + '/',
+  const workerEnv = { ...common, Testing__MonitoringFaultDirectory: directory, Runner__Endpoint: runnerUrl + '/', Runner__PortalEndpoint: portalUrl + '/',
     Workspace__CredentialKey: workspaceKey, Workspace__DevelopmentRegistry: repositoryHost }
   if (cloud) {
     const { DatabaseSync } = await import('node:sqlite')
@@ -1323,7 +1323,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await compatiblePlan.click()
   const compatibleId = await waitNewOperation(managed, null)
   await stop(restartedWorker, 'SIGKILL')
-  start('Worker', workerPort, workerEnv, 'Worker-automatic-restarted')
+  let monitoringWorker = start('Worker', workerPort, workerEnv, 'Worker-automatic-restarted')
   const draft = await waitStatus(managed, compatibleId)
   assert.equal(draft.automaticBaselineId, buildTwo.id)
   assert.equal(draft.result.automaticReviewReason, null)
@@ -1409,6 +1409,14 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await checkDeploymentPreviewApi(systemFixture)
   await checkSystemManagement(systemFixture)
   await checkDeploymentPreviewBrowser(systemFixture)
+  await (await import('./connected-monitoring.mjs')).proveMonitoring({
+    owner, developer, outsider: contoso, portalUrl, project: developer.project, berthApi, publication: publishId, port: Number(directPort),
+    docker, directory, until, restartWorker: async () => {
+      await stop(monitoringWorker, 'SIGKILL')
+      monitoringWorker = start('Worker', workerPort, workerEnv, 'Worker-monitoring-restarted')
+      await checkHttp('http://127.0.0.1:' + workerPort + '/health')
+    },
+  })
   await stop(registryWorker, 'SIGTERM')
   console.log(`${provider}: Harbor registry draft, approved preview, provider failures, stale scope, tenant isolation and assigned projects passed against the controlled provider.`)
   await member.getByRole('button', { name: 'Edit access' }).click()
