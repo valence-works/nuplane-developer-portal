@@ -60,6 +60,7 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
             var message = error switch
             {
                 CloudOperationException known => known.Message,
+                HostedTargetException target => target.Message,
                 OperationCanceledException => "The operation timed out. Check its state in the cloud provider before retrying.",
                 HttpRequestException { StatusCode: { } status } => $"The cloud provider returned HTTP {(int)status}. Check the connection and permissions.",
                 _ => "The cloud operation failed. Share the operation ID with your administrator to check the worker logs."
@@ -153,7 +154,10 @@ internal sealed class CloudOperationService(IServiceScopeFactory scopes, IEnumer
                 var registries = services.GetRequiredService<ContainerRegistryReleases>();
                 var project = await db.Projects.AsNoTracking().SingleAsync(row => row.OrganizationId == job.OrganizationId && row.Id == input.ProjectId, ct);
                 var target = await registries.ResolveAsync(project, ct);
-                if (target?.RegistryId != input.RegistryId || input.Image != $"{target.Image}@{input.Digest}")
+                if (target?.RegistryId != input.RegistryId || input.Image != $"{target.Image}@{input.Digest}" ||
+                    !await db.Resources.AsNoTracking().AnyAsync(row => row.OrganizationId == job.OrganizationId && row.Id == input.RegistryId &&
+                        row.CloudConnectionId == connection.Id && row.Kind == ResourceKind.Registry, ct) ||
+                    await DeploymentPublication.FindAsync(db, project, target, input.PublicationId, ct) != input.Image)
                     throw new CloudOperationException("The project registry changed. Review the candidate before deploying.");
                 var registry = await registries.ConnectAsync(job.OrganizationId, target, write: false, ct);
                 if (await registry.ReadAsync(input.Digest, ct) is null)

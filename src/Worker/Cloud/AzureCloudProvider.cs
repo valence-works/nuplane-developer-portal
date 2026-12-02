@@ -1,8 +1,5 @@
 
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text.Json.Nodes;
-using Azure.Core;
 using Nuplane.Portal.Persistence;
 using Pulumi;
 using Pulumi.Automation;
@@ -15,12 +12,12 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
     public string Name => "azure";
     private const string WriterRole = "2a1e307c-b015-4ebd-883e-5b7698a07328";
     private const string ReaderRole = "b93aa761-3e63-49ed-ac28-beffa264f7ac";
-    private static readonly TokenRequestContext ArmScope = new(["https://management.azure.com/.default"]);
+    private readonly AzureContainerApp app = new(http);
 
     public async Task<(string Plan, CloudPreview Summary)> PreviewRegistryAsync(CloudConnection connection, RegistryProvisionInput input, CancellationToken ct)
     {
         if (connection.AzureScope().ContainerApp is { } target)
-            await ReadDeploymentTargetAsync(connection, target, authentication.Credential(connection), ct);
+            await app.TargetAsync(connection.AzureScope(), target, authentication.Credential(connection), ct);
 
         return await stacks.PreviewAsync(connection, input, Program(connection, input), authentication.PulumiEnvironment(connection), ct);
     }
@@ -29,7 +26,7 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
         Guid operation, string plan, CancellationToken ct)
     {
         if (connection.AzureScope().ContainerApp is { } target)
-            await ReadDeploymentTargetAsync(connection, target, authentication.Credential(connection), ct);
+            await app.TargetAsync(connection.AzureScope(), target, authentication.Credential(connection), ct);
 
         var result = await stacks.ApplyAsync(connection, input, operation, plan, Program(connection, input),
             authentication.PulumiEnvironment(connection), ct);
@@ -76,15 +73,17 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
         var path = connection.AzureScope().AppId(target);
         var suffix = "np-" + operation.ToString("N")[..16];
         var revision = $"{target.Name}--{suffix}";
-        var (snapshot, etag) = await ReadDeploymentTargetAsync(connection, target, credential, ct);
-        var properties = snapshot["properties"]!.AsObject();
+        var snapshot = await app.TargetAsync(connection.AzureScope(), target, credential, ct);
+        var properties = snapshot.Properties;
         var current = properties["latestRevisionName"]?.GetValue<string>();
         var host = input.Image[..input.Image.IndexOf('/')];
         if (current != revision)
         {
+            if (input.PreviousVersion is not null && (snapshot.Version() != input.PreviousVersion || snapshot.ReadyRevision != input.PreviousRevision))
+                throw new CloudOperationException("The Container App changed after review. Review the current revision again.");
             var template = properties["template"]!.DeepClone();
             template["revisionSuffix"] = suffix;
-            Container(template, target.Container)["image"] = input.Image;
+            AzureContainerApp.Container(template, target.Container)["image"] = input.Image;
             var registries = properties["configuration"]!["registries"]?.DeepClone().AsArray() ?? new JsonArray();
             var existing = registries.SingleOrDefault(item => item?["server"]?.GetValue<string>().Equals(host, StringComparison.OrdinalIgnoreCase) == true);
             if (existing is not null && existing["identity"]?.GetValue<string>() != "system")
@@ -92,7 +91,7 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
             if (existing is null) registries.Add(new JsonObject { ["server"] = host, ["identity"] = "system" });
             var patch = new JsonObject
             {
-                ["location"] = snapshot["location"]!.GetValue<string>(),
+                ["location"] = snapshot.Body["location"]!.GetValue<string>(),
                 ["properties"] = new JsonObject
                 {
                     ["template"] = template,
@@ -100,65 +99,27 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
                 }
             };
             // Redispatches use the same revision suffix and reattach to that exact revision.
-            using var response = await SendAsync(HttpMethod.Patch, path, credential, patch, etag, ct);
-            response.EnsureSuccessStatusCode();
+            await app.PatchAsync(path, credential, patch, snapshot.Etag, ct);
         }
 
         while (true)
         {
             await Task.Delay(TimeSpan.FromSeconds(4), ct);
-            using var response = await SendAsync(HttpMethod.Get, path, credential, null, null, ct);
-            response.EnsureSuccessStatusCode();
-            var live = (await ReadAsync(response, ct))["properties"]!.AsObject();
+            var live = (await app.TargetAsync(connection.AzureScope(), target, credential, ct)).Properties;
             if (live["provisioningState"]?.GetValue<string>() is "Failed" or "Canceled")
                 throw new CloudOperationException("Azure reported that the Container App rollout failed.");
             if (live["latestRevisionName"]?.GetValue<string>() != revision) continue;
-            using var revisionResponse = await SendAsync(HttpMethod.Get, $"{path}/revisions/{revision}", credential, null, null, ct);
-            if (revisionResponse.StatusCode == System.Net.HttpStatusCode.NotFound) continue;
-            revisionResponse.EnsureSuccessStatusCode();
-            var revisionProperties = (await ReadAsync(revisionResponse, ct))["properties"]!.AsObject();
+            var revisionProperties = await app.RevisionAsync(path, revision, credential, ct);
+            if (revisionProperties is null) continue;
             if (revisionProperties["provisioningState"]?.GetValue<string>() is "ProvisioningFailed" or "Failed" ||
                 revisionProperties["runningState"]?.GetValue<string>() is "Failed" or "Degraded")
                 throw new CloudOperationException("The new Container App revision did not become healthy. Check its Azure logs.");
             if (live["latestReadyRevisionName"]?.GetValue<string>() != revision ||
                 revisionProperties["active"]?.GetValue<bool>() != true || revisionProperties["healthState"]?.GetValue<string>() != "Healthy") continue;
-            if (Container(revisionProperties["template"]!, target.Container)["image"]?.GetValue<string>() != input.Image)
+            if (AzureContainerApp.Container(revisionProperties["template"]!, target.Container)["image"]?.GetValue<string>() != input.Image)
                 throw new CloudOperationException("The ready Container App revision does not match the approved image digest.");
             return new(revision, input.Image);
         }
     }
-
-    private async Task<(JsonObject Body, EntityTagHeaderValue? Etag)> ReadDeploymentTargetAsync(CloudConnection connection,
-        ContainerAppTarget target, TokenCredential credential, CancellationToken ct)
-    {
-        using var response = await SendAsync(HttpMethod.Get, connection.AzureScope().AppId(target), credential, null, null, ct);
-        response.EnsureSuccessStatusCode();
-        var body = await ReadAsync(response, ct);
-        var properties = body["properties"]!.AsObject();
-        if (!Guid.TryParse(body["identity"]?["principalId"]?.GetValue<string>(), out var principal) || principal != target.PullPrincipalId ||
-            !Guid.TryParse(body["identity"]?["tenantId"]?.GetValue<string>(), out var tenant) || tenant != connection.AzureScope().TenantId ||
-            properties["configuration"]?["activeRevisionsMode"]?.GetValue<string>() != "Single")
-            throw new CloudOperationException("The Container App must use single-revision mode and the approved system-assigned identity.");
-        _ = Container(properties["template"]!, target.Container);
-        return (body, response.Headers.ETag);
-    }
-
-    private static JsonObject Container(JsonNode template, string name) => template["containers"]?.AsArray()
-        .OfType<JsonObject>().SingleOrDefault(item => item["name"]?.GetValue<string>() == name)
-        ?? throw new CloudOperationException("The connected Container App no longer contains the configured container.");
-
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, TokenCredential credential, JsonObject? patch,
-        EntityTagHeaderValue? etag, CancellationToken ct)
-    {
-        var token = await credential.GetTokenAsync(ArmScope, ct);
-        using var request = new HttpRequestMessage(method, $"https://management.azure.com{path}?api-version=2025-01-01");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
-        if (etag is not null) request.Headers.IfMatch.Add(etag);
-        if (patch is not null) request.Content = JsonContent.Create(patch);
-        return await http.SendAsync(request, ct);
-    }
-
-    private static async Task<JsonObject> ReadAsync(HttpResponseMessage response, CancellationToken ct) =>
-        await response.Content.ReadFromJsonAsync<JsonObject>(ct) ?? throw new InvalidDataException("Azure returned no Container App details.");
 
 }

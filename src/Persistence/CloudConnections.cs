@@ -129,6 +129,14 @@ public sealed class AzureCloudAuthentication(IConfiguration configuration, IHost
             _ => throw new InvalidOperationException("Configure an Azure connection authentication method.")
         };
 
+    public TokenCredential ObservationCredential(CloudConnection connection)
+    {
+        if (connection.AzureScope().Reader is { } reader)
+            return new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(reader.ClientId.ToString()));
+        if (environment.IsDevelopment() && connection.AzureScope().CliUser) return Credential(connection);
+        throw new HostedTargetException("The Container App has no configured observation identity.");
+    }
+
     public TokenCredential RegistryCredential(CloudConnection connection, bool write)
     {
         var scope = connection.AzureScope();
