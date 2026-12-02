@@ -68,9 +68,16 @@ export async function proveHostedRegistration({ owner, developer, outsider, port
     assert.equal((await read()).registration, null)
     target.setOffline(false)
 
-    // The operator revokes the connection before confirmation.
-    await fixture.configure(outsider.project.organizationId, 'westus', target)
-    await until(async () => !(await read()).target, 'The fixture connection remained authorized')
+    // Revoke the grant while the original authorized provider response is in flight.
+    const holding = target.holdRead()
+    const confirming = owner.context.request.post(path, { data: current,
+      headers: { 'X-CSRF': owner.csrfToken, 'X-Packboat-Fixture-Hold': '1' } })
+    try {
+      await holding.arrived()
+      await fixture.configure(outsider.project.organizationId, 'westus', target)
+      await until(async () => !(await read()).target, 'The fixture connection remained authorized')
+    } finally { holding.resume() }
+    assert.equal((await confirming).status(), 409)
     assert.equal((await request(owner, path, current)).status(), 409)
     assert.equal((await request(owner, path + '/review')).status(), 404)
     await fixture.configure(org, 'westus', target)
@@ -84,6 +91,9 @@ export async function proveHostedRegistration({ owner, developer, outsider, port
     assert.equal(record.fromProjectId, project.id)
     assert.ok(record.actor && Date.parse(record.registeredUtc) >= Date.parse(record.observedUtc))
     assert.deepEqual((await read()).registration, record)
+    const earlierReview = await request(owner, path, current)
+    assert.equal(earlierReview.status(), 200)
+    assert.deepEqual(await earlierReview.json(), record)
     await scope.getByText('Registered with Packboat', { exact: true }).waitFor()
     await page.reload()
     await scope.getByText(record.id, { exact: true }).waitFor()
