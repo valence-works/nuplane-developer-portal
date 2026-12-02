@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Assess an Orchard heartbeat · 2 December 2026
+
+At `0e9e869`, the retained #51 run recorded a planned stop, subsequent HTTP recovery and the database table count across replacement. [Decision 0006](decisions/0006-observed-severity-and-impact.md) defines how to inspect those facts at one instant and how independently observed process exit and Blog checks change the assessment. Use **Connected services → Heartbeat history** to select the same sample across the three views. [Issue #52](https://github.com/valence-works/packboat/issues/52)
+
 ## Orchard, PostgreSQL and Uptime Kuma in three views · 2 December 2026
 
 A real controlled Docker run installed the Orchard Blog on PostgreSQL. Stopping Orchard produced Kuma’s Down heartbeat. Replacing the application and database reopened the same site and all 16 tables. After replacing Kuma, its SQLite volume still held the earlier heartbeat rows. All three original containers and their replacements were identified individually. [Original observation](../reviews/connected-services/observation.json) · [Upstream Kuma dashboard](../reviews/connected-services/kuma-recovered.jpg) · [Architecture review](decisions/0005-connected-service-observations.md)
