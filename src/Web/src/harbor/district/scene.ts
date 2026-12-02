@@ -12,6 +12,7 @@ export type Material = 'water' | 'shore' | 'grass' | 'stone' | 'road' | 'quay'
 export interface DistrictCell extends Point {
   elevation: number
   material: Material
+  paving?: 'threshold' | 'court'
   roads: Direction[]
   coast: Direction[]
   stairs: Direction[]
@@ -35,7 +36,9 @@ export interface DistrictFacility extends FacilityPlan {
 }
 export interface DistrictProp extends Point {
   id: string
-  kind: 'cottage' | 'olive' | 'cypress' | 'mooring'
+  kind: 'cottage' | 'olive' | 'cypress' | 'mooring' | 'flower' | 'rock'
+  access?: Point
+  rotation?: Direction
   elevation: number
   anchor: Point
 }
@@ -84,11 +87,23 @@ export function tileCorners({ x, y, elevation }: Pick<DistrictCell, 'x' | 'y' | 
     projectGrid(x + 1, y + 1, elevation), projectGrid(x, y + 1, elevation)]
 }
 
-// Left and right shores of the main island, one authored cross-section per row north to south.
+// The shore widens below the high lane, with a western cove and an eastern bank.
+// Row -3 is an open channel between this island and the offshore skerry.
+const firstIslandRow = -2
 const island: readonly (readonly [number, number])[] = [
-  [6, 10], [4, 12], [2, 13], [1, 14], [1, 14], [0, 14], [0, 14],
-  [0, 14], [1, 14], [1, 14], [2, 11], [3, 10], [4, 8],
+  [5, 10], [3, 12], [2, 13], [0, 14], [-1, 14], [-2, 15], [-2, 15],
+  [-2, 14], [-1, 15], [-2, 15], [-1, 14], [0, 14], [1, 11], [1, 10],
+  [2, 10], [3, 8], [5, 7],
 ]
+
+interface CottageLot extends Point { id: string; front: Direction }
+const cottageLots: readonly CottageLot[] = [
+  { id: 'west-cottage', x: 2, y: 2, front: 'S' }, { id: 'west-loft', x: 5, y: 0, front: 'S' },
+  { id: 'west-porch', x: 6, y: 2, front: 'S' }, { id: 'east-cottage', x: 9, y: 1, front: 'S' },
+  { id: 'east-loft', x: 12, y: 2, front: 'W' }, { id: 'east-porch', x: 12, y: 4, front: 'W' },
+]
+const thresholds = new Set(cottageLots.map(lot => cellKey(lot.x, lot.y)))
+const gardenBeds = new Set([cellKey(6, 5), cellKey(4, 10)])
 const waterfront = { x: 12, y: 10, width: 4, depth: 3 } as const
 const workshop: FacilityPlan = { id: 'workshop', kind: 'workshop', x: 1, y: 4, width: 4, depth: 3, rotation: 'S', doorOffset: 2, planned: false }
 const yard: FacilityPlan = { id: 'yard', kind: 'yard', x: 10, y: 7, width: 4, depth: 3, rotation: 'S', doorOffset: 2, planned: false }
@@ -98,25 +113,44 @@ function inside(x: number, y: number, box: Point & { width: number; depth: numbe
 }
 
 function onIsland(x: number, y: number) {
-  const span = island[y]
+  const span = island[y - firstIslandRow]
   return Boolean(span && x >= span[0] && x <= span[1])
 }
 
-function terrain(x: number, y: number, endX: number): { material: Material; elevation: number } {
+function coastCell(x: number, y: number) {
+  return directions.some(d => !onIsland(x + step[d].x, y + step[d].y))
+}
+
+function streetPlan(x: number, y: number) {
+  const highStreet = y === 3 && x >= 2 && x <= 11
+  const cottageApproaches = x === 5 && y >= 1 && y <= 3 || x === 11 && y >= 2 && y <= 4 || x === 9 && y === 2
+  const workshopLane = y === 7 && x >= 2 && x <= 8
+  const hillStairs = x === 8 && y >= 3 && y <= 10
+  const promenade = y === 10 && x >= 5 && x < waterfront.x
+  return highStreet || cottageApproaches || workshopLane || hillStairs || promenade
+}
+
+function terrain(x: number, y: number, endX: number): Pick<DistrictCell, 'material' | 'elevation' | 'paving'> {
   if (x >= waterfront.x && x < endX && y >= waterfront.y && y < waterfront.y + waterfront.depth)
     return { material: 'quay', elevation: 1 }
-  // An offshore skerry leaves a continuous band of open water behind the town.
-  if ((y === -4 && x >= 11 && x <= 12) || (y === -3 && x >= 10 && x <= 13))
-    return { material: x === 11 && y === -3 ? 'grass' : 'shore', elevation: 1 }
+  if ((y === -6 || y === -4) && x >= 11 && x <= 12 || y === -5 && x >= 10 && x <= 13)
+    return { material: x === 11 && y === -5 ? 'grass' : 'shore', elevation: 1 }
   if (!onIsland(x, y)) return { material: 'water', elevation: 0 }
+
+  const key = cellKey(x, y)
+  const upperCourt = x >= 5 && x <= 7 && y >= 4 && y <= 6
+  const lowerCourt = x >= 3 && x <= 7 && y >= 9 && y <= 11
   const upperLane = y <= 5 || x <= 6 && y <= 7
-  const elevation = upperLane ? 3 : y <= 7 && !inside(x, y, yard) ? 2 : 1
-  const road = (y === 3 && x >= 4 && x <= 11) || (y === 7 && x >= 2 && x <= 8) ||
-    (x === 8 && y >= 3 && y <= 10) || (y === 10 && x >= 5 && x < waterfront.x)
-  if (road) return { material: 'road', elevation }
+  const middleBank = (y <= 7 && !inside(x, y, yard)) || (x <= 5 && y === 8)
+  const terrace = upperCourt || upperLane ? 3 : middleBank ? 2 : 1
+  const coast = coastCell(x, y)
+  const bank = !coast && directions.some(d => coastCell(x + step[d].x, y + step[d].y))
+  const elevation = Math.min(terrace, coast ? 1 : bank ? 2 : 3)
+  if (streetPlan(x, y)) return { material: 'road', elevation }
+  if (thresholds.has(key)) return { material: 'stone', elevation, paving: 'threshold' }
+  if ((upperCourt || lowerCourt) && !gardenBeds.has(key)) return { material: 'stone', elevation, paving: 'court' }
   if (inside(x, y, workshop) || inside(x, y, yard)) return { material: 'stone', elevation }
-  const coast = directions.some(d => !onIsland(x + step[d].x, y + step[d].y))
-  return { material: elevation === 1 && coast ? 'shore' : 'grass', elevation }
+  return { material: coast ? 'shore' : 'grass', elevation }
 }
 
 function isStreet(cell: DistrictCell) {
@@ -152,6 +186,7 @@ function placementProblem(grid: Map<string, DistrictCell>, placed: readonly Dist
       if (!tile || tile.material === 'water') return 'The footprint extends outside supported ground.'
       if (tile.elevation !== elevation) return 'The footprint crosses a slope.'
       if (isStreet(tile)) return 'The footprint blocks the street.'
+      if (tile.paving) return 'The footprint covers a public court or cottage threshold.'
       if (plan.kind === 'berth' && tile.material !== 'quay') return 'A Berth needs a quay deck.'
       if (tile.coast.length) facesWater = true
     }
@@ -193,20 +228,36 @@ export function buildDistrict(layout: DistrictLayout = initialDistrict()): Distr
     facilities.push({ ...plan, ...entrances(plan), elevation, anchor: projectGrid(plan.x + plan.width, plan.y + plan.depth, elevation) })
   }
   const props: DistrictProp[] = []
-  function prop(id: string, kind: DistrictProp['kind'], x: number, y: number) {
-    const elevation = grid.get(cellKey(Math.floor(x), Math.floor(y)))!.elevation
-    props.push({ id, kind, x, y, elevation, anchor: projectGrid(x, y, elevation) })
+  function prop(id: string, kind: DistrictProp['kind'], x: number, y: number, rotation?: Direction) {
+    const tile = grid.get(cellKey(Math.floor(x), Math.floor(y)))!
+    if (tile.material === 'water' || isStreet(tile) || facilities.some(f => inside(x, y, f)))
+      throw Error(id + ' must clear the water, street and facility footprints.')
+    const entry = rotation && { x: tile.x + step[rotation].x, y: tile.y + step[rotation].y }
+    if (entry) {
+      const approach = grid.get(cellKey(entry.x, entry.y))
+      if (tile.paving !== 'threshold' || !approach || !isStreet(approach) || tile.elevation !== approach.elevation)
+        throw Error(id + ' must open onto a level street from its own threshold.')
+    }
+    props.push({ id, kind, x, y, elevation: tile.elevation, anchor: projectGrid(x, y, tile.elevation),
+      ...(entry && { rotation, access: entry }) })
   }
   place(workshop)
   place(yard)
-  prop('west-cottage', 'cottage', 3.8, 2.7)
-  prop('west-loft', 'cottage', 5.7, 2.0)
-  prop('east-cottage', 'cottage', 9.8, 2.3)
-  prop('east-loft', 'cottage', 11.7, 2.6)
-  prop('upper-olive', 'olive', 7.3, 4.6)
+  for (const lot of cottageLots) prop(lot.id, 'cottage', lot.x + 0.58, lot.y + 0.62, lot.front)
+  prop('upper-olive', 'olive', 6.5, 5.5)
+  prop('market-olive', 'olive', 4.5, 10.5)
   prop('lane-olive', 'olive', 1.5, 7.5)
+  prop('east-olive', 'olive', 13.55, 5.45)
   prop('hill-cypress', 'cypress', 6.7, 1.3)
-  prop('skerry-tree', 'cypress', 11.6, -2.5)
+  prop('court-cypress', 'cypress', 7.3, 2.45)
+  prop('yard-cypress', 'cypress', 9.35, 9.35)
+  prop('skerry-tree', 'cypress', 11.6, -4.5)
+  prop('upper-flowers', 'flower', 5.55, 4.25)
+  prop('market-flowers', 'flower', 3.65, 11.4)
+  prop('east-flowers', 'flower', 10.4, 4.6)
+  prop('cove-rock', 'rock', -1.65, 7.6)
+  prop('southern-rock', 'rock', 5.3, 14.45)
+  prop('skerry-rock', 'rock', 13.4, -4.4)
   for (let i = 0; i < bays; i++) {
     const x = waterfront.x + i * waterfront.width
     place({ id: 'berth-' + i, kind: 'berth', x, y: waterfront.y + 1, width: 3, depth: 2,

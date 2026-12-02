@@ -65,13 +65,52 @@ test('every footprint is level, each door faces the road, and decorative shelter
   }
 })
 
+test('a narrow shore and intermediate bank step down to the sea on every natural frontage', () => {
+  const tiles = index(base)
+  const coastal = base.cells.filter(cell => cell.material !== 'quay' && cell.coast.length)
+  assert.ok(coastal.length > 30)
+  assert.ok(coastal.some(cell => cell.material === 'shore' && cell.coast.includes('S')))
+  for (const cell of coastal) {
+    assert.equal(cell.elevation, 1)
+    for (const [dx, dy] of Object.values(delta)) {
+      const next = tiles.get(cellKey(cell.x + dx, cell.y + dy))
+      if (next) assert.ok(next.elevation <= 2)
+    }
+  }
+  assert.ok(base.cells.filter(cell => cell.y === -3).every(cell => cell.material === 'water'))
+})
+
+test('upper cottages have individual paved thresholds and level street entries; both garden courts retain their planted centers', () => {
+  const tiles = index(base)
+  const cottages = base.props.filter(prop => prop.kind === 'cottage')
+  assert.equal(cottages.length, 6)
+  assert.equal(new Set(cottages.map(p => cellKey(Math.floor(p.x), Math.floor(p.y)))).size, cottages.length)
+  for (const house of cottages) {
+    const lot = tiles.get(cellKey(Math.floor(house.x), Math.floor(house.y)))
+    const street = tiles.get(cellKey(house.access.x, house.access.y))
+    const [dx, dy] = delta[house.rotation]
+    assert.equal(lot.material, 'stone')
+    assert.equal(lot.paving, 'threshold')
+    assert.deepEqual(house.access, { x: lot.x + dx, y: lot.y + dy })
+    assert.equal(street.material, 'road')
+    assert.equal(street.elevation, lot.elevation)
+  }
+  const courts = base.cells.filter(cell => cell.paving === 'court')
+  assert.deepEqual(new Set(courts.map(c => c.elevation)), new Set([1, 3]))
+  for (const center of [base.props.find(p => p.id === 'upper-olive'), base.props.find(p => p.id === 'market-olive')]) {
+    const x = Math.floor(center.x), y = Math.floor(center.y)
+    assert.equal(tiles.get(cellKey(x, y)).material, 'grass')
+    assert.ok(Object.values(delta).filter(([dx, dy]) => tiles.get(cellKey(x + dx, y + dy))?.paving === 'court').length >= 3)
+  }
+})
+
 test('placement rejects unsupported ground, collisions, slopes and a door turned away from its street', () => {
   const workshop = base.facilities.find(f => f.kind === 'workshop')
   const empty = { ...base, facilities: [] }
   assert.match(validatePlacement(base, { ...workshop, id: 'overlapping' }), /occupied/)
   assert.match(validatePlacement(empty, { ...workshop, x: -3, y: -7 }), /supported ground/)
-  assert.match(validatePlacement(empty, { ...workshop, x: 5, y: 6, width: 3, depth: 1, doorOffset: 0 }), /slope/)
-  assert.match(validatePlacement(empty, { ...workshop, rotation: 'N' }), /door must face/)
+  assert.match(validatePlacement(empty, { ...workshop, x: 2, y: 8, width: 1, depth: 2, doorOffset: 0 }), /slope/)
+  assert.match(validatePlacement(empty, { ...workshop, rotation: 'W' }), /door must face/)
   assert.match(validatePlacement(empty, { ...workshop, width: 0 }), /Invalid footprint/)
   assert.match(validatePlacement(empty, { ...workshop, kind: 'berth' }), /quay deck/)
 })
