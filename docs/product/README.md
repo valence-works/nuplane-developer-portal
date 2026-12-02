@@ -11,6 +11,10 @@ Start here for a discovery conversation or architecture review. [Vision](vision.
 
 ## Start the next architecture review
 
+> Open the [connected-service staging checkpoint](../reviews/connected-services/README.md) at this revision. Trace the outage from a Kuma heartbeat to its selected Orchard route. What can an operator conclude about the database at that instant, and which observation would be needed to say more? Use [#52](https://github.com/valence-works/packboat/issues/52) for the severity and dependency-impact decision.
+
+## Approval and recovery review
+
 Open the [connected monitoring review packet](../reviews/connected-monitoring/architecture-review.md) for the exact revision, rendered execution, retained receipts, compatibility evidence and questions about reconnection.
 
 > Open the [implementation checkpoint](checkpoint.md) at the reviewed revision. Trace the HTTP binding from its [approved inputs](decisions/0004-connected-monitoring.md) through the [worker](../../src/Worker/MonitoringExecutionService.cs) and its [signed-in recovery proof](../../tests/connected-monitoring.mjs). Which evidence distinguishes a stopped application, a connection whose acknowledgement was lost, and a replaced provider object? Identify which states the original owner can retry and which require a new review.

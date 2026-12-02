@@ -1,0 +1,24 @@
+{
+  "release": "44227a7810a96b723f5319d2dc5845c40d2f4bff",
+  "testedTree": "255c11d482197b821b0257688d5d74bec64932c8",
+  "qualification": "https://github.com/valence-works/packboat/actions/runs/46974092860",
+  "portal": "nuplane-staging-portal--packboat-44227a7810a9",
+  "worker": "nuplane-staging-worker--packboat-44227a7810a9",
+  "portalHealth": "Healthy",
+  "workerHealth": "Healthy",
+  "portalTrafficPercent": 100,
+  "observedUtc": "2026-12-02T21:42:55.531Z",
+  "recordedRun": "c6d0bee4-9ae5-4716-8ac1-6797b86aed3b",
+  "recordSource": "controlled Docker \u00b7 linux/arm64",
+  "postStatus": 201,
+  "signedInInspectionWrites": 0,
+  "verifiedViews": [
+    "harbor-connected-services",
+    "connected-services",
+    "business-connected-services"
+  ],
+  "matchesOriginalObservation": true,
+  "existingHelloHttpStatus": 200,
+  "existingHelloRevision": "nuplane-proof-connected--np-497936da99754bbe",
+  "existingHelloSnapshotPreserved": true
+}
