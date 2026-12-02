@@ -25,6 +25,7 @@ import { proveHarborContext } from './harbor-context.mjs'
 import { proveBlueprintReturn } from './blueprint-discovery.mjs'
 import { proveDistrictDiscovery } from './district-discovery.mjs'
 import { composeProfile } from './profile-composition.mjs'
+import { checkProfileSettings, proveJint } from './profile-settings.mjs'
 import { provePortalWorld } from './portal-world.mjs'
 import { proveHarborLaunchHistory } from './harbor-launch-history.mjs'
 import { proveWorkshopBuild } from './workshop-build.mjs'
@@ -34,6 +35,7 @@ const require = createRequire(new URL('../src/Web/package.json', import.meta.url
 const { chromium } = require('playwright')
 const provider = process.argv[2] ?? 'Sqlite'
 assert.ok(['Sqlite', 'SqlServer'].includes(provider))
+const profileSettings = process.argv.includes('--profile-settings')
 const acmeOrganization = '11111111-1111-4111-8111-111111111111'
 const cloud = process.env.NUPLANE_AZURE_PROOF ? JSON.parse(await readFile(process.env.NUPLANE_AZURE_PROOF, 'utf8')) : null
 let cloudEnv = {}
@@ -298,7 +300,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await checkHttp(issuer + '/.well-known/openid-configuration')
   const releaseVerification = resolve(directory, 'release-verification.txt')
   const runnerEnv = { ...common, Runner__Registry: repositoryHost,
-    ...(cloud ? {} : { Testing__ReleaseVerificationFile: releaseVerification }) }
+    ...(cloud || profileSettings ? {} : { Testing__ReleaseVerificationFile: releaseVerification }) }
   let runner = start('Runner', runnerPort, runnerEnv)
   await checkHttp(runnerUrl + '/health')
   const workspaceKey = randomBytes(32).toString('base64')
@@ -328,7 +330,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   }
   dispatchGate = await (await import('./monitoring-dispatch-gate.mjs')).monitoringDispatchGate(runnerUrl)
   const monitoringEnv = { ...workerEnv, Runner__Endpoint:dispatchGate.url }
-  const worker = start('Worker', workerPort, process.argv.includes('--monitoring-authority') ? monitoringEnv : cloud ? workerEnv : { ...workerEnv, Testing__PauseDispatchFile: marker })
+  const worker = start('Worker', workerPort, process.argv.includes('--monitoring-authority')
+    ? monitoringEnv : cloud || profileSettings ? workerEnv : { ...workerEnv, Testing__PauseDispatchFile: marker })
   await checkHttp(`http://127.0.0.1:${workerPort}/health`)
 
   browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE || undefined })
@@ -411,6 +414,13 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal((await fetch(portalUrl + '/api/projects')).status, 401)
   assert.equal((await fetch(portalUrl + provisionPath, { method: 'POST' })).status, 401)
   const acme = await workspace(await login('acme-dev'), 'Acme Engineering')
+  if (profileSettings) {
+    const source = process.env.PACKBOAT_JINT_ARCHIVES
+    const before = process.argv.includes('--before')
+    if (source) await proveJint({ actor: acme, portalUrl, directory, source, until, run, localImages, before })
+    if (!before) await checkProfileSettings(acme, run, directory)
+    break qualification
+  }
   const contoso = await workspace(await login('contoso-dev'), 'Contoso Engineering')
   if (cloud) {
     await proveAzureProvisioning({ actor: acme, other: contoso, portalUrl, cloud, directory, until, run })

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using NuGet.Versioning;
@@ -210,11 +211,14 @@ public static partial class BuildEndpoints
             ? Results.Ok(new { package.Id, package.PackageId, package.Version })
             : Results.Conflict(new { error = "This package version already exists with different contents. Upload the original archive or pack it with a new version." });
 
-    public static async Task<IResult> PlanAsync(Guid package, HttpContext http, PortalDb db, IConfiguration config, CancellationToken ct)
+    public static async Task<IResult> PlanAsync(Guid package, HttpContext http, PortalDb db, IConfiguration config, ArtifactStore artifacts, CancellationToken ct)
     {
         var project = Project(http);
         var upload = await db.Packages.FindAsync([project.OrganizationId, project.Id, package], ct);
         if (upload is null) return Results.NotFound();
+        using var settings = JsonDocument.Parse(project.ShellSettings);
+        var error = await ProfileEndpoints.ValidateSettingsAsync(settings.RootElement, project, [upload], artifacts, ct);
+        if (error is not null) return Results.BadRequest(new { error });
         return await QueuePlanAsync(project, upload, http, db, config, ct, project.ShellSettings, null, project.FeedId is { } id ? [id] : []);
     }
 

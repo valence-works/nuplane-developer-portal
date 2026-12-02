@@ -36,14 +36,14 @@ internal static class ProfileEndpoints
             return Results.NotFound();
         await using var stream = await artifacts.OpenPackageAsync(project.OrganizationId, project.Id, package, ct);
         try { return Results.Ok(await PackageFeatures.ReadAsync(stream, ct)); }
-        catch (Exception e) when (e is JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or
-            EndOfStreamException or BadImageFormatException)
+        catch (Exception e) when (PackageFeatures.Unreadable(e))
         {
             return Results.UnprocessableEntity(new { error = "This package has unreadable feature metadata. Use shell settings JSON to configure it." });
         }
     }
 
-    internal static async Task<IResult> PlanAsync(Review request, HttpContext http, PortalDb db, IConfiguration config, ConfiguredFeed feed, CancellationToken ct)
+    internal static async Task<IResult> PlanAsync(Review request, HttpContext http, PortalDb db, IConfiguration config, ConfiguredFeed feed,
+        ArtifactStore artifacts, CancellationToken ct)
     {
         var project = BuildEndpoints.Project(http);
         if (request.ProfilePlanId != project.ProfilePlanId) return ProfileChanged();
@@ -57,6 +57,8 @@ internal static class ProfileEndpoints
         var packages = ids.Select(id => rows[id]).ToArray();
         if (packages.DistinctBy(p => p.PackageId, StringComparer.OrdinalIgnoreCase).Count() != packages.Length)
             return Results.BadRequest(new { error = "Choose one version of each package." });
+        var error = await ValidateSettingsAsync(request.ShellSettings, project, packages, artifacts, ct);
+        if (error is not null) return Results.BadRequest(new { error });
         var feeds = await ProfileFeeds.AvailableAsync(http, db, feed, ct);
         var sourceIds = packages.SelectMany(p => feeds.Where(s => s.Resource != null && s.Resource.Address == p.SourceFeed)
             .Select(s => s.Id)).Prepend(project.FeedId ?? Guid.Empty).Where(id => id != Guid.Empty).Distinct().ToArray();
@@ -66,6 +68,22 @@ internal static class ProfileEndpoints
                 packages.Skip(1).Select(p => new ProfilePackage(p.Id, p.PackageId, p.Version, p.Sha512, p.SourceFeed)).ToArray(), sourceIds);
         }
         catch (DbUpdateConcurrencyException) { return ProfileChanged(); }
+    }
+
+    internal static async Task<string?> ValidateSettingsAsync(JsonElement settings, ImageProject project, PackageVersion[] packages,
+        ArtifactStore artifacts, CancellationToken ct)
+    {
+        var features = new List<PackageFeatures.Feature>();
+        foreach (var package in packages)
+        {
+            await using var stream = await artifacts.OpenPackageAsync(project.OrganizationId, project.Id, package.Id, ct);
+            try { features.AddRange(await PackageFeatures.ReadAsync(stream, ct)); }
+            catch (Exception error) when (PackageFeatures.Unreadable(error))
+            {
+                // This archive has no usable declarations. The runner still verifies the selected package and host.
+            }
+        }
+        return await ProfileSettingValidation.CheckAsync(settings, features, ct);
     }
 
     internal static string Hash(string settings) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(settings)));
