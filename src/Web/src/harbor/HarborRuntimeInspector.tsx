@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { request } from '../api'
 import { useLocalBerth } from '../builds/WorkshopCargo'
 import { EntityIcon, Inspector, StatusBadge } from '../design/Primitives'
-import { BerthHistory } from './BerthHistory'
+import { BerthHistory, JournalLink } from './BerthHistory'
 import { phaseLabels, type BerthObservation } from './BerthArtwork'
 
 export type HarborRuntime = ReturnType<typeof useLocalBerth>
@@ -35,11 +35,13 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
   const removable = run?.containerId && ['Created','Exited','Stopped','Dead'].includes(run.status)
   const showHistory = onHistory ? Boolean(historyOpen || launchId) : tab === 'History'
   const showTab = showHistory ? 'History' : tab === 'Logs' && !logsAvailable ? 'Overview' : tab
+  function openHistory(id?: string) {
+    if (onHistory) onHistory(id, true)
+    else { setTab('History'); setLocalLaunch(id) }
+  }
   function selectTab(next: Tab) {
-    if (next === 'History') {
-      if (onHistory) onHistory(undefined, true)
-      else { setTab(next); setLocalLaunch(undefined) }
-    } else {
+    if (next === 'History') openHistory()
+    else {
       if (showHistory) onHistory?.(undefined, false)
       setTab(next)
     }
@@ -83,13 +85,13 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
     {runtime.actionError && <p className="harbor-feedback" role="alert">Request failed. {runtime.actionError} Check launch history for the recorded outcome.</p>}
     {!showHistory && run?.error && <p className="harbor-feedback" role="alert">{run.error}</p>}
     {showHistory ? <BerthHistory base={base} scope={historyScope} launchId={onHistory ? launchId : localLaunch}
-      href={historyHref} onOpen={id => onHistory ? onHistory(id, true) : setLocalLaunch(id)}
+      href={historyHref} onOpen={openHistory}
       observation={JSON.stringify([run?.launch.id, run?.status, run?.containerId, runtime.error])}/> :
       showTab === 'Logs' ? <div className="harbor-log"><h3>Container output</h3>
       <pre aria-label="Container logs" role={displayedLog?.failed ? 'alert' : undefined}>{displayedLog?.text ?? 'Loading logs…'}</pre></div> :
       showTab === 'Config' ? <dl className="harbor-facts">
         <dt>Execution target</dt><dd>Local Docker</dd>
-        {run && <><dt>{phase === 'empty' ? 'Last launch ID' : 'Launch ID'}</dt><dd><code>{run.launch.id}</code></dd>
+        {run && <><dt>{phase === 'empty' ? 'Last launch ID' : 'Launch ID'}</dt><dd><JournalLink href={historyHref?.(run.launch.id)} onOpen={() => openHistory(run.launch.id)}><code>{run.launch.id}</code></JournalLink></dd>
           <dt>Publication ID</dt><dd><code>{run.launch.publicationId}</code></dd>
           <dt>Container port</dt><dd>{run.launch.containerPort}/tcp</dd><dt>App path</dt><dd><code>{run.launch.appPath}</code></dd>
           {run.containerName && <><dt>Container name</dt><dd><code>{run.containerName}</code></dd></>}
@@ -106,6 +108,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
         {phase === 'empty' && <><dt>Occupancy</dt><dd>The pad is vacant.</dd></>}
       </dl>}
     <div className="harbor-actions">
+      {!showHistory && run?.error && <JournalLink href={historyHref?.(run.launch.id)} onOpen={() => openHistory(run.launch.id)}>View launch record</JournalLink>}
       {!showHistory && live && phase === 'empty' && onBrowseCargo && <button className="harbor-primary-action" type="button" onClick={onBrowseCargo}>Browse Cargo Yard</button>}
       {!showHistory && endpoint && <a className="harbor-primary-action" href={endpoint} target="_blank" rel="noreferrer">Open app <span aria-hidden="true">↗</span></a>}
       {!showHistory && logsAvailable && showTab !== 'Logs' && <button type="button" onClick={() => setTab('Logs')}>View logs</button>}

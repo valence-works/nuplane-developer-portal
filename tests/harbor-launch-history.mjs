@@ -96,6 +96,17 @@ export async function proveHarborLaunchHistory({ developer, outsider, portalUrl,
     assert.deepEqual(writes, [])
     assert.deepEqual(await snapshot(), before)
     assert.equal(docker('ps', '-aq', '--filter', 'name=^/' + name + '$'), '')
+    const expiring = await context.browser().newContext({ storageState: await context.storageState() })
+    try {
+      const signedOut = await expiring.newPage()
+      await signedOut.goto(detailUrl)
+      const signedOutHistory = signedOut.getByRole('region', { name: 'Launch history' })
+      await signedOutHistory.getByText(denied.error, { exact: true }).waitFor()
+      await expiring.clearCookies()
+      await signedOutHistory.getByText('Sign in to read this launch journal.').waitFor()
+      assert.equal(await signedOutHistory.getByText(denied.error, { exact: true }).count(), 0)
+      assert.equal(await signedOutHistory.getByText(launch.id, { exact: true }).count(), 0)
+    } finally { await expiring.close() }
     const foreign = await outsider.context.newPage()
     try {
       await foreign.goto(detailUrl)

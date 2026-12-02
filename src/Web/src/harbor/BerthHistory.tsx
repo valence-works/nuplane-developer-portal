@@ -27,7 +27,7 @@ function forgetScope(scope: string) {
   for (const key of recent.keys()) if (JSON.parse(key)[0] === scope) recent.delete(key)
 }
 
-function JournalLink({ href, onOpen, children }: { href?: string; onOpen: () => void; children: ReactNode }) {
+export function JournalLink({ href, onOpen, children }: { href?: string; onOpen: () => void; children: ReactNode }) {
   function follow(event: MouseEvent<HTMLAnchorElement>) {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
     event.preventDefault()
