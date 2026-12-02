@@ -9,3 +9,9 @@
 .berth-history-message button { margin-top: 6px; }
 .berth-history-diagnostic h4 { font-weight: 650; color: var(--pb-danger); }
 .berth-history-diagnostic pre { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; font: 500 .78rem/1.4 var(--pb-mono, monospace); }
+
+@media (min-width: 801px) {
+  .harbor-history-inspector { max-height: clamp(470px, calc(100svh - 160px), 960px); }
+  .harbor-history-inspector > :not(.berth-history) { flex-shrink: 0; }
+  .harbor-history-inspector .berth-history { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+}

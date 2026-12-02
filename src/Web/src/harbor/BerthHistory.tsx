@@ -115,7 +115,7 @@ export function BerthHistory({ base, scope, launchId, href, onOpen, observation 
   }, [key, url, listUrl, scope, launchId, revision, observation])
 
   const read = result?.key === key ? result : undefined
-  return <section className="berth-history" aria-label="Launch history">
+  return <section key={url} className="berth-history" aria-label="Launch history" tabIndex={0}>
     {launchId && <JournalLink href={href?.()} onOpen={() => onOpen()}>All launches</JournalLink>}
     {!launchId && <h3>Recent launches</h3>}
     {!read && <p role="status">Reading launch journal…</p>}

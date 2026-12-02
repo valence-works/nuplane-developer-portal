@@ -68,7 +68,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
     return () => { abort.abort(); clearTimeout(timer) }
   }, [showTab, logUrl, running])
 
-  return <Inspector title="Service Berth" eyebrow="Container runtime" className="harbor-inspector">
+  return <Inspector title="Service Berth" eyebrow="Container runtime" className={showHistory ? 'harbor-inspector harbor-history-inspector' : 'harbor-inspector'}>
     <p className="harbor-project-name"><EntityIcon kind="project" size={22}/>{projectName}</p>
     <div className="harbor-badges">
       {showHistory && <span>Current Berth</span>}

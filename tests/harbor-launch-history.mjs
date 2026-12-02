@@ -61,6 +61,8 @@ export async function proveHarborLaunchHistory({ developer, outsider, portalUrl,
     await history.getByText(denied.error, { exact: true }).waitFor()
     await page.reload()
     await history.getByText(launch.id, { exact: true }).waitFor()
+    const map = page.getByRole('region', { name: 'Harbor map' })
+    assert.ok((await map.boundingBox()).height <= page.viewportSize().height, 'Opening a long journal entry stretched the map')
     await page.screenshot({ path: resolve(evidenceDirectory, 'harbor-failed-launch.png') })
 
     await stopRunner()
