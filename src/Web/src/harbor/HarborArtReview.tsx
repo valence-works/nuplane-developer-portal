@@ -11,6 +11,7 @@ import type { HarborWorkshopLayout } from './harborOccupancy'
 import { observeBerth } from './observeBerth'
 import { DistrictMap, scales, type MapSite } from './district/DistrictMap'
 import { buildDistrict, extendQuay, initialDistrict, MAX_QUAY_BAYS, restoreDistrict } from './district/scene'
+import { ProjectDirectory } from '../workspace/ProjectDirectory'
 import { RegistryFacilities, useRegistryFacilities } from './RegistryFacilities'
 import './district/district.css'
 
@@ -134,8 +135,8 @@ export function HarborArtReview({ organization, token, project, workshopLayout, 
         <WorkspaceLink route={{...route, operation:undefined, harbor:{facility:'yard',registry:organization.role === 'Owner' ? 'new' : 'list'}}}
           navigate={navigate}>{organization.role === 'Owner' ? 'Draft registry facility' : 'Registry facilities'}</WorkspaceLink>
         <button type="button" onClick={() => setStudy('studies')}>Berth studies</button>
-        {workshopLayout.overflow.length > 0 && <details><summary>More projects ({workshopLayout.overflow.length})</summary>
-          {workshopLayout.overflow.map(item => <WorkspaceLink key={item.id} route={workbench('project', item.id)} navigate={navigate}>{item.name}</WorkspaceLink>)}</details>}
+        {workshopLayout.overflow.length > 0 && <ProjectDirectory label={`More projects (${workshopLayout.overflow.length})`} navigationLabel="Additional project workshops"
+          projects={workshopLayout.overflow} renderLink={item => <WorkspaceLink route={workbench('project', item.id)} navigate={navigate}>{item.name}</WorkspaceLink>}/>}
       </div>}
       <div className="harbor-zoom" aria-label="Map zoom"><button type="button" aria-label="Zoom out" disabled={zoom === scales[0]} onClick={() => magnify(scales.indexOf(zoom as typeof scales[number]) - 1)}>−</button>
         <button type="button" aria-label="Recenter map at 100%" onClick={() => magnify(1)}>{zoom}%</button>
