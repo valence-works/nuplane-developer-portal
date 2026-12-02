@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Local Berth completion · 2 December 2026
+
+A [first-slice run on e857220](https://github.com/valence-works/packboat/actions/runs/46937459655/job/143662702250) saw HTTP 409 when stopping a protected fixture after observing it running. A separate controlled check on `d857adb` showed that a queued reader could see completion before the runner released its placement lock. The runner now commits the outcome and releases the placement together. The Docker regression holds a protected pull open, checks that early stop is rejected, then stops the container on its first recorded running state. The original CI log omitted the container's exit state. [Lifecycle regression](../../tests/berth-lifecycle.mjs) · [Runner](../../src/Runner/LocalBerths.cs)
+
 ## Independent host capability · 2 December 2026
 
 [The first P1 host proof #68](https://github.com/valence-works/packboat/pull/68) built two separate images through Packboat and compared the package hashes in both plans with the assemblies serving requests. A custom CShells host and an Elsa 3.9 workflow host activated separate versions of the same logical resource ID under two tenants. Both retained their active data after container replacement. This qualifies the shared Aster.Core prototype for these two host configurations. The two-business-portal pilot remains open. [Source, image IDs and runtime receipt](../cross-host-capability.md) · [Host decision](decisions/0001-independent-hosts.md) · [Pilot #54](https://github.com/valence-works/packboat/issues/54)

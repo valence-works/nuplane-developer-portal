@@ -221,21 +221,39 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
         deadline.CancelAfter(TimeSpan.FromMinutes(3));
-        try { berth.Save(await action(deadline.Token)); }
-        catch (Exception error) when (error is InvalidOperationException or IOException or OperationCanceledException or System.ComponentModel.Win32Exception or JsonException)
-        {
-            logger.LogWarning(error, "Local berth operation {LaunchId} did not complete", run.Launch.Id);
-            // The command can fail after Docker creates the container. Retain the latest identity and
-            // operation intent so a later inspect (including after a runner restart) resolves occupancy.
-            var latest = berth.Read() ?? run;
-            berth.Save(latest with { Error = error is OperationCanceledException ? "The Docker operation was interrupted." : error.Message });
-        }
+        BerthRun? outcome = null;
+        Exception? failure = null;
+        try { outcome = await action(deadline.Token); }
+        catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException or
+            OperationCanceledException or System.ComponentModel.Win32Exception or JsonException)
+        { failure = error; }
         finally
         {
+            // Readers and the next command must see the final journal and the idle placement together.
             await berth.Gate.WaitAsync();
-            berth.Active = false;
-            berth.Gate.Release();
+            try { SaveOutcome(berth, run, outcome, failure); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            { logger.LogError(error, "Could not persist the outcome of local berth operation {LaunchId}", run.Launch.Id); }
+            finally
+            {
+                berth.Active = false;
+                berth.Gate.Release();
+            }
         }
+    }
+
+    private void SaveOutcome(Berth berth, BerthRun run, BerthRun? outcome, Exception? failure)
+    {
+        if (outcome is not null)
+        {
+            try { berth.Save(outcome); return; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { failure = error; }
+        }
+        if (failure is null) return;
+        logger.LogWarning(failure, "Local berth operation {LaunchId} did not complete", run.Launch.Id);
+        // Keep the latest container ID and intent when Docker or the terminal journal write fails.
+        var latest = berth.Read() ?? run;
+        berth.Save(latest with { Error = failure is OperationCanceledException ? "The Docker operation was interrupted." : failure.Message });
     }
 
     private static async Task<BerthRun?> InspectAsync(Berth berth, BerthRun run, CancellationToken ct)
