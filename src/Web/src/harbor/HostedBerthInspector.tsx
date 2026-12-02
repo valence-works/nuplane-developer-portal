@@ -140,7 +140,8 @@ export function HostedBerthInspector({ root, token, hosted, owner, registry, rou
         <p className="text-sm text-muted wrap-anywhere">{target.name} · {target.group} · {target.container}</p>
         <ProviderObservation root={root} hosted={hosted} job={job || undefined}/>
       </> : <p role="status">No hosted target is currently assigned to this project.</p>)}
-      {operation ? job ? <OperationDetails job={job}/> : inventory && <p role="status">{hosted.lookupPending ? 'Reading deployment operation…' : 'This deployment operation is unavailable in this project.'}</p> :
+      {operation ? job ? <OperationDetails job={job}/> : inventory && <p role="status">{error ? 'Could not check the selected deployment operation. Refresh the hosted target to retry.' :
+          hosted.lookupPending ? 'Reading deployment operation…' : 'This deployment operation is unavailable in this project.'}</p> :
         inventory && requested && <section aria-label="Selected publication" className="grid min-w-0 gap-2">
           <h3 className="font-bold">Selected publication</h3>
           {candidate && destination ? <>
