@@ -12,6 +12,7 @@ internal static class WorkspaceEndpoints
     public static void MapWorkspace(this RouteGroupBuilder api)
     {
         api.MapGet("/orgs/{org:guid}/workspace/resources", ReadAssignedResourcesAsync);
+        api.MapGet("/orgs/{org:guid}/workspace/registry-facilities", ReadRegistryFacilitiesAsync);
         var workspace = api.MapGroup("/orgs/{org:guid}/workspace").AddEndpointFilter(RequireOwnerAsync);
         workspace.MapGet("", ReadAsync);
         workspace.MapCloudRegistries();
@@ -29,6 +30,26 @@ internal static class WorkspaceEndpoints
             projects.Any(project => project.BaseImageId == resource.Id || project.FeedId == resource.Id || project.RegistryId == resource.Id))
             .OrderBy(resource => resource.Name).ToListAsync(ct);
         return Results.Ok(resources.Select(PublicResource));
+    }
+
+    private static async Task<IResult> ReadRegistryFacilitiesAsync(Guid org, PortalDb db, HttpContext http, CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        var membership = await OnboardingEndpoints.MembershipsFor(db, http.User).AsNoTracking()
+            .SingleOrDefaultAsync(row => row.OrganizationId == org, ct);
+        if (membership is null) return Results.NotFound();
+        var consumers = await PortalFeature.VisibleProjects(db, http.User)
+            .Where(project => project.OrganizationId == org && project.RegistryId != null)
+            .Select(project => new { project.Id, project.Name, project.RegistryId, project.Repository })
+            .OrderBy(project => project.Name).ToListAsync(ct);
+        var assigned = consumers.Select(project => project.RegistryId!.Value).Distinct().ToArray();
+        var registries = db.Resources.AsNoTracking().Where(resource => resource.OrganizationId == org && resource.Kind == ResourceKind.Registry);
+        if (membership.Role != MembershipRole.Owner) registries = registries.Where(resource => assigned.Contains(resource.Id));
+        var entries = await registries.OrderBy(resource => resource.Name)
+            .Select(resource => new { resource.Id, resource.Name, resource.Address, Managed = resource.CloudConnectionId != null }).ToListAsync(ct);
+        var uses = consumers.ToLookup(project => project.RegistryId);
+        return Results.Ok(entries.Select(resource => new { resource.Id, resource.Name, resource.Address, resource.Managed,
+            Consumers = uses[resource.Id].Select(project => new { project.Id, project.Name, project.Repository }) }));
     }
 
     private static async ValueTask<object?> RequireOwnerAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)

@@ -7,4 +7,7 @@
     <Project Path="src/Runner/Runner.csproj" />
     <Project Path="src/Worker/Worker.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RegistryFixture/RegistryFixture.csproj" />
+  </Folder>
 </Solution>

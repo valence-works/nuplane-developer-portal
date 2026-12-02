@@ -1,0 +1,24 @@
+using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Persistence;
+using Nuplane.Portal.Worker;
+
+var builder = WebApplication.CreateBuilder(args);
+var connection = builder.Configuration.GetConnectionString("Portal") ?? throw new InvalidOperationException("Set the fixture database.");
+switch (builder.Configuration["Portal:Database"])
+{
+    case "Sqlite":
+        builder.Services.AddDbContext<PortalDb, SqlitePortalDb>(options => options.UseSqlite(connection));
+        break;
+    case "SqlServer":
+        builder.Services.AddDbContext<PortalDb, SqlServerPortalDb>(options => options.UseSqlServer(connection));
+        break;
+    default:
+        throw new InvalidOperationException("Use a supported fixture database.");
+}
+builder.Services.AddSingleton<CloudConnectionDefinition, AzureCloudConnectionDefinition>();
+builder.Services.AddSingleton<CloudConnections>();
+builder.Services.AddSingleton<ICloudProvider, FixtureRegistryProvider>();
+builder.Services.AddHostedService<CloudOperationService>();
+var app = builder.Build();
+app.MapGet("/health", (PortalDb db, CancellationToken ct) => db.Database.CanConnectAsync(ct));
+await app.RunAsync();
