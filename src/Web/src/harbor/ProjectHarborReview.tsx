@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { request, type Organization, type Project } from '../api'
 import { useLocalBerth } from '../builds/WorkshopCargo'
 import type { WorkspaceLocation } from '../workspace/navigation'
+import type { Feed } from '../builds/FeedSearch'
 import { HarborArtReview } from './HarborArtReview'
 import { parseWorkshopSocketIds, placeHarborWorkshops, workshopSocketIds,
   type HarborReleaseInventory, type WorkshopSocketIds } from './harborOccupancy'
@@ -15,12 +16,12 @@ export default function ProjectHarborReview({ organization, project, projects, s
 }) {
   const base = `/api/orgs/${project.organizationId}/projects/${project.id}`
   const runtime = useLocalBerth(base, token)
-  const [source, setSource] = useState<{ base: string; value: { enabled: boolean; name: string | null; available: boolean } }>()
+  const [source, setSource] = useState<{ base: string; value: { enabled: boolean; name: string | null; available: Feed[] } }>()
   useEffect(() => {
     const abort = new AbortController()
     void Promise.all([request<{ enabled: boolean; name: string | null }>(base + '/feed', { signal: abort.signal }),
-      request<{ id: string }[]>(base + '/profile/feeds', { signal: abort.signal })]).then(([feed, available]) => {
-      if (!abort.signal.aborted) setSource({ base, value: { ...feed, available: available.length > 0 } })
+      request<Feed[]>(base + '/profile/feeds', { signal: abort.signal })]).then(([feed, available]) => {
+      if (!abort.signal.aborted) setSource({ base, value: { ...feed, available } })
     }, () => undefined)
     return () => abort.abort()
   }, [base, project.revision])

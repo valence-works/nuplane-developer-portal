@@ -4,6 +4,7 @@ import { CargoYard, berthReserved, type CargoReviewTarget, type Candidate } from
 import { useHostedDeployments } from '../builds/hostedDeployments'
 import { hostedArtwork, HostedBerthInspector } from './HostedBerthInspector'
 import { useWorkshopSelection } from '../builds/workshopSelection'
+import { FeedSearch, type Feed } from '../builds/FeedSearch'
 import { ProfileEditor } from '../builds/ProfileEditor'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import { viewForOperation, workspaceHref, type HarborLocation, type WorkspaceLocation } from '../workspace/navigation'
@@ -21,7 +22,7 @@ import './district/district.css'
 type HarborProps = {
   organization: Organization; token: string; subject?: string | null;
   project: Project; workshopLayout: HarborWorkshopLayout; layoutScope: string; base: string; runtime: HarborRuntime
-  registry?: string | null; registryError?: string; feed?: { enabled: boolean; name: string | null; available: boolean }
+  registry?: string | null; registryError?: string; feed?: { enabled: boolean; name: string | null; available: Feed[] }
   route: WorkspaceLocation; navigate: (next: WorkspaceLocation, replace?: boolean) => void
 }
 const origin = { x: 0, y: 0 }
@@ -55,7 +56,7 @@ export function HarborArtReview({ organization, token, subject, project, worksho
   const observed = observeBerth(runtime.state, Boolean(runtime.error))
   const status = observed ? phaseLabels[observed.phase] : 'Connecting'
   const second = workshopLayout.workshops.some(w => w.site === 'secondWorkshop')
-  const scene = useMemo(() => buildDistrict(layout, { secondWorkshop: second, supply: feed?.available, hostedBerth: hasHostedBerth }), [layout, second, feed?.available, hasHostedBerth])
+  const scene = useMemo(() => buildDistrict(layout, { secondWorkshop: second, supply: Boolean(feed?.available.length), hostedBerth: hasHostedBerth }), [layout, second, feed?.available, hasHostedBerth])
   const enabled = runtime.state?.enabled
   const sites = useMemo(() => scene.facilities.flatMap((placement): MapSite[] => {
     if (placement.kind === 'workshop') {
@@ -166,7 +167,7 @@ export function HarborArtReview({ organization, token, subject, project, worksho
         {runtime.state?.enabled && runtime.state.canManage && !runtime.state.canLaunchHere &&
           <p className="harbor-explanation">Local Docker can launch only images published to the local registry.</p>}
         <CargoYard project={project} base={base} selection={{ digest: harbor.digest, review: cargoDraft.review }} update={updateCargoDraft}
-          searchFeeds={organization.canBuild && feed?.available ? query => { setFeedQuery(query); choose('supply') } : undefined}
+          searchFeeds={feed?.available.length ? query => { setFeedQuery(query); choose('supply') } : undefined}
           exactSelection publication={harbor.publication} onChooseImage={chooseImage} targetRef={cargoTarget} onTargetReady={setDragDigest}
           canLaunch={Boolean(runtime.state?.enabled && runtime.state.canManage && runtime.state.canLaunchHere && !runtime.error)}
           berthOccupied={berthReserved(runtime.state?.run)} launchBusy={runtime.busy}
@@ -194,8 +195,9 @@ export function HarborArtReview({ organization, token, subject, project, worksho
           <div className="harbor-actions"><WorkspaceLink route={workbench('project', linkedProject.id)} navigate={navigate} className="harbor-primary-action">Open workbench</WorkspaceLink></div>}
       </Inspector> : selected?.placement.kind === 'supply' ? <Inspector eyebrow="Package feed" title="Supply Depot" className="harbor-inspector">
         <EntityIcon kind="feed" size={48}/><dl className="harbor-facts"><dt>Assigned feed</dt><dd>{feed?.name ?? 'No default feed assigned'}</dd></dl>
-        {organization.canBuild && <ProfileEditor key={project.id} project={project} subject={subject} token={token}
-          initialQuery={feedQuery} reviewed={id => navigate(workbench('project', project.id, id))}/>}
+        {organization.canBuild ? <ProfileEditor key={project.id} project={project} subject={subject} token={token}
+          initialQuery={feedQuery} reviewed={id => navigate(workbench('project', project.id, id))}/> : <FeedSearch base={base} feeds={feed?.available ?? []}
+          token={token} initialQuery={feedQuery} disabled={false}/>}
         <div className="harbor-actions"><WorkspaceLink route={workbench('packages')} navigate={navigate} className="harbor-primary-action">Open packages</WorkspaceLink></div>
       </Inspector> : selected?.placement.planned ? <Inspector eyebrow={selected.description} title={selected.title} className="harbor-inspector">
         <StatusBadge tone="neutral">Unassigned</StatusBadge><p className="harbor-explanation">This waterfront footprint belongs to the layout saved in this browser. It has no execution target or container.</p>

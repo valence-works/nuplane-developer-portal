@@ -162,7 +162,7 @@ function App() {
           ? { facility: 'yard', publication: operation.id, digest: operation.result.image.split('@')[1] }
           : { facility: 'workshop', resource: project.id } }} navigate={navigate} className="project-text-link">{operation ? `Show ${operation.kind === 'Publish' && operation.result?.image ? 'image' : operation.kind.toLowerCase()} in Harbor` : 'Show project in Harbor'}</WorkspaceLink>}
       editProfile={plan => <WorkspaceLink route={{ ...route, view: 'profile', operation: plan }} navigate={navigate} className="secondary">Edit profile</WorkspaceLink>}
-      packageAction={primary => <WorkspaceLink route={{ ...route, view: 'packages' }} navigate={navigate}
+      packageAction={primary => <WorkspaceLink route={{ ...route, view: 'profile', operation: undefined }} navigate={navigate}
         className={primary ? 'primary' : 'secondary'}>Build a new version</WorkspaceLink>}
       releaseAction={operation => <WorkspaceLink route={{ ...route, view: 'releases', operation }} navigate={navigate}
         className="secondary inline-block">Compare with stable</WorkspaceLink>}

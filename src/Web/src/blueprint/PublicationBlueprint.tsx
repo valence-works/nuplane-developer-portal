@@ -7,11 +7,12 @@ import type { WorkspaceLocation } from '../workspace/navigation'
 import './blueprint.css'
 
 type Shell = { name: string; path: string | null; features: string[] }
+type Package = { id: string; version: string; sha512: string }
 type Trace = {
   planId: string; buildId: string; publicationId: string; image: string; digest: string
-  package: { id: string; version: string; sha512: string }; platform: string | null; baseImageDigest: string | null
+  package: Package; packages?: Package[]; platform: string | null; baseImageDigest: string | null
   settingsHash: string | null; shells: Shell[]; declaredRoutes: { feature: string; method: string; path: string }[] | null
-  endpoints: { shell: string; feature: string; method: string; path: string }[]
+  endpoints: { packageId?: string; shell: string; feature: string; method: string; path: string }[]
   deployment: { id: string; status: string; revision: string | null } | null
 }
 type Node = 'package' | 'shell' | 'manifest' | 'build' | 'publication' | 'deployment'
@@ -43,10 +44,12 @@ export default function PublicationBlueprint({ project, route, navigate }: {
     return () => controller.abort()
   }, [project.id,project.organizationId,route.operation,route.deployment,attempt])
 
+  const packages = trace?.packages ?? (trace ? [trace.package] : [])
+  const nodeLabel = (key: Node) => key === 'package' && packages.length > 1 ? 'Profile packages' : nodes[key].label
   const harbor: WorkspaceLocation = {...route, view:'harbor-review', operation:route.deployment, deployment:undefined,
     harbor:route.deployment ? {facility:'hosted-berth'} : {facility:'yard',publication:trace?.publicationId,digest:trace?.digest}}
   const nodeButton = (key: Node, detail: string) => <button type="button" className="blueprint-node" aria-pressed={selected === key}
-    onClick={() => setSelected(key)}><EntityIcon kind={nodes[key].icon} size={52}/><span><strong>{nodes[key].label}</strong><small>{detail}</small></span></button>
+    onClick={() => setSelected(key)}><EntityIcon kind={nodes[key].icon} size={52}/><span><strong>{nodeLabel(key)}</strong><small>{detail}</small></span></button>
   const link = (view: WorkspaceLocation['view'], operation: string, label: string) =>
     <WorkspaceLink route={{...route,view,operation,deployment:undefined}} navigate={navigate} className="secondary">{label}</WorkspaceLink>
 
@@ -60,7 +63,7 @@ export default function PublicationBlueprint({ project, route, navigate }: {
       : !trace ? <p role="status">Reading the publication records…</p> : <div className="blueprint-layout">
         <section className="blueprint-chart" aria-label="Publication relationships">
           <div className="blueprint-flow">
-            <section><h2>Inputs</h2>{nodeButton('package',`${trace.package.id} ${trace.package.version}`)}
+            <section><h2>Inputs</h2>{nodeButton('package', packages.map(p => `${p.id} ${p.version}`).join(', '))}
               {nodeButton('shell',trace.shells.map(shell => shell.name).join(', ') || 'No shell definitions recorded')}</section>
             <span className="blueprint-join blueprint-merge" aria-label="Package and settings are locked in the manifest">→</span>
             <section><h2>Plan</h2>{nodeButton('manifest',trace.platform ?? 'Build plan')}</section>
@@ -72,13 +75,13 @@ export default function PublicationBlueprint({ project, route, navigate }: {
           </div>
           <section className="blueprint-routes" aria-label="Declared endpoints"><h2>Declared endpoints</h2>
             {trace.endpoints.length ? <ul>{trace.endpoints.map(r => <li key={JSON.stringify(r)}><EntityIcon kind="endpoint" size={30}/>
-              <div><code>{r.method} {r.path}</code><small>{r.shell} shell · {r.feature} feature · {trace.package.id}</small></div></li>)}</ul>
-              : <p>{trace.declaredRoutes?.length ? 'No recorded shell enables the declared routes.' : 'This plan has no route declarations from the root package.'}</p>}
+              <div><code>{r.method} {r.path}</code><small>{r.shell} shell · {r.feature} feature · {r.packageId ?? trace.package.id}</small></div></li>)}</ul>
+              : <p>{trace.declaredRoutes?.length ? 'No recorded shell enables the declared routes.' : 'The selected packages declare no routes.'}</p>}
           </section>
         </section>
-        <Inspector title={nodes[selected].label} className="blueprint-inspector">
+        <Inspector title={nodeLabel(selected)} className="blueprint-inspector">
           <EntityIcon kind={nodes[selected].icon} size={54}/>
-          {selected === 'package' && <><dl><dt>Package</dt><dd>{trace.package.id} {trace.package.version}</dd><dt>Archive SHA-512</dt><dd><code>{trace.package.sha512}</code></dd></dl>{link('workshop',trace.planId,'Open source manifest')}</>}
+          {selected === 'package' && <>{packages.map(p => <dl key={p.id}><dt>Package</dt><dd>{p.id} {p.version}</dd><dt>Archive SHA-512</dt><dd><code>{p.sha512}</code></dd></dl>)}{link('workshop',trace.planId,'Open source manifest')}</>}
           {selected === 'shell' && <><dl>{trace.shells.map(shell => <div key={shell.name}><dt>{shell.name}</dt><dd>Path prefix <code>/{shell.path?.replace(/^\/+/, '')}</code></dd>
             <dd>{shell.features.length ? shell.features.join(', ') : 'No enabled features recorded'}</dd></div>)}
             {trace.settingsHash && <><dt>Settings SHA-256</dt><dd><code>{trace.settingsHash}</code></dd></>}</dl>{link('workshop',trace.planId,'Open source manifest')}</>}

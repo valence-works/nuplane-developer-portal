@@ -229,7 +229,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const workspaceAuth = 'Basic ' + Buffer.from('workspace-test:' + workspaceToken).toString('base64')
   let feedOrigin
   feed = createServer((request, response) => {
-    const prefix = request.url.startsWith('/workspace/') ? '/workspace' : ''
+    const prefix = ['/workspace', '/decisions'].find(path => request.url.startsWith(path + '/')) ?? ''
     if (prefix) workspaceReads++
     if (request.headers.authorization !== (prefix ? workspaceAuth : feedAuth)) {
       response.writeHead(401).end()
@@ -240,11 +240,11 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       }))
     } else if (request.url.startsWith(prefix + '/query?')) {
       const query = new URL(request.url, feedOrigin).searchParams
-      const found = query.get('prerelease') === 'true' && 'acme.decisions'.includes(query.get('q').toLowerCase())
+      const found = prefix === '/decisions' && query.get('prerelease') === 'true' && 'acme.decisions'.includes(query.get('q').toLowerCase())
       response.writeHead(200).end(JSON.stringify({ data: found ? [{ id: 'Acme.Decisions', version: '1.0.0-preview' }] : [] }))
-    } else if (request.url === prefix + '/packages/acme.decisions/index.json') {
+    } else if (request.url === '/decisions/packages/acme.decisions/index.json') {
       response.writeHead(200).end(JSON.stringify({ versions: ['1.0.0-preview'] }))
-    } else if (request.url === prefix + '/packages/acme.decisions/1.0.0-preview/acme.decisions.1.0.0-preview.nupkg') {
+    } else if (request.url === '/decisions/packages/acme.decisions/1.0.0-preview/acme.decisions.1.0.0-preview.nupkg') {
       response.writeHead(200).end(decisions)
     } else if (request.url === prefix + '/packages/acme.hello/index.json') {
       const body = JSON.stringify({ versions: prefix ? ['0.1.0', ...watchVersions] : ['0.1.0'] })
@@ -499,6 +499,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.deepEqual(await projectViews.getByRole('link').allTextContents(), ['Build plan', 'Builds', 'Candidates', 'Release Workshop', 'Releases'])
   const currentProjectView = () => projectViews.locator('[aria-current="page"]').innerText()
   await developer.page.getByRole('link', { name: 'Build a new version' }).click()
+  await developer.page.getByRole('heading', { name: 'Edit profile', exact: true }).waitFor()
+  await projectNav.getByRole('link', { name: 'Packages', exact: true }).click()
   await developer.page.getByRole('heading', { name: 'Packages', exact: true }).waitFor()
   await developer.page.getByLabel('Package ID').fill('Acme.Hello')
   await developer.page.getByLabel('Version', { exact: true }).fill('0.1.0')
@@ -1080,7 +1082,16 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.ok(await managed.page.getByRole('button', { name: 'Build image' }).isDisabled())
   await electedNav.getByRole('link', { name: 'Packages', exact: true }).click()
   await managed.page.getByLabel('SHA-512 checksum').waitFor()
-  await composeProfile(managed, portalUrl, configured.id, directory)
+  const secondFeed = await command(owner, resourcePath, { name: 'Decision packages', kind: 'Feed',
+    address: feedOrigin + '/decisions/v3/index.json', username: 'workspace-test', password: workspaceToken })
+  assert.equal(secondFeed.status(), 201)
+  const { id: decisionFeedId } = await secondFeed.json()
+  assert.equal((await managed.context.request.get(managed.api + '/feeds/search?q=decisions&prerelease=true&feedId=' + decisionFeedId)).status(), 404)
+  const profilePage = await owner.context.newPage()
+  try {
+    await composeProfile(profilePage, portalUrl, configured.id, directory, decisionFeedId)
+    await managed.page.goto(profilePage.url())
+  } finally { await profilePage.close() }
   const reviewed = await waitNewOperation(managed, stale)
   await waitStatus(managed, reviewed)
   const approved = await managed.context.request.get(managed.api + '/operations/' + reviewed + '/inputs')
@@ -1092,6 +1103,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const shells = JSON.parse(run(['unzip', '-p', approvedFile, 'shells.json']))
   assert.equal(shells.CShells.Shells.demo.Features.Hello.Greeting, 'Hello from the composed profile.')
   const evidence = JSON.parse(run(['unzip', '-p', approvedFile, 'package-sources.json']))
+  assert.equal(evidence.find(p => p.id === 'acme.decisions').source, feedOrigin + '/decisions/v3/index.json')
   const dependency = evidence.find(pkg => pkg.id === 'acme.feedonly')
   assert.equal(dependency.version, '1.0.0')
   assert.equal(dependency.source, feedOrigin + '/workspace/v3/index.json')

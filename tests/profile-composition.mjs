@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 
-export async function composeProfile(actor, portalUrl, projectId, evidence) {
-  const page = actor.page
+export async function composeProfile(page, portalUrl, projectId, evidence, decisionFeedId) {
   const posts = []
   const track = r => { if (r.method() === 'POST' && /\/(?:plans|builds|publications)(?:\/|$)/.test(r.url())) posts.push(r.url()) }
   page.on('request', track)
@@ -11,6 +10,7 @@ export async function composeProfile(actor, portalUrl, projectId, evidence) {
     await page.getByLabel('Search package feeds').fill('decisions')
     const hit = page.getByRole('button', { name: /Acme.Decisions 1.0.0-preview/ })
     await hit.waitFor()
+    await page.getByLabel('Package source').selectOption(decisionFeedId)
     await page.getByLabel('Include prerelease versions').uncheck()
     await page.getByText('No matching packages.', { exact: true }).waitFor()
     await page.getByLabel('Include prerelease versions').check()

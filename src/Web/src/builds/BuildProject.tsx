@@ -224,7 +224,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
     <header className="project-heading">
       <h1 className="pb-entity-heading wrap-anywhere"><EntityIcon kind="project" size={44}/>{project.name}</h1>
       {harborLink()}
-      {!inWorkshop && activePhase.kind === 'Plan' && canBuild && <div className="flex flex-wrap gap-2">{!plan && editProfile(id ?? undefined)}{packageAction(!id)}</div>}
+      {!inWorkshop && activePhase.kind === 'Plan' && canBuild && <div className="flex flex-wrap gap-2">{packageAction(!id)}</div>}
     </header>
     {inWorkshop && <ReleaseWorkshop project={project} subject={subject} base={base} token={token} releaseAction={releaseAction}
       busy={busy} submitting={submitting} observing={Boolean(operationId && !selectionReady)} operation={operation}
@@ -277,10 +277,11 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
               </li>)}
             </ul>}
           </div>}
-          {canBuild && needsExplicitBuild &&
+          {canBuild && operation?.isProfile && (needsExplicitBuild || operation.status === 'Failed') && editProfile(operation.id)}
+          {canBuild && !operation?.isProfile && needsExplicitBuild &&
             <button type="button" className="primary justify-self-start" disabled={busy}
               onClick={() => void run('Plan', () => post(`/plans/${operation.packageId}`))}>Review explicit build</button>}
-          {canBuild && operation?.status === 'Failed' && operation.kind !== 'Plan' && !needsExplicitBuild &&
+          {canBuild && !operation?.isProfile && operation?.status === 'Failed' && operation.kind !== 'Plan' && !needsExplicitBuild &&
             <button type="button" className="secondary justify-self-start" disabled={busy}
               onClick={() => void run('Plan', () => post(`/plans/${operation.packageId}`))}>Review a new plan</button>}
           {plan && id && <>

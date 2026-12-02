@@ -94,7 +94,8 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
                     ? "This version changes the pinned dependency graph. Review an explicit build."
                     : usedFeed ? "The update could not be verified using only the pinned archives. Review an explicit build." : null,
                 DependencyChanges: changes.Length == 0 ? null : changes,
-                DeclaredRoutes: roots.SelectMany(root => PackageRoutes.Read(Path.Combine(feed.FullName, ArchiveName(root.NuGetId, root.Version))) ?? []).Distinct().ToArray());
+                DeclaredRoutes: roots.SelectMany(root => (PackageRoutes.Read(Path.Combine(feed.FullName,
+                    ArchiveName(root.NuGetId, root.Version))) ?? []).Select(route => route with { PackageId = root.NuGetId })).Distinct().ToArray());
         }
         finally
         {

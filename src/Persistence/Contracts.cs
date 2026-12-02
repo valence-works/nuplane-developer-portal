@@ -37,7 +37,7 @@ public static partial class PackageIdentity
 }
 
 public sealed record RunnerReply(string ExecutionId, string State, OperationResult? Result = null, string? Error = null, ExecutionStage? Stage = null);
-public sealed record PackageRoute(string Feature, string Method, string Path);
+public sealed record PackageRoute(string Feature, string Method, string Path, string? PackageId = null);
 public sealed record OperationResult(JsonElement? Plan = null, string? Image = null, string? Digest = null, string? Destination = null,
     int? ProjectRevision = null, string? AutomaticReviewReason = null, IReadOnlyList<DependencyChange>? DependencyChanges = null, IReadOnlyList<PackageRoute>? DeclaredRoutes = null);
 

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { request, type StoredPackage } from '../api'
 
+export type PackageChoice = Pick<StoredPackage, 'id' | 'packageId' | 'version'>
 export interface Feed { id: string; name: string }
 interface Hit { id: string; version: string; description?: string }
 interface Matches { feedId: string; name: string; packages: Hit[]; error?: string }
 
-export function FeedSearch({ base, feeds, token, initialQuery, add, disabled }: {
-  base: string; feeds: Feed[]; token: string; initialQuery?: string; add: (value: StoredPackage) => void; disabled: boolean
+export function FeedSearch({ base, feeds, token, initialQuery, add, disabled, onBusy }: {
+  base: string; feeds: Feed[]; token: string; initialQuery?: string; add?: (value: PackageChoice) => void; disabled: boolean; onBusy?: (value: boolean) => void
 }) {
   const [q, setQ] = useState(initialQuery ?? '')
   const [source, setSource] = useState('')
@@ -32,25 +33,25 @@ export function FeedSearch({ base, feeds, token, initialQuery, add, disabled }: 
     return () => { clearTimeout(timer); abort.abort() }
   }, [q, source, preview, base, feeds.length])
   async function choose(feed: Feed, id: string, suggested?: string) {
-    setChoice(undefined); setError(''); setBusy(true)
+    setChoice(undefined); setError(''); setBusy(true); onBusy?.(true)
     try {
       const all = await request<string[]>(base + '/feed/versions?' + new URLSearchParams({ feedId: feed.id, packageId: id }))
       const versions = all.filter(v => preview || !v.includes('-'))
       if (!versions.length) throw Error('This package has no matching versions.')
       if (alive.current) setChoice({ feed, id, versions, version: suggested && versions.includes(suggested) ? suggested : versions[0] })
     } catch (reason) { if (alive.current) setError((reason as Error).message) }
-    finally { if (alive.current) setBusy(false) }
+    finally { if (alive.current) { setBusy(false); onBusy?.(false) } }
   }
   async function importPackage() {
-    if (!choice) return
-    setError(''); setBusy(true)
+    if (!choice || !add) return
+    setError(''); setBusy(true); onBusy?.(true)
     try {
-      const pkg = await request<StoredPackage>(base + '/packages/from-feed', { method: 'POST',
+      const pkg = await request<PackageChoice>(base + '/packages/from-feed', { method: 'POST',
         headers: { 'X-CSRF': token, 'Content-Type': 'application/json' },
         body: JSON.stringify({ feedId: choice.feed.id, packageId: choice.id, version: choice.version }) })
       if (alive.current) { add(pkg); setChoice(undefined) }
     } catch (reason) { if (alive.current) setError((reason as Error).message) }
-    finally { if (alive.current) setBusy(false) }
+    finally { if (alive.current) { setBusy(false); onBusy?.(false) } }
   }
   return <section className="grid min-w-0 gap-3" aria-label="Find packages">
     <h3>Find packages</h3>
@@ -75,7 +76,7 @@ export function FeedSearch({ base, feeds, token, initialQuery, add, disabled }: 
         {choice && <div className="grid gap-2 rounded border border-line p-3"><strong>{choice.id}</strong><span>{choice.feed.name}</span>
           <label className="grid gap-1">Package version<select value={choice.version} onChange={e => setChoice({ ...choice, version: e.target.value })}>
             {choice.versions.map(v => <option key={v}>{v}</option>)}</select></label>
-          <button type="button" className="primary" onClick={() => void importPackage()}>Add to profile</button></div>}
+          {add && <button type="button" className="primary" onClick={() => void importPackage()}>Add to profile</button>}</div>}
       </fieldset>}
     {error && <p className="notice" role="alert">{error}</p>}
   </section>

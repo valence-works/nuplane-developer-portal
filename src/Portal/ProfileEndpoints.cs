@@ -13,10 +13,13 @@ internal static class ProfileEndpoints
     internal static async Task<IResult> ReadAsync(Guid? planId, HttpContext http, PortalDb db, ConfiguredFeed feed, CancellationToken ct)
     {
         var project = BuildEndpoints.Project(http);
-        var plans = BuildEndpoints.ProjectOperations(db, project).Where(row => row.Kind == OperationKind.Plan);
+        var operations = BuildEndpoints.ProjectOperations(db, project);
+        var plans = operations.Where(row => row.Kind == OperationKind.Plan);
         var sourceId = planId ?? project.ProfilePlanId;
-        var plan = sourceId.HasValue ? await plans.SingleOrDefaultAsync(row => row.Id == sourceId, ct)
+        var plan = sourceId.HasValue ? await operations.SingleOrDefaultAsync(row => row.Id == sourceId, ct)
             : await plans.Where(row => row.AutomaticBaselineId == null).OrderByDescending(row => row.CreatedUtc).ThenByDescending(row => row.Id).FirstOrDefaultAsync(ct);
+        if (plan?.Kind == OperationKind.Publish) plan = await operations.SingleOrDefaultAsync(row => row.Id == plan.ParentId && row.Kind == OperationKind.Build, ct);
+        if (plan?.Kind == OperationKind.Build) plan = await plans.SingleOrDefaultAsync(row => row.Id == plan.ParentId, ct);
         if (planId.HasValue && plan is null) return Results.NotFound();
         var input = plan is null ? null : PortalJson.Decode<OperationInput>(plan.InputJson);
         var feeds = await ProfileFeeds.AvailableAsync(http, db, feed, ct);

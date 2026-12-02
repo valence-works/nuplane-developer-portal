@@ -52,10 +52,11 @@ internal static class BlueprintEndpoint
         var endpoints = from shell in shells
             from route in planned.DeclaredRoutes ?? []
             where shell.Features.Contains(route.Feature, StringComparer.OrdinalIgnoreCase)
-            select new { Shell = shell.Name, route.Feature, route.Method,
+            select new { Shell = shell.Name, route.Feature, route.Method, PackageId = route.PackageId ?? rootId,
                 Path = "/" + string.Join('/', new[] { shell.Path?.Trim('/'), route.Path.Trim('/') }.Where(part => !string.IsNullOrEmpty(part))) };
         return Results.Ok(new { PublicationId = id, chain.BuildId, chain.PlanId, Image = image, Digest = digest,
             Package = new { Id = rootId, input.Version, input.Sha512 },
+            Packages = input.DirectPackages().Select(p => new { Id = p.NuGetId == input.NuGetId ? rootId : p.NuGetId, p.Version, p.Sha512 }),
             Platform = String(manifest, "platform"), BaseImageDigest = String(manifest, "baseImageDigest"),
             SettingsHash = String(manifest, "shellSettingsSha256"), Shells = shells, Endpoints = endpoints, planned.DeclaredRoutes,
             Deployment = receipt });
