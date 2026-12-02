@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { proveAzureProvisioning } from './azure-provisioning.mjs'
 import { createRegistryFixture, proveRegistryFacilities } from './registry-facilities.mjs'
 import { proveHarborContext } from './harbor-context.mjs'
+import { proveBlueprintReturn } from './blueprint-discovery.mjs'
 import { proveDistrictDiscovery } from './district-discovery.mjs'
 import { provePortalWorld } from './portal-world.mjs'
 import { proveHarborLaunchHistory } from './harbor-launch-history.mjs'
@@ -1000,6 +1001,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal((await developer.context.request.get(`${managed.api}/berth/launches/${reviewedLaunch.id}`)).status(), 404)
 
   await proveDistrictDiscovery(developer, configured, portalUrl, directory)
+  await proveBlueprintReturn(developer, portalUrl, planId, buildId, publishId, directory)
 
   await proveHarborLaunchHistory({ developer, outsider: contoso, portalUrl, reviewedLaunch, image, docker, containers, until,
     evidenceDirectory: directory,
