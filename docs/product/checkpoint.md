@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Workbench package library · 2 December 2026
+
+On branch `codex/package-library-metadata`, based on `6e42c8b`, each stored version shows its NuGet title and description. Expand **Technical details** for the exact package ID, source and SHA-512 checksum. Previously registered versions recover display metadata from their stored archive on first library access. A signed-in local browser exercised uploaded and feed packages, title fallback, metadata recovery and plan selection on SQLite and SQL Server. [Package library screenshot](../reviews/handcrafted-portal/package-library.png) · [Browser regression](../../tests/slice.mjs)
+
 ## Connected Harbor reconciliation · 2 December 2026
 
 | Review field | Evidence |
