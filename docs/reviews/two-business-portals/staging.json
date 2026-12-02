@@ -174,8 +174,6 @@
     "packboatSource": "d0763ee129cbb06729132e2909430e33c9ac6ccb"
   },
   "loadedAsterCoreSha256": "41af9c53605b16674a8656b1a5c06193bc3a01d805ae42a21d174c0729e17abc",
-  "crossCredentialsHttpStatus": 401,
-  "anonymousWriteHttpStatus": 401,
   "activations": {
     "beacon": {
       "initial": null,
@@ -293,5 +291,31 @@
   "qualification": {
     "nativeAmd64": "https://github.com/valence-works/packboat/actions/runs/46989740925",
     "packboat": "https://github.com/valence-works/packboat/actions/runs/46989740856"
-  }
+  },
+  "writeAuthorizationChecks": [
+    {
+      "credentialSource": "anonymous",
+      "writeTarget": "beacon",
+      "httpStatus": 401,
+      "observedUtc": "2026-12-02T23:18:51.834984+00:00"
+    },
+    {
+      "credentialSource": "linden",
+      "writeTarget": "beacon",
+      "httpStatus": 401,
+      "observedUtc": "2026-12-02T23:18:51.938317+00:00"
+    },
+    {
+      "credentialSource": "anonymous",
+      "writeTarget": "linden",
+      "httpStatus": 401,
+      "observedUtc": "2026-12-02T23:18:52.378582+00:00"
+    },
+    {
+      "credentialSource": "beacon",
+      "writeTarget": "linden",
+      "httpStatus": 401,
+      "observedUtc": "2026-12-02T23:18:52.542439+00:00"
+    }
+  ]
 }

@@ -27,7 +27,7 @@ Both pilot applications ran images built from the same Git tree as [`97b41065`](
 | Upgrade Beacon | Release 2 reopened its first handover under the new dispatch desk, then published version 2 | Release 1 continued to serve its first checklist on the same Azure revision |
 | Upgrade Linden | Release 2 continued to serve handover version 2 on the same Azure revision | Release 2 reopened checklist version 1 under the new desk, then published version 2 through a second finished Elsa workflow |
 
-Each portal rejected anonymous and opposite-portal writes with HTTP 401. The same logical ID `notice` served different content from two databases. The new pilot images were published beside the Packboat control plane. Its portal and worker retained their existing revisions. [Staging receipt with release, configuration and activation evidence](staging.json) · [Packboat regression suites](https://github.com/valence-works/packboat/actions/runs/46989740856)
+Beacon rejected Linden’s write credential with HTTP 401. Linden rejected Beacon’s credential with the same status. Both rejected anonymous writes, and the active publications matched before and after the checks. The same logical ID `notice` served different content from two databases. The new pilot images were published beside the Packboat control plane. Its portal and worker retained their existing revisions. [Staging receipt with release, configuration and activation evidence](staging.json) · [Packboat regression suites](https://github.com/valence-works/packboat/actions/runs/46989740856)
 
 ### Beacon after upgrade
 
