@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { request, type Operation, type Organization, type Project } from '../api'
 import { CargoYard, berthReserved, type CargoReviewTarget, type Candidate } from '../builds/WorkshopCargo'
+import { useHostedDeployments } from '../builds/hostedDeployments'
+import { hostedArtwork, HostedBerthInspector } from './HostedBerthInspector'
 import { useWorkshopSelection } from '../builds/workshopSelection'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import { viewForOperation, workspaceHref, type HarborLocation, type WorkspaceLocation } from '../workspace/navigation'
@@ -36,6 +38,11 @@ export function HarborArtReview({ organization, token, project, workshopLayout, 
   const mapElement = useRef<HTMLElement>(null)
   const [dragDigest, setDragDigest] = useState<string>()
   const harbor = route.harbor ?? {}
+  const owner = organization.role === 'Owner'
+  const inspectingHosted = harbor.facility === 'hosted-berth'
+  const hosted = useHostedDeployments(base, owner, inspectingHosted, inspectingHosted ? route.operation : undefined)
+  const hasHostedBerth = Boolean(hosted.inventory?.target || hosted.inventory?.operations.length)
+  const hostedState = hosted.error ? 'Unavailable' : hosted.inventory?.observation?.state ?? 'Unknown'
   const selectedWorkshop = harbor.resource && workshopLayout.workshops.find(item => item.project.id === harbor.resource)
   const selectedId = harbor.resource ? (selectedWorkshop && selectedWorkshop.site) : harbor.facility === 'berth' ? 'berth-0' : harbor.facility ?? 'berth-0'
   const zoom = scales.find(value => value === harbor.zoom) ?? 100
@@ -46,7 +53,7 @@ export function HarborArtReview({ organization, token, project, workshopLayout, 
   const observed = observeBerth(runtime.state, Boolean(runtime.error))
   const status = observed ? phaseLabels[observed.phase] : 'Connecting'
   const second = workshopLayout.workshops.some(w => w.site === 'secondWorkshop')
-  const scene = useMemo(() => buildDistrict(layout, { secondWorkshop: second, supply: feed?.enabled }), [layout, second, feed?.enabled])
+  const scene = useMemo(() => buildDistrict(layout, { secondWorkshop: second, supply: feed?.enabled, hostedBerth: hasHostedBerth }), [layout, second, feed?.enabled, hasHostedBerth])
   const enabled = runtime.state?.enabled
   const sites = useMemo(() => scene.facilities.flatMap((placement): MapSite[] => {
     if (placement.kind === 'workshop') {
@@ -55,12 +62,13 @@ export function HarborArtReview({ organization, token, project, workshopLayout, 
     }
     if (placement.kind === 'supply') return [{ placement, title: 'Supply Depot', label: 'Supply Depot', description: 'Package feed' }]
     if (placement.kind === 'yard') return hasYard ? [{ placement, title: 'Cargo Yard', label: 'Cargo Yard', description: 'Container registry' }] : []
+    if (placement.id === 'hosted-berth') return [{ placement, title: 'Hosted Berth', label: 'Hosted Berth', description: 'Cloud runtime, ' + hostedState }]
     if (placement.planned) {
       const title = 'Quay bay ' + (Number(placement.id.slice(6)) + 1)
       return [{ placement, title, label: title, description: 'Layout only' }]
     }
     return enabled === false ? [] : [{ placement, title: 'Service Berth', label: 'Service Berth · ' + status, description: 'Container runtime, ' + status }]
-  }), [scene, workshopLayout, hasYard, enabled, status])
+  }), [scene, workshopLayout, hasYard, enabled, status, hostedState])
   const selected = sites.find(site => site.placement.id === selectedId) ??
     (!harbor.facility && !harbor.resource && !harbor.launch && !harbor.berthTab ? sites[0] : undefined)
   const linkedProject = selected?.projectId
@@ -121,7 +129,7 @@ export function HarborArtReview({ organization, token, project, workshopLayout, 
   </section>
   return <section className="harbor-content" aria-label="Artisan Harbor">
     <section ref={mapElement} className="harbor-map" aria-label="Harbor map">
-      <DistrictMap scene={scene} sites={sites} selected={selected} observed={observed} zoom={zoom} labels={labels} pan={pan} onPan={setPan} onSelect={choose}
+      <DistrictMap scene={scene} sites={sites} selected={selected} observed={observed} hostedObserved={hostedArtwork(hosted)} zoom={zoom} labels={labels} pan={pan} onPan={setPan} onSelect={choose}
         dragDigest={selected?.placement.kind === 'yard' ? dragDigest : undefined} onDropImage={digest => {
           if (cargoTarget.current?.digest === digest) cargoTarget.current.open()
         }}/>
@@ -142,7 +150,8 @@ export function HarborArtReview({ organization, token, project, workshopLayout, 
         <button type="button" aria-label="Recenter map at 100%" onClick={() => magnify(1)}>{zoom}%</button>
         <button type="button" aria-label="Zoom in" disabled={zoom === scales.at(-1)} onClick={() => magnify(scales.indexOf(zoom as typeof scales[number]) + 1)}>+</button></div>
     </section>
-    {harbor.facility === 'yard' && harbor.registry ? <RegistryFacilities inventory={inventory} key={organization.id} organization={organization} token={token} selected={harbor.registry} route={route} navigate={navigate}/> :
+    {inspectingHosted ? <HostedBerthInspector root={base} token={token} owner={owner} hosted={hosted}
+        registry={registry} route={{ ...route, organization: project.organizationId, project: project.id }} navigate={navigate}/> : harbor.facility === 'yard' && harbor.registry ? <RegistryFacilities inventory={inventory} key={organization.id} organization={organization} token={token} selected={harbor.registry} route={route} navigate={navigate}/> :
       selected?.placement.id === 'berth-0' ? <HarborRuntimeInspector key={project.id} projectName={project.name} base={base} runtime={runtime}
       observed={observed} onWorkshop={() => navigate(workbench('workshop'))} {...historyProps}/> :
       selected?.placement.kind === 'yard' ? <aside className="pb-inspector harbor-inspector harbor-cargo" aria-label="Cargo Yard inspector">
@@ -163,6 +172,11 @@ export function HarborArtReview({ organization, token, project, workshopLayout, 
             return accepted
           }}
           sourceBuildLink={id => <WorkspaceLink route={workbench('builds', project.id, id)} navigate={navigate} className="project-text-link">View source build</WorkspaceLink>}
+          publicationActions={candidate => <>
+            {hosted.inventory?.target && !hosted.error && <WorkspaceLink route={{ ...route, project: project.id, organization: project.organizationId, operation: undefined, harbor: { facility: 'hosted-berth',
+              zoom: harbor.zoom, publication: candidate.id, digest: candidate.digest } }} navigate={navigate} className="secondary">Review hosted deployment</WorkspaceLink>}
+            <WorkspaceLink route={workbench('blueprint', project.id, candidate.id)} navigate={navigate} className="project-text-link">Open Blueprint</WorkspaceLink>
+          </>}
           releaseAction={id => <WorkspaceLink route={workbench('releases', project.id, id)} navigate={navigate} className="secondary">Compare with stable</WorkspaceLink>}/>
         <WorkspaceLink route={workbench('releases')} navigate={navigate} className="project-text-link">Open releases</WorkspaceLink>
         <WorkspaceLink route={{ ...route, operation:undefined, harbor:{facility:'yard',registry:'list'} }} navigate={navigate} className="project-text-link">Registry facilities</WorkspaceLink>

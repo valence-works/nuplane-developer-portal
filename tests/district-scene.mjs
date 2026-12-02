@@ -179,3 +179,16 @@ test('linked supply and second workshop occupy level reserved sites; the sleepin
   assert.equal(occupied.props.filter(p => p.kind === 'cat').length, 1)
   assert.equal(occupied.props.filter(p => p.kind === 'fountain').length, 1)
 })
+
+test('the assigned hosted berth has its own connected bay and keeps its position as layout-only bays grow', () => {
+  const withTarget = buildDistrict(initialDistrict(), { hostedBerth: true })
+  const hosted = withTarget.facilities.find(f => f.id === 'hosted-berth')
+  assert.ok(hosted && !hosted.planned)
+  assert.deepEqual(withTarget.facilities.find(f => f.id === 'berth-0'), base.facilities.find(f => f.id === 'berth-0'))
+  assert.equal(validatePlacement({ ...withTarget, facilities: withTarget.facilities.filter(f => f !== hosted) }, hosted), undefined)
+  const extended = buildDistrict(extendQuay(initialDistrict()), { hostedBerth: true })
+  assert.deepEqual(extended.facilities.find(f => f.id === hosted.id), hosted)
+  assert.ok(extended.facilities.find(f => f.id === 'berth-1').planned)
+  assert.deepEqual(extended.facilities.filter(f => f.kind === 'berth' && !f.planned).map(f => f.id), ['berth-0', 'hosted-berth'])
+  assert.ok(!base.facilities.some(f => f.id === hosted.id))
+})

@@ -38,8 +38,8 @@ function Decoration({ prop }: { prop: DistrictProp }) {
     <image href={art.src} style={{ filter: tint || undefined }} x={x - width * art.anchor[0]} y={y - height * art.anchor[1]} width={width} height={height}/></g>
 }
 
-export function DistrictMap({ scene, sites, selected, observed, zoom, labels, pan, onPan, onSelect, dragDigest, onDropImage }: {
-  scene: DistrictScene; sites: MapSite[]; selected?: MapSite; observed?: BerthObservation; zoom: number; labels: boolean;
+export function DistrictMap({ scene, sites, selected, observed, hostedObserved, zoom, labels, pan, onPan, onSelect, dragDigest, onDropImage }: {
+  scene: DistrictScene; sites: MapSite[]; selected?: MapSite; observed?: BerthObservation; hostedObserved?: BerthObservation; zoom: number; labels: boolean;
   dragDigest?: string; onDropImage?: (digest: string) => void; pan: Point; onPan: (value: Point) => void; onSelect: (id: string) => void
 }) {
   const wrapper = useRef<HTMLDivElement>(null)
@@ -150,7 +150,7 @@ export function DistrictMap({ scene, sites, selected, observed, zoom, labels, pa
           <ellipse cx={g.center.x + g.width * .035} cy={g.center.y + 2} rx={g.width * .37} ry={g.width * .10} fill="#383830" opacity=".25"/>
           <foreignObject x={g.x} y={g.y} width={g.width} height={g.height}>
             <button type="button" className="harbor-landmark" data-site={facility.id} {...cargoEvents(facility.id)} data-project-id={site.projectId} aria-label={`${site.title}, ${site.description}`} aria-pressed={selected?.placement.id === facility.id} onClick={() => onSelect(facility.id)}>
-              {facility.kind === 'berth' ? <BerthArtwork {...(facility.planned ? vacant : observed ?? unknown)}/> : <img alt="" src={artFor(facility).src} draggable={false}/>}
+              {facility.kind === 'berth' ? <BerthArtwork {...(facility.planned ? vacant : facility.id === 'hosted-berth' ? hostedObserved ?? unknown : observed ?? unknown)}/> : <img alt="" src={artFor(facility).src} draggable={false}/>}
             </button></foreignObject>
         </g>
       })}
