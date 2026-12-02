@@ -19,7 +19,7 @@ export function DeploymentApproval({ root, token, hosted, candidate, onQueued, h
     review.target.container === target.container && review.publicationId === candidate.id && review.image === candidate.image &&
     review.previousRevision === observation?.revision ? review : undefined
   const queued = inventory?.operations.some(job => job.status === 'DeployQueued')
-  const ready = Boolean(target && observation?.canReview && observation.state === 'Serving' && !hosted.error && !queued)
+  const ready = Boolean(target && observation?.canReview && observation.state !== 'Unavailable' && !hosted.error && !queued)
   async function submit(confirm: boolean) {
     if (!target || !ready || pending.current || (confirm && !current)) return
     pending.current = true
@@ -55,7 +55,7 @@ export function DeploymentApproval({ root, token, hosted, candidate, onQueued, h
         <dt>Azure subscription</dt><dd>{current.target.account}</dd>
         <dt>Provider resource</dt><dd><code>{current.target.resourceId}</code></dd>
         <dt>Container</dt><dd>{current.target.container}</dd>
-        <dt>Current serving revision</dt><dd><code>{current.previousRevision}</code></dd>
+        <dt>{observation?.state === 'NotReady' ? 'Failed revision to replace' : 'Current serving revision'}</dt><dd><code>{current.previousRevision}</code></dd>
         <dt>Publication</dt><dd><code>{current.publicationId}</code></dd>
         <dt>Published image</dt><dd><code>{current.image}</code></dd>
       </dl>
@@ -68,7 +68,7 @@ export function DeploymentApproval({ root, token, hosted, candidate, onQueued, h
       {harbor ? 'Review target and manifest' : 'Review deployment'}
     </button>}
     {review && !current && <p role="status">The target, candidate, or serving revision changed. Review the current selection again.</p>}
-    {!ready && <p className="text-sm text-muted">{queued ? 'A deployment is already in progress.' : 'Review is available when the provider confirms a stable serving revision.'}</p>}
+    {!ready && <p className="text-sm text-muted">{queued ? 'A deployment is already in progress.' : 'Review is available when the provider confirms a stable revision that can be replaced.'}</p>}
     {error && <p className="notice" role="alert">{error}</p>}
   </div>
 }

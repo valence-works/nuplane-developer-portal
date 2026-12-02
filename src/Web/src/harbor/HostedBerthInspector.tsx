@@ -20,7 +20,7 @@ export function hostedArtwork(hosted: HostedDeployments): BerthObservation {
   if (hosted.error || observation?.state === 'Unavailable')
     return { phase: 'unavailable', occupied: hosted.lastObserved?.revision ? true : null }
   if (!observation) return { phase: 'unknown', occupied: null }
-  return { phase: observation.state === 'Serving' ? 'running' : 'unknown', occupied: observation.revision ? true : null }
+  return { phase: observation.state === 'Serving' ? 'running' : observation.canReview ? 'failed' : 'unknown', occupied: observation.revision ? true : null }
 }
 
 function observedEndpoint(observation: HostedObservation) {
@@ -123,7 +123,7 @@ export function HostedBerthInspector({ root, token, hosted, owner, registry, rou
   const { inventory, error, refresh } = hosted
   const target = inventory?.target, operation = route.operation, harbor = route.harbor
   const requested = Boolean(harbor?.publication || harbor?.digest)
-  const selection = useExactPublication(root, owner && !operation ? harbor?.publication : undefined, harbor?.digest)
+  const selection = useExactPublication(root, owner && inventory && !operation ? harbor?.publication : undefined, harbor?.digest)
   const candidate = selection.value?.proposed.candidate, destination = selection.value?.destination
   const job = operation && inventory?.operations.find(item => item.id === operation)
   function operationRoute(id: string): WorkspaceLocation {
@@ -141,7 +141,7 @@ export function HostedBerthInspector({ root, token, hosted, owner, registry, rou
         <ProviderObservation root={root} hosted={hosted} job={job || undefined}/>
       </> : <p role="status">No hosted target is currently assigned to this project.</p>)}
       {operation ? job ? <OperationDetails job={job}/> : inventory && <p role="status">{hosted.lookupPending ? 'Reading deployment operation…' : 'This deployment operation is unavailable in this project.'}</p> :
-        requested && <section aria-label="Selected publication" className="grid min-w-0 gap-2">
+        inventory && requested && <section aria-label="Selected publication" className="grid min-w-0 gap-2">
           <h3 className="font-bold">Selected publication</h3>
           {candidate && destination ? <>
             <strong className="wrap-anywhere">{candidate.packageId} {candidate.version}</strong>
