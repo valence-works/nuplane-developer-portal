@@ -134,7 +134,7 @@ function streetPlan(x: number, y: number) {
   return dockLane || highStreet || cottageApproaches || workshopLane || hillStairs || promenade
 }
 
-type OptionalSites = { secondWorkshop?: boolean; supply?: boolean }
+type OptionalSites = { secondWorkshop?: boolean; supply?: boolean; hostedBerth?: boolean }
 function terrain(x: number, y: number, endX: number, sites: OptionalSites): Pick<DistrictCell, 'material' | 'elevation' | 'paving'> {
   if (x >= waterfront.x && x < endX && y >= waterfront.y && y < waterfront.y + waterfront.depth)
     return { material: 'quay', elevation: 1 }
@@ -208,7 +208,7 @@ export function validatePlacement(scene: Pick<DistrictScene, 'cells' | 'faciliti
 }
 
 export function buildDistrict(layout: DistrictLayout = initialDistrict(), sites: OptionalSites = {}): DistrictScene {
-  const bays = restoreDistrict(layout).quayBays
+  const bays = restoreDistrict(layout).quayBays + (sites.hostedBerth ? 1 : 0)
   const endX = waterfront.x + bays * waterfront.width
   const grid = new Map<string, DistrictCell>()
   for (let y = -7; y <= 16; y++) {
@@ -288,8 +288,10 @@ export function buildDistrict(layout: DistrictLayout = initialDistrict(), sites:
   prop('skerry-rock', 'rock', 13.4, -4.4)
   for (let i = 0; i < bays; i++) {
     const x = waterfront.x + i * waterfront.width
-    place({ id: 'berth-' + i, kind: 'berth', x, y: waterfront.y + 1, width: 3, depth: 2,
-      rotation: 'N', doorOffset: 1, planned: i > 0 })
+    const hosted = sites.hostedBerth && i === 1
+    const layoutIndex = sites.hostedBerth && i > 1 ? i - 1 : i
+    place({ id: hosted ? 'hosted-berth' : 'berth-' + layoutIndex, kind: 'berth', x, y: waterfront.y + 1, width: 3, depth: 2,
+      rotation: 'N', doorOffset: 1, planned: i > 0 && !hosted })
     prop('bollard-' + i, 'mooring', x + 3.55, waterfront.y + 2.85)
   }
 

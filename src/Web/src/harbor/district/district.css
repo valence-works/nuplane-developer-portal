@@ -79,3 +79,7 @@
 @media (min-width: 801px) {
   .harbor-inspector:not(.harbor-history-inspector) > * { flex-shrink: 0; }
 }
+
+.harbor-hosted { gap: 12px; }
+.harbor-hosted > section, .harbor-hosted > nav { border-top: 1px solid var(--pb-line); padding-top: 12px; }
+.harbor-hosted li { overflow-wrap: anywhere; }

@@ -27,5 +27,5 @@ public sealed class CloudOperation
 public sealed record RegistryProvisionInput(string Name, string RegistryName);
 public sealed record CloudPreview(IReadOnlyDictionary<string, int> Changes);
 public sealed record RegistryProvisionResult(string Host, string ResourceId);
-public sealed record DeploymentInput(Guid ProjectId, Guid PublicationId, Guid RegistryId, string Image, string Digest);
+public sealed record DeploymentInput(Guid ProjectId, Guid PublicationId, Guid RegistryId, string Image, string Digest, string? PreviousVersion = null, string? PreviousRevision = null);
 public sealed record DeploymentResult(string Revision, string Image);

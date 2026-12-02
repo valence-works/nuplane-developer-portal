@@ -111,6 +111,7 @@ public sealed record ContainerAppTarget(string Name, string ResourceGroup, strin
 
 public sealed class AzureCloudAuthentication(IConfiguration configuration, IHostEnvironment environment)
 {
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, ManagedIdentityCredential> observationReaders = new();
     public TokenCredential Credential(CloudConnection connection) =>
         configuration[$"Cloud:Connections:{connection.Id}:Azure:Authentication"] switch
         {
@@ -128,6 +129,14 @@ public sealed class AzureCloudAuthentication(IConfiguration configuration, IHost
                 Setting(connection, "ClientSecret")),
             _ => throw new InvalidOperationException("Configure an Azure connection authentication method.")
         };
+
+    public TokenCredential ObservationCredential(CloudConnection connection)
+    {
+        if (connection.AzureScope().Reader is { } reader)
+            return observationReaders.GetOrAdd(reader.ClientId, id => new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId(id.ToString())));
+        if (environment.IsDevelopment() && connection.AzureScope().CliUser) return Credential(connection);
+        throw new HostedTargetException("The Container App has no configured observation identity.");
+    }
 
     public TokenCredential RegistryCredential(CloudConnection connection, bool write)
     {

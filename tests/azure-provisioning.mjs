@@ -70,20 +70,25 @@ export async function proveAzureProvisioning({ actor, other, portalUrl, cloud, d
   assert.equal(image, `${host}/${repository}@${digest}`)
   console.log(`Azure publication: verified build ${build.id} published as ${image}.`)
 
-  const releases = `${portalUrl}/?view=releases&organization=${project.organizationId}&project=${project.id}&operation=${published.id}`
-  await page.goto(releases)
+  const cargo = portalUrl + '/?' + new URLSearchParams({ view: 'harbor-review', organization: project.organizationId,
+    project: project.id, facility: 'yard', publication: published.id, digest })
+  await page.goto(cargo)
   const deployment = await read(api + '/deployments')
   assert.equal(deployment.target.app, cloud.app)
-  assert.equal((await context.request.post(api + '/deployments', { headers, data: {
+  assert.equal((await context.request.post(api + '/deployments/review', { headers, data: {
     connectionId: cloud.connectionId, publicationId: published.id, image: `${host}/${repository}:stable`,
   } })).status(), 409)
-  const review = page.getByRole('button', { name: 'Review deployment' })
-  if (!await review.isVisible()) await page.getByRole('button', { name: /^Compare Acme\.Hello/i }).click()
-  await review.click()
-  await page.getByText(image, { exact: true }).waitFor()
+  await page.getByRole('link', { name: 'Review hosted deployment' }).click()
+  const berth = page.getByRole('complementary', { name: 'Hosted Berth', exact: true })
+  const reviewed = page.waitForResponse(item => item.url() === api + '/deployments/review' && item.request().method() === 'POST')
+  await berth.getByRole('button', { name: 'Review target and manifest' }).click()
+  const selection = await (await reviewed).json()
+  assert.equal(selection.image, image)
+  assert.equal(selection.publicationId, published.id)
+  assert.equal(selection.target.app, cloud.app)
   await page.screenshot({ path: resolve(directory, 'deployment-review.png') })
   const deploymentQueued = page.waitForResponse(response => response.request().method() === 'POST' && response.url() === api + '/deployments')
-  await page.getByRole('button', { name: 'Confirm deployment' }).click()
+  await berth.getByRole('button', { name: 'Confirm hosted deployment' }).click()
   const deployedResponse = await deploymentQueued
   assert.equal(deployedResponse.status(), 202, await deployedResponse.text())
   const deployed = await waitJob(api + '/deployments', (await deployedResponse.json()).id, 'Succeeded')
@@ -100,7 +105,10 @@ export async function proveAzureProvisioning({ actor, other, portalUrl, cloud, d
     return response.ok && await response.text()
   }, 'The Azure Container App did not serve its sample route', 180_000)
   assert.equal(body, 'Hello from the Nuplane developer portal.')
-  await page.getByText(deployed.revision, { exact: true }).waitFor()
+  const observation = berth.getByRole('region', { name: 'Provider observation' })
+  await observation.getByText(deployed.revision, { exact: true }).waitFor()
+  assert.equal(await observation.getByRole('link', { name: 'Open hosted endpoint' }).getAttribute('href'), `https://${hostName}/`)
+  assert.equal(await berth.getByRole('link', { name: 'GET /demo/hello', exact: true }).getAttribute('href'), endpoint)
   await page.screenshot({ path: resolve(directory, 'deployment-succeeded.png') })
   await writeFile(resolve(directory, 'azure-proof.json'), JSON.stringify({ subscription: cloud.subscription, registry: host, image,
     build: build.id, publication: published.id, deployment: deployed.id, revision: deployed.revision, endpoint, body }, null, 2))

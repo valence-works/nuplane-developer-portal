@@ -1,0 +1,32 @@
+.publication-blueprint { display:grid; gap:1rem; color:var(--pb-ink); }
+.blueprint-header,.blueprint-routes li { display:flex; align-items:center; gap:.75rem; }
+.blueprint-header { justify-content:space-between; flex-wrap:wrap; }
+.blueprint-header p,.blueprint-routes p,.blueprint-node small,.blueprint-routes small { color:var(--pb-muted); }
+.blueprint-layout { display:grid; grid-template-columns:minmax(0,1fr) var(--pb-inspector-width); align-items:start; gap:var(--pb-gap); }
+.blueprint-chart { border:1px solid var(--pb-control-line); border-radius:var(--pb-radius); overflow:hidden; background:var(--pb-panel); }
+.blueprint-flow { display:grid; grid-template-columns:repeat(3,minmax(0,1fr) 22px) minmax(0,1fr); align-items:stretch; row-gap:9px; padding:clamp(12px,2.1vw,36px); background-color:var(--pb-inset); background-image:linear-gradient(to right,color-mix(in srgb,var(--pb-teal) 8%,transparent) 1px,transparent 1px),linear-gradient(to bottom,color-mix(in srgb,var(--pb-teal) 8%,transparent) 1px,transparent 1px); background-size:18px 18px; }
+.blueprint-flow section { display:grid; grid-row:1 / span 3; grid-template-rows:subgrid; gap:9px; }
+.blueprint-flow section:nth-of-type(1) {grid-column:1;} .blueprint-flow section:nth-of-type(2) {grid-column:3;} .blueprint-flow section:nth-of-type(3) {grid-column:5;} .blueprint-flow section:nth-of-type(4) {grid-column:7;}
+.blueprint-flow .blueprint-join:nth-of-type(1) {grid-column:2;} .blueprint-flow .blueprint-join:nth-of-type(2) {grid-column:4;} .blueprint-flow .blueprint-join:nth-of-type(3) {grid-column:6;}
+.blueprint-deployed {display:grid;align-content:start;gap:6px;}
+.blueprint-flow h2,.blueprint-routes h2 { font-size:1rem; font-weight:700; }
+.blueprint-flow h2 { margin:0 0 .45rem; color:var(--pb-teal); }
+.blueprint-node { display:flex; align-items:center; gap:.5rem; min-width:0; width:100%; min-height:74px; padding:.55rem; text-align:left; border:1px solid var(--pb-control-line); border-radius:var(--pb-radius); background:var(--pb-panel); box-shadow:0 2px 0 color-mix(in srgb,var(--pb-ink) 10%,transparent); }
+.blueprint-node:hover,.blueprint-node[aria-pressed=true] { border-color:var(--pb-teal); background:var(--pb-selected); }
+.blueprint-node[aria-pressed=true] { box-shadow:inset 3px 0 var(--pb-teal); }
+.blueprint-node strong,.blueprint-node small,.blueprint-routes small { display:block; overflow-wrap:anywhere; }
+.blueprint-node strong {font-size:.92rem;} .blueprint-node small,.blueprint-routes small {font-size:.78rem;}
+.blueprint-edge,.blueprint-join {color:var(--pb-teal); text-align:center; font-weight:600;}
+.blueprint-join {position:relative;grid-row:2;align-self:center;} .blueprint-edge {font-size:.75rem;}
+.blueprint-routes {border-top:1px solid var(--pb-line);padding:1rem 1.3rem;}
+.blueprint-routes ul {display:grid;gap:.45rem;margin-top:.5rem;} .blueprint-routes p {font-size:.87rem;margin-top:.4rem;}
+.blueprint-inspector {display:grid;gap:12px;min-width:0;align-content:start;}
+.blueprint-inspector dt {color:var(--pb-muted);font-size:.8rem;margin-top:.7rem;}
+.blueprint-inspector dd,.blueprint-routes code {overflow-wrap:anywhere;} .blueprint-inspector code {font-size:.8rem;}
+.blueprint-flow section:first-of-type .blueprint-node {position:relative;}
+.blueprint-flow section:first-of-type .blueprint-node::after {content:"";position:absolute;left:100%;width:11px;border-right:1px solid var(--pb-teal);pointer-events:none;}
+.blueprint-flow section:first-of-type .blueprint-node:first-of-type::after {top:50%;bottom:-11px;}
+.blueprint-flow section:first-of-type .blueprint-node:last-of-type::after {top:-2px;bottom:50%;border-bottom:1px solid var(--pb-teal);border-bottom-right-radius:4px;}
+@media (max-width:1480px) { .blueprint-node {flex-direction:column;align-items:flex-start;} }
+@media (max-width:960px) { .blueprint-layout {grid-template-columns:1fr;} .blueprint-node {flex-direction:row;align-items:center;} }
+@media (max-width:720px) { .blueprint-flow {display:flex;flex-direction:column;gap:.55rem;} .blueprint-flow section {width:100%;grid-template-rows:none;} .blueprint-flow section:first-of-type .blueprint-node::after {display:none;} .blueprint-join {margin:0;align-self:center;transform:rotate(90deg);} }

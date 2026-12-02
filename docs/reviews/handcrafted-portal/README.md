@@ -45,3 +45,7 @@ The Workbench uses the same rail, breadcrumb, palette and entity illustrations f
 | A theme or narrow viewport | Use the surface, text, action, focus and state tokens. The inspector follows the primary surface on narrow screens. Honor the existing light, dark and system preference and reduced motion. |
 
 The reusable components are `WorkspaceShell`, `WorkspaceLink`, `Panel`, `Inspector`, `EntityIcon`, `StatusBadge` and `EmptyState`. The art manifest records source bounds, anchors, footprints and connections for the supplied artwork. The construction study describes projection, layout ownership and rendering options. [Tokens](../../../src/Web/src/design/tokens.css) · [UI components](../../../src/Web/src/design/Primitives.tsx) · [Asset sizing and Berth registration studies](../../../src/Web/src/design/art/README.md) · [Asset manifest](../../../src/Web/src/design/art/art.ts) · [Construction architecture](../artisan-harbor/construction-architecture.md)
+
+## Hosted Berth
+
+The Cargo Yard opens the exact publication in the hosted Berth for target and digest review. This signed-in browser capture uses the real portal and worker with a controlled Azure provider. The provider ran the selected image on Docker, and the browser opened its declared `/demo/hello` route over HTTPS. [Review the target](hosted-release-review.jpg) · [Inspect the serving revision](hosted-berth.jpg)

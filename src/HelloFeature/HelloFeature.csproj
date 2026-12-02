@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><PackageId>Acme.Hello</PackageId><Version>0.1.0</Version></PropertyGroup>
   <ItemGroup>
+    <None Update="routes.json" Pack="true" PackagePath="packboat/routes.json" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="CShells.AspNetCore.Abstractions" />
   </ItemGroup>

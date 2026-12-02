@@ -18,13 +18,13 @@ export const projectViews = [
 export type ProjectView = typeof projectViews[number]['view']
 export const resourceSections = { 'base-images': 'BaseImage', feeds: 'Feed', registries: 'Registry' } as const
 export type ResourceView = keyof typeof resourceSections
-export type WorkspaceView = typeof sections[number]['view'] | ProjectView | 'releases' | 'workshop' | 'harbor-review' | 'world' | 'marketplace' | 'access'
+export type WorkspaceView = typeof sections[number]['view'] | ProjectView | 'releases' | 'workshop' | 'harbor-review' | 'blueprint' | 'world' | 'marketplace' | 'access'
 export type HarborLocation = {
   facility?: string; resource?: string; registry?: string; digest?: string; publication?: string
   zoom?: number; study?: 'studies' | 'construction'; launch?: string; berthTab?: 'history'
 }
 export type WorkspaceLocation = {
-  view: WorkspaceView; catalog?: 'applications'; template?: 'orchard-core'; organization?: string; project?: string; operation?: string; environment?: string; harbor?: HarborLocation
+  view: WorkspaceView; catalog?: 'applications'; template?: 'orchard-core'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation
 }
 
 export function isProjectView(view: WorkspaceView): view is ProjectView {
@@ -40,7 +40,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
   const view = query.get('view')
   const defaultView = !view && !query.has('project') && !query.has('operation') ? 'world' : 'project'
   return {
-    view: view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'workshop' || view === 'releases' ? view
+    view: view === 'blueprint' || view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'workshop' || view === 'releases' ? view
       : projectViews.find(item => item.view === view)?.view ?? sections.find(section => section.view === view)?.view ?? defaultView,
     catalog: view === 'marketplace' && query.get('catalog') === 'applications' ? 'applications' : undefined,
     template: view === 'deployments' && query.get('template') === 'orchard-core' ? 'orchard-core' : undefined,
@@ -48,6 +48,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
     project: query.get('project') ?? undefined,
     environment: query.get('environment') ?? undefined,
     operation: query.get('operation')?.toLowerCase(),
+    deployment: view === 'blueprint' ? query.get('deployment') ?? undefined : undefined,
     ...(view === 'harbor-review' && { harbor: readHarborLocation(query) }),
     ...(view === 'deployments' && { harbor: { launch: query.get('launch') ?? undefined, berthTab: query.get('berthTab') === 'history' ? 'history' : undefined } }),
   }
@@ -74,12 +75,13 @@ export function workspaceHref(route: WorkspaceLocation) {
   if (route.project) query.set('project', route.project)
   if (route.environment) query.set('environment', route.environment)
   if (route.operation) query.set('operation', route.operation)
+  if (route.view === 'blueprint' && route.deployment) query.set('deployment', route.deployment)
   if (route.view === 'harbor-review' && route.harbor) {
     const { facility, resource, registry, digest, publication, zoom, study, launch, berthTab } = route.harbor
     if (facility) query.set('facility', facility)
     if (resource) query.set('resource', resource)
-    if (facility === 'yard') {
-      if (registry) query.set('registry', registry)
+    if (facility === 'yard' || facility === 'hosted-berth') {
+      if (facility === 'yard' && registry) query.set('registry', registry)
       if (digest) query.set('digest', digest)
       if (publication) query.set('publication', publication)
     }

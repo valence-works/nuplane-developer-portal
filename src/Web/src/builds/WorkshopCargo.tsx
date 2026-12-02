@@ -104,8 +104,8 @@ export function useLocalBerth(base: string, token: string) {
   }
 }
 
-export function CargoYard({ base, project, selection, update, targetRef, onTargetReady, newestPublication, canLaunch, berthOccupied, launchBusy, onLaunch, releaseAction, exactSelection, publication, onChooseImage, sourceBuildLink }: {
-  sourceBuildLink?: (id: string) => ReactNode; exactSelection?: boolean; publication?: string; onChooseImage?: (candidate: Candidate) => void
+export function CargoYard({ base, project, selection, update, targetRef, onTargetReady, newestPublication, canLaunch, berthOccupied, launchBusy, onLaunch, releaseAction, exactSelection, publication, onChooseImage, sourceBuildLink, publicationActions }: {
+  publicationActions?: (candidate: Candidate) => ReactNode; sourceBuildLink?: (id: string) => ReactNode; exactSelection?: boolean; publication?: string; onChooseImage?: (candidate: Candidate) => void
   project: Project; selection: WorkshopSelection; update: (patch: Partial<WorkshopSelection>) => void
   targetRef: Ref<CargoReviewTarget | null>; onTargetReady: (digest?: string) => void
   base: string; newestPublication?: string; canLaunch: boolean; berthOccupied: boolean; launchBusy: boolean
@@ -239,6 +239,7 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
         <code className="text-sm wrap-anywhere">docker pull {image}</code>
         <div className="flex flex-wrap gap-2">
           {releaseAction(selected.id)}
+          {publicationActions?.(selected)}
           {canLaunch && availabilityStatus === 'Available' && !currentReview && <button type="button" className="primary"
             disabled={!ready} onClick={openReview}>Launch container</button>}
         </div>

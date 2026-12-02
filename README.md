@@ -27,6 +27,12 @@ When an organization grows beyond the Harbor’s two visible Workshops, open **L
 
 The local preview runs this workflow with two sample organizations and a local registry. The Azure pilot uses private Blob Storage and Azure Container Registry, with an isolated Linux runner per Batch job. With an authorized cloud connection, organization owners can preview and approve a new Azure Container Registry and deploy a verified image digest to a connected Azure Container App.
 
+### Deploy from the waterfront
+
+For a project with an authorized Azure Container App, select a published image in the **Cargo Yard** and choose **Review hosted deployment**. Review the exact digest, app, container and current revision, then confirm. The **Hosted Berth** keeps the operation in its history. Its provider observation shows which revision and image Azure currently serves and links to the app when it has public HTTP ingress. Opening a saved deployment link restores that operation. [Hosted Berth screenshot](docs/reviews/handcrafted-portal/hosted-berth.jpg) · [Azure setup](deploy/azure/README.md#release-to-staging)
+
+Select **Open Blueprint** on a published image or hosted deployment to see the root package, frozen shell settings, reviewed manifest, verified build and publication together. From the diagram you can reopen the exact source manifest or return to the same Harbor selection. The sample package declares `GET /hello`; a reviewed shell with path prefix `demo` exposes the declaration as `GET /demo/hello`. Earlier publications retain their build history even when they have no route declarations. [Blueprint walkthrough](docs/discovery/logical-blueprint.md)
+
 ## Run locally
 
 Prerequisites are .NET 10, Node.js 22, Docker, and Docker Buildx.
