@@ -87,6 +87,20 @@ export async function checkBusinessMap({ owner, developer, outsider, portalUrl, 
       assert.equal(await otherPage.getByText(placement.id,{exact:true}).count(),0)
       assert.equal((await outsider.context.request.get(api)).status(),404)
     } finally { await otherPage.close() }
+    const ownerData = await (await owner.context.request.get(api)).json()
+    const recorded = ownerData.placements.find(p => p.serviceId === logical.id && p.deployment)
+    assert.ok(recorded,'Expected an owner-visible recorded deployment on this service.')
+    const ownerPage = await owner.context.newPage()
+    try {
+      await ownerPage.setViewportSize({width:1440,height:840})
+      await ownerPage.goto(url('business-map',{mapEnvironment:recorded.environmentId,mapNode:node('placement',recorded.id)}))
+      const ownerInspector=ownerPage.getByRole('complementary',{name:'Dependency inspector'})
+      await ownerInspector.getByText(recorded.deployment.revision,{exact:true}).waitFor()
+      const link = new URL(await ownerInspector.getByRole('link',{name:'Inspect hosted operation'}).getAttribute('href'),portalUrl)
+      assert.equal(link.searchParams.get('operation'),recorded.deployment.id)
+      assert.equal(link.searchParams.get('project'),recorded.projectId)
+      await ownerPage.screenshot({path:resolve(directory,'business-map-placement.png'),fullPage:true})
+    } finally { await ownerPage.close() }
     assert.deepEqual(writes,[])
     assert.deepEqual(errors,[])
     console.log('Business map: authenticated placement/project/environment identity, saved feed/registry bindings and consumers, keyboard selection, deep links, view round trips, empty/unavailable selection, tenant isolation, and 320px layout; zero browser API writes.')
