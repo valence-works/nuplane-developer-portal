@@ -852,7 +852,36 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await admin.getByLabel('Destination registry').selectOption(configuredRegistry.id)
   await admin.getByLabel('Destination repository').fill('workspace/initial')
   await admin.getByRole('button', { name: 'Use hello-host sample settings' }).click()
+  const growthPage = await developer.context.newPage()
+  await growthPage.setViewportSize({ width: 1440, height: 1000 })
+  const laneUrl = projectId => `${portalUrl}?view=harbor-review&organization=${developer.project.organizationId}&project=${projectId}&district=workshop-lane&scale=district`
+  const workshopMarker = projectId => growthPage.locator(`button[data-project-id="${projectId}"]`)
+  async function captureLane(file) {
+    await growthPage.evaluate(() => Promise.all(Array.from(document.images, image => image.decode())))
+    await growthPage.screenshot({ path: resolve(directory, file), animations: 'disabled' })
+  }
+  await growthPage.goto(laneUrl(developer.project.id))
+  const originalWorkshop = workshopMarker(developer.project.id)
+  await originalWorkshop.waitFor()
+  assert.equal(await originalWorkshop.getAttribute('data-site'), 'workshop')
+  assert.equal(await growthPage.locator('button[data-project-id]').count(), 1)
+  await captureLane('harbor-before-project.png')
   const configured = await saveFromBrowser(projectsPath, 'Create project')
+  await growthPage.reload()
+  const newWorkshop = workshopMarker(configured.id)
+  await newWorkshop.waitFor()
+  assert.equal(await originalWorkshop.getAttribute('data-site'), 'workshop')
+  assert.equal(await newWorkshop.getAttribute('data-site'), 'secondWorkshop')
+  await captureLane('harbor-after-project.png')
+  await newWorkshop.click()
+  await growthPage.getByRole('button', { name: 'Open workbench', exact: true }).click()
+  await growthPage.getByRole('heading', { name: configured.name, exact: true }).waitFor()
+  assert.equal(new URL(growthPage.url()).searchParams.get('project'), configured.id)
+  await growthPage.goto(laneUrl(configured.id))
+  await newWorkshop.waitFor()
+  assert.equal(await newWorkshop.getAttribute('data-site'), 'secondWorkshop')
+  assert.equal(await originalWorkshop.getAttribute('data-site'), 'workshop')
+
 
   assert.equal((await developer.context.request.get(portalUrl + managePath)).status(), 403)
   assert.equal((await contoso.context.request.get(portalUrl + managePath)).status(), 404)
@@ -1173,6 +1202,11 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal((await developer.context.request.get(accessPath)).status(), 404)
   assert.equal((await developer.context.request.get(developer.api + '/operations/' + publishId)).status(), 404)
   assert.deepEqual(await (await developer.context.request.get(portalUrl + '/api/projects')).json(), [])
+  await growthPage.reload()
+  await growthPage.getByRole('button', { name: 'Sign out', exact: true }).waitFor()
+  assert.equal(await growthPage.locator('button[data-project-id]').count(), 0)
+  await growthPage.close()
+
   assert.equal((await command(developer, redeemPath, { token: additionalOwnerInvite.token })).status(), 410)
   console.log(`${provider}: membership roles, build and publish permissions, invitation revocation, and tenant access removal passed.`)
 
