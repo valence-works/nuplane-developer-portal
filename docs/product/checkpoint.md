@@ -12,6 +12,16 @@ The [decision](decisions/0004-connected-monitoring.md) records the approved netw
 
 **Architecture.** The [review at `b2cca6a`](decisions/0003-deployment-change-preview.md) traces which placement, approval and template evidence can be reused. The [server projection](../../src/Portal/HttpMonitoringPreviewV1.cs) resolves a single authorized snapshot. Both surfaces display the endpoint, artifact and storage requirements that still need verification. Choosing an existing monitor preserves its storage. The next decision is how to authorize and recover individual confirmed actions in [#50](https://github.com/valence-works/packboat/issues/50). [API checks](../../tests/deployment-preview-api.mjs) · [Signed-in browser scenario](../../tests/deployment-preview-browser.mjs)
 
+**Staging review.** [PR #74](https://github.com/valence-works/packboat/pull/74) shipped in [`c07958f3`](https://github.com/valence-works/packboat/commit/c07958f3e1a5add211f96f46afb3bcf154ac2962). The portal revision was healthy and served 100% of staging traffic. A signed-in owner reviewed adding HTTP monitoring to **Hello service** in **Harbor staging**. Both views reopened the same plan. Selecting the application, proposed monitor and connection opened their respective inspector steps. Across review and navigation, the browser made zero API writes. Before and after the review, the saved placements, registration, deployment history and observed application revision matched. The existing application's declared route returned HTTP 200.
+
+**Qualification.** Both Linux AMD64 database lanes passed the [implementation PR on GitHub Actions](https://github.com/valence-works/packboat/actions/runs/46955514751). The reviewed head and merged release have identical Git trees. Full SQLite and SQL Server scenarios also passed in independent local checkouts of the reviewed head, including explicit refresh after a source revision changes, a detached monitor and cross-organization denial. [Resulting-main run](https://github.com/valence-works/packboat/actions/runs/46957567641)
+
+**Review the screens.** In Harbor, select the dashed monitor or its connection. In Workbench, find what must happen before the monitor can check the application and what happens to its saved history on replacement. These captures show the running staging portal. [Compact Harbor capture](../reviews/handcrafted-portal/monitoring-preview-compact-harbor.jpg) · [API contract](../api/connected-system.md#review-adding-an-http-monitor)
+
+![Harbor staging with Hello service, a proposed monitor and retained storage, and the change inspector](../reviews/handcrafted-portal/monitoring-preview-harbor.jpg)
+
+![The same change in Workbench with ordered actions, storage retention, credential policy and outstanding requirements](../reviews/handcrafted-portal/monitoring-preview-workbench.jpg)
+
 ## Previous staging release · 2 December 2026
 
 **Running revision.** Staging serves [`d7a8f85`](https://github.com/valence-works/packboat/commit/d7a8f85f1558b1969edfab4f05a86adde83c52dc), including the environment and service map, resource registration, package library and profile composer, and [the Berth completion fix](https://github.com/valence-works/packboat/pull/70). The portal and worker reached Healthy, and the portal received all staging traffic.
