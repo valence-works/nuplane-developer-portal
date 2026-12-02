@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><AssemblyName>Nuplane.Portal.Persistence</AssemblyName></PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Templates/*.json" LogicalName="Templates.%(Filename)%(Extension)" />
     <PackageReference Include="Azure.Identity" />
     <PackageReference Include="Azure.Storage.Blobs" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
