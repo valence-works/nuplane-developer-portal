@@ -188,14 +188,26 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
       <h2 className="pb-entity-heading"><EntityIcon kind="feed" size={36}/>Package library</h2>
       {libraryError ? <p className="notice mt-3" role="alert">{libraryError}</p> : packages ?
         packages.length > 0 ? <ul className="mt-2 divide-y divide-line">
-          {packages.map(pkg => <li key={pkg.id} className="grid gap-2 py-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <EntityIcon kind="package" size={39}/><strong className="mr-auto wrap-anywhere">{pkg.packageId} <code>{pkg.version}</code></strong>
-              {canBuild && <button type="button" className="secondary" disabled={busy} onClick={() => void run('Plan', () => post(`/plans/${pkg.id}`))}
-                aria-label={`Plan from ${pkg.packageId} ${pkg.version}`}>Plan from package</button>}
+          {packages.map(pkg => <li key={pkg.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2 py-4 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+            <EntityIcon kind="package" size={39}/>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h3 className="text-lg font-semibold wrap-anywhere">{pkg.title}</h3>
+                <span className="text-xs text-muted wrap-anywhere">Version {pkg.version}</span>
+              </div>
+              {pkg.description && <p className="mt-1 max-w-prose whitespace-pre-line text-sm wrap-anywhere">{pkg.description}</p>}
+              <details className="mt-2">
+                <summary className="w-fit">Technical details</summary>
+                <dl className="mt-2 grid max-w-prose gap-y-1 text-sm sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-4">
+                  <dt className="text-muted">Package ID</dt><dd><code className="wrap-anywhere">{pkg.packageId}</code></dd>
+                  <dt className="text-muted">Source</dt><dd className="wrap-anywhere">{pkg.sourceFeed || 'Uploaded archive'}</dd>
+                  <dt className="text-muted">SHA-512 checksum</dt><dd><code className="text-xs wrap-anywhere">{pkg.sha512}</code></dd>
+                </dl>
+              </details>
             </div>
-            <p className="wrap-anywhere text-sm text-muted">{pkg.sourceFeed || 'Uploaded archive'}</p>
-            <code className="wrap-anywhere text-xs text-muted" aria-label="SHA-512 checksum">SHA-512 {pkg.sha512}</code>
+            {canBuild && <button type="button" className="secondary col-start-2 justify-self-start sm:col-start-3" disabled={busy}
+              onClick={() => void run('Plan', () => post(`/plans/${pkg.id}`))}
+              aria-label={`Plan from package ${pkg.title}, version ${pkg.version}`}>Plan from package</button>}
           </li>)}
         </ul> : <EmptyState title="No packages in this project yet." icon="package"/> : <p className="mt-2" role="status">Loading packages…</p>}
     </section>

@@ -1050,7 +1050,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(await managed.page.getByLabel('Version', { exact: true }).inputValue(), '0.1.0')
   await managed.page.getByRole('button', { name: 'Review feed build plan' }).click()
   const stale = await waitNewOperation(managed, null)
-  await waitStatus(managed, stale)
+  const importedPlan = await waitStatus(managed, stale)
   await managed.page.getByText(repositoryHost + '/workspace/initial', { exact: true }).waitFor()
 
   async function setDestination(repository) {
@@ -1063,9 +1063,30 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await managed.page.reload()
   await managed.page.getByText('Project settings changed. Review a new plan before building.').waitFor()
   assert.ok(await managed.page.getByRole('button', { name: 'Build image' }).isDisabled())
+  // Simulate a version registered before the package library stored manifest metadata.
+  assert.match(importedPlan.packageId, /^[0-9a-f-]{36}$/i)
+  const clearMetadata = `UPDATE Packages SET Title = NULL, Description = NULL
+    WHERE Id = '${importedPlan.packageId.toUpperCase()}' AND Title = 'Hello endpoint' AND Description IS NOT NULL`
+  if (sql) {
+    assert.match(sqlQuery('USE NuplanePortal; ' + clearMetadata), /\(1 rows affected\)/)
+  } else {
+    const { DatabaseSync } = await import('node:sqlite')
+    const db = new DatabaseSync(sqlite)
+    try { assert.equal(db.prepare(clearMetadata).run().changes, 1) }
+    finally { db.close() }
+  }
   await electedNav.getByRole('link', { name: 'Packages', exact: true }).click()
-  await managed.page.getByLabel('SHA-512 checksum').waitFor()
-  await managed.page.getByRole('button', { name: 'Plan from acme.hello 0.1.0' }).click()
+  const library = managed.page.getByRole('region', { name: 'Package library' })
+  const packageRow = library.getByRole('listitem').filter({ has: managed.page.getByRole('heading', { name: 'Hello endpoint' }) })
+  await packageRow.getByText('Adds a greeting at /hello to a CShells host.').waitFor()
+  assert.ok(await packageRow.getByText('Version 0.1.0', { exact: true }).isVisible())
+  const checksum = packageRow.getByText('SHA-512 checksum', { exact: true })
+  assert.equal(await checksum.isVisible(), false)
+  await packageRow.getByText('Technical details').click()
+  await checksum.waitFor()
+  assert.ok(await packageRow.getByText('acme.hello', { exact: true }).isVisible())
+  assert.ok(await packageRow.getByText(feedOrigin + '/workspace/v3/index.json', { exact: true }).isVisible())
+  await packageRow.getByRole('button', { name: 'Plan from package Hello endpoint, version 0.1.0' }).click()
   const reviewed = await waitNewOperation(managed, stale)
   await waitStatus(managed, reviewed)
   const approved = await managed.context.request.get(managed.api + '/operations/' + reviewed + '/inputs')
