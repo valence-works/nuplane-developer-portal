@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { proveAzureProvisioning } from './azure-provisioning.mjs'
 import { proveHarborContext } from './harbor-context.mjs'
 import { provePortalWorld } from './portal-world.mjs'
+import { proveHarborLaunchHistory } from './harbor-launch-history.mjs'
 import { proveWorkshopBuild } from './workshop-build.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -241,8 +242,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   feedOrigin = `http://127.0.0.1:${feed.address().port}`
   await checkHttp(issuer + '/.well-known/openid-configuration')
   const releaseVerification = resolve(directory, 'release-verification.txt')
-  start('Runner', runnerPort, { ...common, Runner__Registry: repositoryHost,
-    ...(cloud ? {} : { Testing__ReleaseVerificationFile: releaseVerification }) })
+  const runnerEnv = { ...common, Runner__Registry: repositoryHost,
+    ...(cloud ? {} : { Testing__ReleaseVerificationFile: releaseVerification }) }
+  let runner = start('Runner', runnerPort, runnerEnv)
   await checkHttp(runnerUrl + '/health')
   const workspaceKey = randomBytes(32).toString('base64')
   start('Portal', portalPort, {
@@ -870,6 +872,19 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     await until(async () => (await readLaunchJson(developer, berthApi)).run?.status === status, `Second launch did not reach ${status}`)
   }
   assert.equal(docker('ps', '-aq', '--filter', 'id=' + secondRun.containerId), '')
+
+  await proveHarborLaunchHistory({ developer, outsider: contoso, portalUrl, reviewedLaunch, image, docker, containers, until,
+    evidenceDirectory: directory,
+    stopRunner: async () => {
+      const stopped = new Promise(done => runner.once('exit', done))
+      runner.kill('SIGTERM')
+      await stopped
+    },
+    startRunner: async () => {
+      runner = start('Runner', runnerPort, runnerEnv)
+      await checkHttp(runnerUrl + '/health')
+    },
+  })
 
   await proveWorkshopBuild(contoso, resolve(directory, 'Acme.Hello.0.1.0.nupkg'), waitNewOperation, waitStatus, localImages)
 
