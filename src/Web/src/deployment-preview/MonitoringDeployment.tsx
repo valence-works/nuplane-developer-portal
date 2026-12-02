@@ -162,7 +162,7 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
     <aside className="pb-panel dp-inspector"><h2>{status === 'Reviewed' ? 'Review and approve' : 'Deployment progress'}</h2>
       <p role="status"><strong>{status}</strong>{status !== 'Reviewed' && ' · ' + steps.filter(s => s.state === 'Succeeded').length + ' of ' + steps.length + ' actions completed'}</p>
       {record.detail && <p>{record.detail}</p>}
-      {record.canRenew && <p>Fresh owner approval is required to continue. Review the application, route and retained history for this execution.</p>}
+      {record.canRenew && <p>Fresh owner approval is required to continue. Packboat will keep the existing storage and completed action receipts.</p>}
       {record.reapprovedUtc && <p>Approval renewed {new Date(record.reapprovedUtc).toLocaleString()}</p>}
       {canManage && (record.canRenew || status === 'Reviewed' || (needsRecovery && record.canResume)) && <button className="primary" type="button" disabled={busy || !!loadError} onClick={() => void act()}>
         {record.canRenew ? renewal?.id === id ? 'Approve continued monitoring' : 'Review continued monitoring' : status === 'Reviewed' ? ticket ? 'Approve deployment' : 'Refresh review' : 'Reconcile and resume'}</button>}

@@ -496,7 +496,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await provePortalWorld(developer.context, developer.project, portalUrl)
   const opId = page => new URL(page.url()).searchParams.get('operation')
   const proveAuthority = (projectLaunch = null) => import('./monitoring-authority.mjs').then(({proveMonitoringAuthority}) =>
-    proveMonitoringAuthority({ owner, developer, portalUrl, project:developer.project, externalDraft, projectLaunch, docker, directory, until, dispatchGate }))
+    proveMonitoringAuthority({ owner, developer, portalUrl, project:developer.project, externalDraft, projectLaunch, docker, directory, until, dispatchGate, repositoryHost, localImages }))
   if (process.argv.includes('--monitoring-authority')) { await proveAuthority(); break qualification }
   if (process.argv.includes('--monitoring')) {
     let runtimeWorker = worker

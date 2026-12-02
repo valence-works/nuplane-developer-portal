@@ -214,8 +214,10 @@ internal static class MonitoringEndpoints
         var plan = PortalJson.Decode<MonitoringPlan>(record.Plan);
         var actor = Actor(http);
         var renewing = record.ApprovedUtc != null;
-        if (renewing && await db.Memberships.AnyAsync(m => m.OrganizationId == org && m.Id == record.RequestedBy &&
-            m.Role == MembershipRole.Owner && m.OwnerGeneration == record.ApprovedOwnerGeneration, ct))
+        var acceptedApprovals = db.MonitoringExecutions.Where(e => e.OrganizationId == org && e.Id == id && e.ApprovedUtc != null &&
+            db.Memberships.Any(m => m.OrganizationId == org && m.Id == e.RequestedBy &&
+                m.Role == MembershipRole.Owner && m.OwnerGeneration == e.ApprovedOwnerGeneration));
+        if (renewing && await acceptedApprovals.AnyAsync(ct))
             return Results.Accepted(value: new { record.Id });
         if (renewing && !CanRenew(record, plan, actor)) throw new ReviewProblem("The original approver must review this execution again.");
         if (string.IsNullOrEmpty(approval.Ticket)) throw new ReviewProblem("Review the current plan before approving.");
@@ -245,7 +247,7 @@ internal static class MonitoringEndpoints
             var observed = await client.InspectMonitoringAsync<ActionObservation>(plan, action.Id + "/inspect", ct);
             if (observed?.State != "Absent")
             {
-                if (await db.MonitoringExecutions.AnyAsync(e => e.OrganizationId == org && e.Id == id && e.ApprovedUtc != null, ct))
+                if (await acceptedApprovals.AnyAsync(ct))
                     return Results.Accepted(value: new { record.Id });
                 throw new ReviewProblem("A proposed resource already exists or could not be verified. Review the target.");
             }
@@ -254,7 +256,7 @@ internal static class MonitoringEndpoints
             .ExecuteUpdateAsync(set => set.SetProperty(e => e.ApprovedUtc, DateTime.UtcNow).SetProperty(e => e.RequestedBy, actor.Id)
                 .SetProperty(e => e.ApprovedOwnerGeneration, actor.OwnerGeneration)
                 .SetProperty(e => e.Status, "Pending").SetProperty(e => e.Revision, e => e.Revision + 1), ct);
-        if (accepted == 0 && !await db.MonitoringExecutions.AnyAsync(e => e.OrganizationId == org && e.Id == id && e.ApprovedUtc != null, ct))
+        if (accepted == 0 && !await acceptedApprovals.AnyAsync(ct))
             throw new ReviewProblem("The placement or your permissions changed before confirmation. Review again.");
         return Results.Accepted(value: new { record.Id });
     }
@@ -266,12 +268,12 @@ internal static class MonitoringEndpoints
         if (record.ApprovedUtc == null || record.Status == "NeedsReview") throw new ReviewProblem("Review the current application and target before deploying.");
         if (record.RequestedBy != Actor(http).Id) throw new ReviewProblem("Only the owner who approved this deployment can resume it.");
         var owners = MonitoringContract.AuthorizedOwners(db, PortalJson.Decode<MonitoringPlan>(record.Plan), record);
-        if (!await owners.AnyAsync(ct)) throw new ReviewProblem("The approval or placement changed. Review again before continuing.");
-        var resumed = await db.MonitoringExecutions.Where(e => e.OrganizationId == org && e.Id == id && e.Revision == record.Revision &&
-                owners.Any() && (e.Status == "Failed" || e.Status == "Uncertain"))
+        var eligible = db.MonitoringExecutions.Where(e => e.OrganizationId == org && e.Id == id && owners.Any());
+        var resumed = await eligible.Where(e => e.Revision == record.Revision && (e.Status == "Failed" || e.Status == "Uncertain"))
             .ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, "Pending").SetProperty(e => e.Detail, (string?)null)
                 .SetProperty(e => e.Revision, e => e.Revision + 1), ct);
-        if (resumed == 0 && record.Status is ("Failed" or "Uncertain")) throw new ReviewProblem("The deployment changed. Read the current receipt.");
+        if (resumed == 0 && !await eligible.AnyAsync(e => e.Status == "Pending" || e.Status == "Executing" || e.Status == "Succeeded", ct))
+            throw new ReviewProblem("The approval or placement changed. Read the current receipt.");
         return Results.Accepted(value: new { record.Id });
     }
 }

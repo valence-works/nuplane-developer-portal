@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-export async function proveMonitoringAuthority({owner,developer,portalUrl,project,externalDraft,projectLaunch,docker,directory,until,dispatchGate}) {
+export async function proveMonitoringAuthority({owner,developer,portalUrl,project,externalDraft,projectLaunch,docker,directory,until,dispatchGate,repositoryHost,localImages}) {
   const org = project.organizationId, api = portalUrl + '/api/orgs/' + org
   const system = api + '/system', runtime = api + '/runtime', directBerth = runtime + '/berth'
   const originalBerth = projectLaunch?.berthApi ?? directBerth
@@ -22,14 +21,14 @@ export async function proveMonitoringAuthority({owner,developer,portalUrl,projec
   const put = (url,data,status = 200) => json(call(owner,'put',url,data),status)
   const report = []
   const active = new Map(), fingerprints = []
-  let gate
+  let gate, replacementDraft
 
   async function launch(berth, original) {
     const id = randomUUID()
     if (original && projectLaunch) {
       await post(berth,{id,publicationId:projectLaunch.publicationId,containerPort:projectLaunch.port,appPath:path},202)
     } else {
-      const draft = {...externalDraft,id,name:'Repair proof registry',containerPort:5000,appPath:'/v2/'}
+      const draft = {...(original ? externalDraft : replacementDraft),id,name:original ? 'Original proof application' : 'Replacement request counter'}
       const review = await post(runtime + '/review',draft)
       await post(berth,{...draft,review},202)
     }
@@ -69,10 +68,34 @@ export async function proveMonitoringAuthority({owner,developer,portalUrl,projec
   }
   const history = monitor => JSON.parse(docker('exec',monitor,'python','-IBc',
     "import sqlite3,json; db=sqlite3.connect('file:/history/history.db?mode=ro',uri=True); print(json.dumps([db.execute('select * from samples order by id limit 1').fetchone(),db.execute('select max(id) from samples').fetchone()[0]]))"))
-  function accessLines(id) {
-    const log = spawnSync('docker',['logs',id],{encoding:'utf8'})
-    assert.equal(log.status,0)
-    return (log.stdout + log.stderr).split('\n').filter(line => /"[A-Z]+ \S+ HTTP\/1\.[01]"/.test(line))
+  async function prepareCounter(plan) {
+    const folder = join(directory,'replacement-counter'), reference = 'repair-' + randomUUID()
+    await mkdir(folder)
+    const port = plan.endpoint.port
+    await writeFile(join(folder,'server.py'), `import json, sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200 if self.path == sys.argv[2] else 404)
+        self.end_headers()
+
+    def log_request(self, code, size=None):
+        print(json.dumps(dict(method=self.command, path=self.path, status=code,
+                              control=self.headers.get("User-Agent") == "Packboat-count-control")), flush=True)
+
+ThreadingHTTPServer(("0.0.0.0", int(sys.argv[1])), Handler).serve_forever()
+`)
+    await writeFile(join(folder,'Dockerfile'), 'FROM ' + plan.template.image + '\nCOPY server.py /server.py\nENTRYPOINT ' +
+      JSON.stringify(['python','-IBu','/server.py',String(port),path]) + '\n')
+    const tag = repositoryHost + '/' + externalDraft.repository + ':' + reference
+    localImages.push(tag)
+    docker('build','--network=none','-q','-t',tag,folder)
+    docker('push',tag)
+    return {...externalDraft,reference,containerPort:port,appPath:path}
+  }
+  function accessLog(id) {
+    return docker('logs',id).split('\n').filter(Boolean).map(line => JSON.parse(line))
   }
 
   try {
@@ -120,6 +143,7 @@ export async function proveMonitoringAuthority({owner,developer,portalUrl,projec
         assert.equal(installed.id,review.id)
         assert.equal(installed.fingerprint,review.fingerprint)
       }
+      replacementDraft ??= await prepareCounter(installed.plan)
       const relay = installed.steps.find(s => s.id === 'connect').providerId, monitor = installed.steps.find(s => s.id === 'monitor').providerId
       const stamp = id => docker('inspect','--format','{{.Created}} {{.State.StartedAt}} {{.RestartCount}}',id)
       const monitorTime = stamp(monitor), first = history(monitor)[0]
@@ -161,10 +185,14 @@ export async function proveMonitoringAuthority({owner,developer,portalUrl,projec
       if (!projectLaunch) await retire(originalBerth)
       const replacement = await launch(directBerth,false)
       assert.notEqual(replacement.containerId,original.containerId)
-      // One marked control verifies the replacement's access logger on the exact route, including 404 routes.
+      assert.equal(replacement.launch.containerPort,installed.plan.endpoint.port)
+      assert.equal(replacement.launch.appPath,path)
+      // Verify a live listener at exactly the approved port and route before releasing the held response.
       const positive = await fetch('http://127.0.0.1:' + replacement.hostPort + path,{headers:{'User-Agent':'Packboat-count-control'}})
+      assert.equal(positive.status,200)
       await positive.arrayBuffer()
-      await until(() => accessLines(replacement.containerId).some(line => line.includes('Packboat-count-control') && line.includes('"GET ' + path + ' HTTP/1.1"')),'The request counter missed its positive control')
+      const control = {method:'GET',path,status:200,control:true}
+      await until(() => accessLog(replacement.containerId).some(request => request.control),'The request counter missed its positive control')
       await put(system + '/placements/' + application,{...placement,projectId:null,localLaunchId:replacement.launch.id,
         target:opt.target.id,expectedRevision:installed.plan.placementRevision})
       assert.equal((await get(system + '/monitoring/options?application=' + application)).launch,replacement.launch.id)
@@ -184,11 +212,11 @@ export async function proveMonitoringAuthority({owner,developer,portalUrl,projec
       assert.equal(stamp(relay),heldStamp)
       assert.equal(docker('inspect','--format','{{.HostConfig.NetworkMode}}',relay),'container:' + original.containerId)
       assert.equal((await get(url)).connectionState,'NeedsReview')
-      const lines = accessLines(replacement.containerId)
-      assert.equal(lines.length,1,lines.join('\n'))
+      const requests = accessLog(replacement.containerId)
+      assert.deepEqual(requests,[control])
       const originalStillRunning = !!projectLaunch && docker('inspect','--format','{{.State.Running}}',original.containerId) === 'true'
       if (projectLaunch) assert.ok(originalStillRunning,'The old instance must remain live during placement reassignment')
-      report.push({boundary,execution:review.id,authority,original:original.containerId,replacement:replacement.containerId,
+      report.push({boundary,execution:review.id,port:installed.plan.endpoint.port,path,requests,authority,original:original.containerId,replacement:replacement.containerId,
         originalStillRunning,
         relay,relayState,monitor,monitorTime,retainedSample:first,additionalSamples:history(monitor)[1]-startCount,
         completedReceipts:installed.steps,replacementControlRequests:1,replacementProbes:0,connectionState:suspended.connectionState})

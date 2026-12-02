@@ -54,7 +54,7 @@ internal static class MonitoringConnectionService
 
         // Publish the attachment receipt and its state together. A late reply cannot describe a moved
         // placement as Bound or overwrite a newer worker's reservation or fresh owner approval.
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
         var state = observation.State;
         if (state != "NeedsReview" && await eligible.ExecuteUpdateAsync(set => set.SetProperty(e => e.ConnectionState, state)
             .SetProperty(e => e.NextConnectionCheckUtc, DateTime.UtcNow.AddSeconds(12)).SetProperty(e => e.Revision, e => e.Revision + 1), ct) == 1)
