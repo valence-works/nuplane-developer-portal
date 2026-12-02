@@ -1,6 +1,6 @@
 # Packboat application review
 
-These are browser captures of the signed-in local application. The main walkthrough uses Acme Engineering. The stopped Berth and project-growth sequence use the isolated Pilot Engineering end-to-end fixture. The same navigation, entity artwork and project context carry across World, Harbor, Workbench and Marketplace. The owner approved these implementation screens on 2 December 2026. World is the signed-in entry point. [Review pull request](https://github.com/valence-works/packboat/pull/30) · [Visual milestone](https://github.com/valence-works/packboat/issues/17)
+These are browser captures of the signed-in local application. The main walkthrough uses Acme Engineering. The stopped Berth and project-growth sequence use the isolated Pilot Engineering end-to-end fixture. The same navigation, entity artwork and project context carry across World, Harbor, Workbench and Marketplace. The owner approved these implementation screens on 2 December 2026. Workspace members enter World after signing in. Operators without an organization open organization setup. [Review pull request](https://github.com/valence-works/packboat/pull/30) · [Visual milestone](https://github.com/valence-works/packboat/issues/17)
 
 ## World
 
