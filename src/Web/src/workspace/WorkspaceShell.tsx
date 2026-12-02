@@ -43,14 +43,16 @@ export function WorkspaceShell({ session, organization, organizations, projects,
   const label = (isConnectedView(route.view) ? 'Connected services' : sceneLabels[route.view])
     ?? projectNavigation.find(item => item.view === route.view)?.label ?? sections.find(item => item.view === route.view)?.label ?? 'Projects'
   const canManageAccess = session.canProvisionOrganizations || organization?.role === 'Owner'
+  const inspectingRun = isConnectedView(route.view)
   const topLinks: {label: string; view: WorkspaceView; current: boolean}[] = [
     {label:'World',view:'world',current:route.view==='world'},
-    ...(project ? [{label:'Harbor',view:'harbor-review' as const,current:route.view==='harbor-review' || route.view==='harbor-change-preview' || route.view==='harbor-connected-services'}] : []),
-    {label:'Business map',view:'business-map',current:route.view==='business-map' || route.view==='business-connected-services'},
-    {label:'Workbench',view:project?'project':'projects',current:inProject || route.view==='connected-services' || route.view==='deployment-preview' || route.view==='system-configuration' || sections.some(item => item.view === route.view)},
+    ...(project || inspectingRun ? [{label:'Harbor',view:inspectingRun ? 'harbor-connected-services' as const : 'harbor-review' as const,current:route.view==='harbor-review' || route.view==='harbor-change-preview' || route.view==='harbor-connected-services'}] : []),
+    {label:'Business map',view:inspectingRun ? 'business-connected-services' : 'business-map',current:route.view==='business-map' || route.view==='business-connected-services'},
+    {label:'Workbench',view:inspectingRun ? 'connected-services' : project?'project':'projects',current:inProject || route.view==='connected-services' || route.view==='deployment-preview' || route.view==='system-configuration' || sections.some(item => item.view === route.view)},
     {label:'Marketplace',view:'marketplace',current:route.view==='marketplace'},
   ]
   function navigateTo(view: WorkspaceView): WorkspaceLocation {
+    if (isConnectedView(view)) return { ...route, view }
     if (view === 'deployments') return { view, organization: route.organization }
     return { view, organization: route.organization, project: project?.id, environment: route.environment, business: route.business }
   }

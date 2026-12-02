@@ -10,7 +10,7 @@ import './connected-services.css'
 
 const services = {
   orchard: { name: 'Orchard Core', role: 'CMS application', icon: 'project', art: 'workshop', lot: 'workshop' },
-  postgres: { name: 'PostgreSQL', role: 'Application database', icon: 'database', art: 'archive', lot: 'supply' },
+  postgres: { name: 'PostgreSQL', role: 'Application database', icon: 'database', art: 'archive', lot: 'secondWorkshop' },
   kuma: { name: 'Uptime Kuma', role: 'HTTP monitor', icon: 'endpoint', art: 'runner', lot: 'yard' },
 } as const
 type Service = keyof typeof services
@@ -52,7 +52,7 @@ function useObservation<T>(path: string | undefined, revision: number, scope = '
   return result?.key === key ? result : undefined
 }
 
-const district = buildDistrict(initialDistrict(), { supply: true })
+const district = buildDistrict(initialDistrict(), { secondWorkshop: true })
 const sites: MapSite[] = keys.map(key => {
   const item = services[key]
   return { placement: district.facilities.find(f => f.id === item.lot)!, title: item.name, label: item.name, description: '', artwork: item.art }
@@ -87,7 +87,7 @@ function Workbench({ run, ...selection }: SelectionProps & { run: Run }) {
 function Business({ route, ...selection }: SelectionProps & { route: string }) {
   return <section aria-label="Recorded dependencies" className="pb-panel cs-deps"><h2>Service relationships</h2>
     <p>Dependencies exercised on the recorded Docker target.</p>
-    <div className="cs-diagram">
+    <div className="cs-diagram" role="group" aria-label="Uptime Kuma checks Orchard Core over HTTP. Orchard Core uses PostgreSQL.">
       <ServiceButton id="kuma" {...selection}/>
       <div className="cs-edge"><span>Checks HTTP</span><code>GET {route}</code><i aria-hidden="true"/></div>
       <ServiceButton id="orchard" {...selection}/>
