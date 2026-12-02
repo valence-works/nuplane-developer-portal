@@ -25,6 +25,21 @@ function jsonObject(source: string): Fields | undefined {
   } catch { /* The raw editor can hold partial JSON. */ }
 }
 
+function featureMap(value: Json | undefined): Fields | undefined {
+  if (!Array.isArray(value)) return value === undefined || value && typeof value === 'object' ? fields(value) : undefined
+  const entries: [string, Json][] = []
+  for (const item of value) {
+    if (typeof item === 'string') { entries.push([item, true]); continue }
+    const props = fields(item)
+    const key = actualKey(props, 'Name')
+    if (typeof props[key] !== 'string') return undefined
+    const config = Object.fromEntries(Object.entries(props).filter(([k]) => k !== key))
+    const wrapper = actualKey(config, 'Settings')
+    entries.push([props[key], Object.keys(config).length === 1 && Object.hasOwn(config, wrapper) ? config[wrapper] : config])
+  }
+  return Object.fromEntries(entries)
+}
+
 export function removeFeatures(settings: string, ids: string[]): string {
   const root = jsonObject(settings)
   if (!root || !ids.length) return settings
@@ -32,8 +47,11 @@ export function removeFeatures(settings: string, ids: string[]): string {
   const shells = fields(cshells[actualKey(cshells, 'Shells')])
   for (const entry of Object.values(shells)) {
     const shell = fields(entry)
-    const features = fields(shell[actualKey(shell, 'Features')])
+    const key = actualKey(shell, 'Features')
+    const features = featureMap(shell[key])
+    if (!features || !ids.some(id => Object.hasOwn(features, actualKey(features, id)))) continue
     for (const id of ids) delete features[actualKey(features, id)]
+    shell[key] = features
   }
   return JSON.stringify(root, null, 2)
 }
@@ -69,7 +87,9 @@ export function FeatureSettings({ groups, settings, onChange }: {
   const name = names.includes(pickedShell) ? pickedShell : names[0] ?? 'default'
   const shell = fields(shells[name])
   const featureKey = actualKey(shell, 'Features')
-  const features = fields(shell[featureKey])
+  const map = featureMap(shell[featureKey])
+  const features = map ?? {}
+  const guided = root && map && !Array.isArray(cshells[shellsKey])
   function changeFeature(id: string, value: Json) {
     onChange(JSON.stringify({ ...root, [cshellsKey]: { ...cshells, [shellsKey]: { ...shells, [name]: {
       ...shell, [featureKey]: { ...features, [id]: value },
@@ -87,17 +107,17 @@ export function FeatureSettings({ groups, settings, onChange }: {
         const id = actualKey(features, f.id)
         const entryKey = JSON.stringify([name, id])
         const current = Object.hasOwn(features, id) ? features[id] : undefined
-        const enabled = current === true || typeof current === 'object' && current !== null
+        const enabled = current === true || typeof current === 'string' && current.toLowerCase() === 'true' || typeof current === 'object' && current !== null
         const config = fields(current)
         return <div key={id} className="grid gap-2 rounded border border-line p-3">
-          <label className="flex items-center gap-2"><input type="checkbox" checked={enabled} disabled={!root}
+          <label className="flex items-center gap-2"><input type="checkbox" checked={enabled} disabled={!guided}
             onChange={e => {
               if (enabled && current !== undefined) remembered.current.set(entryKey, current)
               changeFeature(id, e.target.checked ? remembered.current.get(entryKey) ?? true : false)
             }} />{f.displayName || id}</label>
           {f.description && <p className="text-sm text-muted">{f.description}</p>}
           {f.dependencies?.some(d => !d.optional) && <p className="text-sm">Requires {f.dependencies.filter(d => !d.optional).map(d => d.featureId).join(', ')}</p>}
-          {enabled && f.settings?.map(s => {
+          {guided && enabled && f.settings?.map(s => {
             if (s.secret) return <p key={s.name} className="text-sm">{s.displayName || s.name} is supplied at runtime.</p>
             const label = s.displayName || s.name
             const settingKey = actualKey(config, s.name)
@@ -118,7 +138,7 @@ export function FeatureSettings({ groups, settings, onChange }: {
                 required={s.required} value={value == null ? '' : String(value)}
                 onChange={e => set(numeric ? e.target.value === '' ? undefined : e.target.valueAsNumber : e.target.value)} /></label>
           })}
-          {enabled && !f.settings?.length && <details><summary>Feature configuration JSON</summary>
+          {guided && enabled && !f.settings?.length && <details><summary>Feature configuration JSON</summary>
             <JsonSetting label={id + ' settings'} value={config} change={v => changeFeature(id, v ?? true)}/></details>}
         </div>
       })}
