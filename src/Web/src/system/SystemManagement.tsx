@@ -58,12 +58,15 @@ function PlacementForm({ org, projects, serviceId, environmentId, current, save 
 }) {
   const [project, setProject] = useState(current?.projectId ?? (current?.localLaunchId ? 'direct' : ''))
   const [direct, setDirect] = useState<{available:boolean; target?:string; launch?:string; name?:string}>()
+  const [directLookup, retryDirect] = useState(0), [directError, setDirectError] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
+    setDirect(undefined)
+    setDirectError(false)
     request<NonNullable<typeof direct>>('/api/orgs/' + org + '/system/direct-source', {signal:controller.signal})
-      .then(value => { if (!controller.signal.aborted) setDirect(value) }).catch(() => {})
+      .then(value => { if (!controller.signal.aborted) setDirect(value) }).catch(() => { if (!controller.signal.aborted) setDirectError(true) })
     return () => controller.abort()
-  }, [org])
+  }, [org, directLookup])
   const [deployment, setDeployment] = useState(current?.deployment?.id ?? '')
   const [history, setHistory] = useState<{ project: string; operations: HostedOperation[] }>()
   const [lookup, setLookup] = useState(0), [historyError, setHistoryError] = useState('')
@@ -83,6 +86,8 @@ function PlacementForm({ org, projects, serviceId, environmentId, current, save 
     { serviceId, environmentId, projectId: project === 'direct' ? null : project, ...(project === 'direct' && { localLaunchId:direct?.launch, target:direct?.target }), hostedDeploymentId: deployment || null, expectedRevision: current?.revision ?? 0 }, 'Placement saved.') }}>
     <label className="grid min-w-0 gap-1">Image project<select className="w-full min-w-0" required value={project} onChange={e => changeProject(e.target.value)}>
       <option value="">Choose a project</option><Options rows={projects}/>{(direct?.available || project === 'direct') && <option value="direct">Organization Berth · {direct?.name || 'previous deployment'}</option>}</select></label>
+    {directError && <p role="alert">Could not read the running application in the organization Berth.{' '}
+      <button type="button" className="pb-link" onClick={() => retryDirect(n => n + 1)}>Check again</button></p>}
     <label className="grid min-w-0 gap-1">Recorded hosted deployment<select className="w-full min-w-0" value={deployment} onChange={e => setDeployment(e.target.value)}>
       <option value="">No deployment linked</option>
       {current?.deployment && project === current.projectId && !options.some(op => op.id === current.deployment?.id) && <option value={current.deployment.id}>{current.deployment.revision}</option>}

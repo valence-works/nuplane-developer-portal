@@ -1,0 +1,145 @@
+{
+  "reconnection": {
+    "replacementReview": "5622f0eb-60f7-2f70-efda-cbb5ce33478a",
+    "approvedPolicy": "ReconnectOwnedRelayAfterSameApplicationRestart",
+    "relay": {
+      "relayId": "3e7329620044f86aa025e9f31bb5e890506d560b6accb58b494db0bc92411498",
+      "networkReceipt": "sha256:ad1138be2f6ac2057512ce4fca25502a9ccca6981612bcc5548ec33934343aca",
+      "reconnectedUtc": "2026-12-02T20:52:28.596403Z"
+    },
+    "originalMonitor": "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8 2026-12-02T20:51:49.441423513Z 2026-12-02T20:51:49.601685494Z",
+    "preservedSample": "(1, '2026-12-02T20:51:49.768174+00:00', 503)",
+    "replacementDisposition": "NeedsReview"
+  },
+  "id": "b6b46b24-54eb-b008-a289-91d353c9c8e9",
+  "fingerprint": "sha256:f83976855c5895bfdf4c3e5a86e0cf21d216f06a2bc47764079fa572bb6bd214",
+  "plan": {
+    "version": 2,
+    "organization": "b15c21ce-2b79-469e-855d-39f0f6ce996d",
+    "environment": "588da2a0-e26e-41bb-8bc6-eb63270b751b",
+    "environmentRevision": 2,
+    "application": "5ad03c8b-9fbb-4c68-8b59-69655ef47815",
+    "applicationName": "Registry staging",
+    "environmentName": "Monitoring staging",
+    "placementRevision": 1,
+    "serviceRevision": 2,
+    "project": null,
+    "projectRevision": null,
+    "target": {
+      "provider": "LocalDocker",
+      "id": "19e6bad2-1960-f68c-8eea-2aba67e0b16f",
+      "platform": "linux/arm64"
+    },
+    "endpoint": {
+      "slot": "00000000-0000-0000-0000-000000000000",
+      "launch": "8186903a-eb65-495b-8d7d-d9eb2fb20120",
+      "runtimeRevision": "c2814a2c3051dec874b40e9dbcef8dfae928990f7762a83ac1da426228d5508a",
+      "digest": "127.0.0.1:37515/packboat/external/b15c21ce2b79469e855d39f0f6ce996d/registry@sha256:b777aeb050f72e9dc1f07386b780896f21824d486956c1f3507ab57a3c4d1e64",
+      "port": 5000,
+      "path": "/v2/"
+    },
+    "template": {
+      "id": "http-history",
+      "version": "1.0.0",
+      "fingerprint": "sha256:d0a2733ef442a09f46345165b14203e3a8a9ace83b4c485502e72a534d19aaed",
+      "image": "docker.io/library/python@sha256:9cf2fdca7b3dd6082fd160ff5b8664f108c7441e200018a36554b2e8028f45df"
+    },
+    "monitor": "9ade7e6d-f1c8-84de-90a6-f1d5a7a847b4",
+    "retention": "Create a dedicated volume for this application instance and retain its last 10,080 checks. Earlier deployments keep their own history.",
+    "actions": [
+      {
+        "id": "application",
+        "intent": "Reuse",
+        "title": "Verify the existing application",
+        "dependsOn": []
+      },
+      {
+        "id": "history",
+        "intent": "Create",
+        "title": "Create retained monitoring storage",
+        "dependsOn": []
+      },
+      {
+        "id": "binding",
+        "intent": "Create",
+        "title": "Create a private endpoint connection",
+        "dependsOn": []
+      },
+      {
+        "id": "monitor",
+        "intent": "Create",
+        "title": "Start the availability monitor",
+        "dependsOn": [
+          "history",
+          "binding"
+        ]
+      },
+      {
+        "id": "connect",
+        "intent": "Connect",
+        "title": "Connect the selected HTTP endpoint",
+        "dependsOn": [
+          "application",
+          "binding",
+          "monitor"
+        ]
+      }
+    ],
+    "reconnectionPolicy": "ReconnectOwnedRelayAfterSameApplicationRestart",
+    "secretReferences": []
+  },
+  "steps": [
+    {
+      "id": "application",
+      "state": "Succeeded",
+      "providerId": "c2814a2c3051dec874b40e9dbcef8dfae928990f7762a83ac1da426228d5508a",
+      "detail": null,
+      "attempts": 0,
+      "completedUtc": "2026-12-02T20:51:41.063621"
+    },
+    {
+      "id": "history",
+      "state": "Succeeded",
+      "providerId": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-history@2026-12-02T21:51:41+01:00",
+      "detail": null,
+      "attempts": 1,
+      "completedUtc": "2026-12-02T20:51:41.672882"
+    },
+    {
+      "id": "binding",
+      "state": "Succeeded",
+      "providerId": "pb-9ade7e6df1c884de90a6f1d5a7a847b4-binding@2026-12-02T21:51:48+01:00",
+      "detail": null,
+      "attempts": 1,
+      "completedUtc": "2026-12-02T20:51:48.8693"
+    },
+    {
+      "id": "monitor",
+      "state": "Succeeded",
+      "providerId": "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8",
+      "detail": null,
+      "attempts": 1,
+      "completedUtc": "2026-12-02T20:51:49.746668"
+    },
+    {
+      "id": "connect",
+      "state": "Succeeded",
+      "providerId": "3e7329620044f86aa025e9f31bb5e890506d560b6accb58b494db0bc92411498",
+      "detail": null,
+      "attempts": 2,
+      "completedUtc": "2026-12-02T20:52:12.855374"
+    }
+  ],
+  "availability": {
+    "state": "Up",
+    "observedAt": "2026-12-02T20:52:09.78399+00:00",
+    "httpStatus": 200,
+    "connection": null
+  },
+  "reconciledMonitor": "d4ba94803b11124d31a242a5913038b8c672fc55f587e31bf5f208b5190f88a8 2026-12-02T20:51:49.441423513Z 2026-12-02T20:51:49.601685494Z",
+  "preservedSample": [
+    1,
+    "2026-12-02T20:51:49.768174+00:00",
+    503
+  ]
+}

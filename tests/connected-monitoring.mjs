@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
-import { unlink, writeFile } from 'node:fs/promises'
+import { readFile, unlink, writeFile } from 'node:fs/promises'
 import { assertBindingResourcesSurvived, inspectMonitoringBinding, watchMonitoringCreates } from './monitoring-binding-proof.mjs'
 
 export async function proveMonitoring({ owner, developer, outsider, portalUrl, project, berthApi, publication, port, docker, directory, until, direct, restartWorker, signInOwner }) {
@@ -37,7 +37,7 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
   }
   const flag = name => resolve(directory, name)
   const service = randomUUID(), environment = randomUUID(), application = randomUUID(), launch = randomUUID()
-  let monitor, execution, started = false
+  let monitor, execution, activeLaunch, deploy
   try {
     let path = '/demo/hello', title = 'Customer portal', source = {projectId:project.id}
     if (direct) {
@@ -47,13 +47,17 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
       const useOrchard = orchard.compatible && orchard.storageState === 'Retained'
       const draft = useOrchard ? { id:launch, name:'Harbor Journal', version:orchard.version, contractDigest:orchard.contractDigest } :
         { ...direct, id:launch, name:'Registry staging' }
-      const resolved = await expect(await post(owner,runtime + (useOrchard ? '/templates/orchard-core/review' : '/review'),draft))
       const appPath = useOrchard ? orchard.appPath : draft.appPath
       path = useOrchard ? '/health/live' : appPath
       title = useOrchard ? 'Harbor Journal' : 'Registry'
-      await expect(await post(owner,berthApi,{...draft, review:resolved, containerPort:useOrchard ? orchard.containerPort : draft.containerPort, appPath}),202)
-    } else await expect(await post(owner, berthApi, { id:launch, publicationId:publication, containerPort:port, appPath:path }), 202)
-    started = true
+      deploy = async id => {
+        const requested = {...draft,id}
+        const resolved = await expect(await post(owner,runtime + (useOrchard ? '/templates/orchard-core/review' : '/review'),requested))
+        return expect(await post(owner,berthApi,{...requested,review:resolved,containerPort:useOrchard ? orchard.containerPort : draft.containerPort,appPath}),202)
+      }
+    } else deploy = async id => expect(await post(owner,berthApi,{id,publicationId:publication,containerPort:port,appPath:path}),202)
+    await deploy(launch)
+    activeLaunch = launch
     const run = await until(async () => { const {run} = await get(berthApi); return run?.status === 'Running' && run }, 'Monitoring application was not running')
     if (direct) {
       const current = await get(root + '/direct-source')
@@ -207,12 +211,20 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     await page.getByText('Uncertain',{exact:true}).first().waitFor()
     await capture('uncertain')
     await captureHarborReceipt('Connection unconfirmed','harbor-uncertain',current.id)
+    // Reproduce a runner exit between Docker start and recording its provider ID.
+    const compact = id => id.replaceAll('-','')
+    const journal = resolve(directory,'artifacts',compact(org),compact(reviewed.plan.endpoint.slot),'monitoring',
+      compact(environment),compact(reviewed.plan.monitor),'connect.json')
+    const claim = JSON.parse(await readFile(journal,'utf8'))
+    assert.equal(claim.receipt,relayId)
+    await writeFile(journal,JSON.stringify({...claim,receipt:null}))
     await unlink(flag('connect-unacknowledged'))
     await page.getByRole('button',{name:'Reconcile and resume'}).click()
     const success = await until(async () => {const e = await get(execution); return e.status === 'Succeeded' && e.availability?.state === 'Up' && e},'Expected surviving execution and an actual healthy HTTP sample')
     assert.deepEqual(success.steps.find(s => s.id === 'history'),failed.steps.find(s => s.id === 'history'))
     assert.equal(success.steps.find(s => s.id === 'connect').providerId,relayId)
     assert.equal(success.steps.find(s => s.id === 'connect').attempts,uncertain.steps.find(s => s.id === 'connect').attempts)
+    assert.equal(JSON.parse(await readFile(journal,'utf8')).receipt,relayId)
     assert.equal(success.canResume,false)
     assert.equal(await openRecord(owner,current.id),undefined)
     assert.equal(await openRecord(developer,current.id),undefined)
@@ -239,6 +251,8 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     await writeFile(resolve(directory,'monitoring-binding-recovery.json'),JSON.stringify(proof,null,2))
     await page.setViewportSize({width:390,height:844})
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
+    await page.getByRole('heading',{name:'Deployment progress'}).waitFor()
+    await page.getByText('Up · HTTP 200',{exact:true}).waitFor()
     await capture('mobile')
     await page.getByRole('link',{name:'Inspect connected system'}).click()
     await page.getByRole('link',{name:'View monitoring deployment'}).waitFor()
@@ -258,9 +272,25 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     await expect(await post(owner,berthApi + '/' + launch + '/stop'),202)
     await until(async () => (await get(execution)).availability?.state === 'Down','Expected monitor to outlive its observed application',60000)
     assert.equal((await get(execution)).status,'Succeeded')
+    const reconnection = await (await import('./monitoring-reconnection.mjs')).proveSameApplicationReconnection({
+      get, execution, success, run, docker, until, capture, page,
+      startSame: async () => expect(await post(owner,berthApi + '/' + launch + '/restart'),202),
+      stopAndRemove: async () => {
+        await expect(await post(owner,berthApi + '/' + launch + '/stop'),202)
+        await until(async () => (await get(berthApi)).run.status === 'Stopped','Application remained running')
+        await expect(await post(owner,berthApi + '/' + launch + '/remove'),202)
+        await until(async () => (await get(berthApi)).run.status === 'Removed','Original application was not retired')
+        activeLaunch = null
+      },
+      replace: async () => {
+        const replacement = randomUUID()
+        await deploy(replacement); activeLaunch = replacement
+        return until(async () => { const {run:current} = await get(berthApi); return current.launch.id === replacement && current.status === 'Running' && current },'Replacement did not start')
+      },
+    })
     const {id,created,startedAt} = before.monitor
     const sample = before.firstRetainedSample
-    await writeFile(resolve(directory,'monitoring-receipt.json'),JSON.stringify({id:success.id,fingerprint:success.fingerprint,
+    await writeFile(resolve(directory,'monitoring-receipt.json'),JSON.stringify({reconnection,id:success.id,fingerprint:success.fingerprint,
       plan:success.plan,steps:success.steps,availability:success.availability,reconciledMonitor:[id,created,startedAt].join(' '),
       preservedSample:[sample.id,sample.observed,sample.status]},null,2))
     console.log('Connected monitoring: scoped HTTP route, immutable reviews, owner approval, partial failure, lost acknowledgement, worker restart, retained receipts, real up/down and business map passed.')
@@ -277,10 +307,10 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
         if (ids.includes(name)) docker(type,'rm',...(type === 'container' ? ['-f'] : []),name)
       }
     }
-    if (started) {
-      await post(owner,berthApi + '/' + launch + '/stop')
+    if (activeLaunch) {
+      await post(owner,berthApi + '/' + activeLaunch + '/stop')
       await until(async () => ['Stopped','Removed'].includes((await get(berthApi)).run.status),'Test application did not stop')
-      await post(owner,berthApi + '/' + launch + '/remove')
+      await post(owner,berthApi + '/' + activeLaunch + '/remove')
       await until(async () => (await get(berthApi)).run.status === 'Removed','Test application did not retire')
     }
   }

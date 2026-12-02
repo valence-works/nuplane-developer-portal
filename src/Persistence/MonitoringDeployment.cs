@@ -13,7 +13,8 @@ public sealed record MonitoringAction(string Id, string Intent, string Title, st
 public sealed record MonitoringSecretReference(Guid OrganizationId, Guid SecretId);
 public sealed record MonitoringPlan(int Version, Guid Organization, Guid Environment, int EnvironmentRevision, Guid Application,
     string ApplicationName, string EnvironmentName, int PlacementRevision, int ServiceRevision, Guid? Project, int? ProjectRevision, ExecutionTarget Target,
-    ReviewedEndpoint Endpoint, ComponentRelease Template, Guid Monitor, string Retention, MonitoringAction[] Actions)
+    ReviewedEndpoint Endpoint, ComponentRelease Template, Guid Monitor, string Retention, MonitoringAction[] Actions,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? ReconnectionPolicy = null)
 {
     // This release supports anonymous HTTP only.
     public MonitoringSecretReference[] SecretReferences => [];
@@ -21,8 +22,11 @@ public sealed record MonitoringPlan(int Version, Guid Organization, Guid Environ
 public sealed record ActionObservation(string State, string? ProviderId = null, string? Detail = null);
 public sealed record AvailabilityObservation(string State, DateTimeOffset? ObservedAt, int? HttpStatus, string? Connection = null);
 
+public sealed record RelayConnectionObservation(string State, string? RelayId = null, string? NetworkReceipt = null, DateTime? ReconnectedUtc = null);
+
 public static class MonitoringContract
 {
+    public const string SameInstanceReconnect = "ReconnectOwnedRelayAfterSameApplicationRestart";
     static byte[] Resource(string name)
     {
         using var source = typeof(MonitoringContract).Assembly.GetManifestResourceStream("Monitoring." + name)
@@ -38,6 +42,12 @@ public static class MonitoringContract
     public static string Fingerprint<T>(T value) => "sha256:" + Convert.ToHexStringLower(
         SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, PortalJson.Options)));
     public static Guid Identity(params string[] parts) => new(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(parts)).AsSpan(0, 16));
+
+    public static Guid MonitorIdentity(int version, Guid organization, Guid environment, Guid application, ComponentRelease release, ReviewedEndpoint endpoint)
+    {
+        string[] scope = [organization.ToString(), environment.ToString(), application.ToString(), endpoint.Path, release.Id];
+        return version == 1 ? Identity(scope) : Identity([.. scope, endpoint.Launch.ToString(), endpoint.RuntimeRevision]);
+    }
 
     public static ComponentRelease? Release(string platform)
     {
@@ -89,6 +99,8 @@ public sealed class MonitoringExecution
     public string? Detail { get; set; }
     public DateTime ReviewedUtc { get; init; }
     public DateTime? ApprovedUtc { get; set; }
+    public DateTime? NextConnectionCheckUtc { get; set; }
+    public string? ConnectionState { get; set; }
     public Guid? Lease { get; set; }
     public DateTime? LeaseUntilUtc { get; set; }
     public int Revision { get; set; }
@@ -107,6 +119,15 @@ public sealed class MonitoringStep
     public int Attempts { get; set; }
 }
 
+public sealed class RelayReconnection
+{
+    public Guid OrganizationId { get; init; }
+    public Guid ExecutionId { get; init; }
+    public required string NetworkReceipt { get; init; }
+    public required string RelayId { get; init; }
+    public DateTime ReconnectedUtc { get; init; }
+}
+
 internal static class MonitoringModel
 {
     public static void Configure(ModelBuilder model)
@@ -119,6 +140,13 @@ internal static class MonitoringModel
         execution.Property(e => e.Status).HasMaxLength(32);
         execution.Property(e => e.Fingerprint).HasMaxLength(71);
         execution.HasIndex(e => new { e.Status, e.LeaseUntilUtc });
+        execution.HasIndex(e => e.NextConnectionCheckUtc);
+        execution.Property(e => e.ConnectionState).HasMaxLength(32);
+        var reconnection = model.Entity<RelayReconnection>();
+        reconnection.HasKey(r => new { r.OrganizationId, r.ExecutionId, r.NetworkReceipt });
+        reconnection.Property(r => r.NetworkReceipt).HasMaxLength(71);
+        reconnection.Property(r => r.RelayId).HasMaxLength(128);
+        reconnection.HasOne<MonitoringExecution>().WithMany().HasForeignKey(r => new { r.OrganizationId, r.ExecutionId });
         var step = model.Entity<MonitoringStep>();
         step.HasKey(e => new { e.OrganizationId, e.ExecutionId, e.ActionId });
         step.Property(e => e.ActionId).HasMaxLength(20);

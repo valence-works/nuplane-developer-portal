@@ -119,12 +119,17 @@ try {
     const [row]=JSON.parse(historySql('SELECT id,status FROM heartbeat WHERE monitor_id=1 ORDER BY id DESC LIMIT 1'))
     return row?.status===expected && row.id>after ? row.id : null
   }) }
+  async function captureStatus(status, name) {
+    await page.getByTestId('monitor-status').filter({hasText:new RegExp('^' + status + '$')}).waitFor()
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await page.screenshot({path:new URL('monitor-' + name + '.png',evidence).pathname,animations:'disabled'})
+  }
   const up=await observed(1)
-  await page.screenshot({path:new URL('monitor-up.png',evidence).pathname})
+  await captureStatus('Up','up')
   assert.equal(appNetworks(),before)
   assert.equal(docker(['inspect','--format','{{.HostConfig.NetworkMode}}',monitor]),'none')
   docker(['stop',app]); const down=await observed(0,up)
-  await page.screenshot({path:new URL('monitor-down.png',evidence).pathname})
+  await captureStatus('Down','down')
   remove(origin);remove(app);remove(database)
   database=pg();await until('retained PostgreSQL tables',()=>Number(sql("select count(*) from pg_tables where schemaname='public'"))===tables)
   app=orchard();await siteReady();origin=relay()
@@ -133,7 +138,7 @@ try {
   const reopened=await observed(1,recovered)
   assert.equal(JSON.parse(historySql('SELECT COUNT(*) AS n FROM heartbeat WHERE id IN (' + [up,down,recovered].join(',') + ')'))[0].n,3)
   await page.reload();await login();await page.goto(dashboard+'/dashboard/1');await page.getByText('Orchard availability',{exact:true}).last().waitFor()
-  await page.screenshot({path:new URL('monitor-recovered.png',evidence).pathname})
+  await captureStatus('Up','recovered')
   await writeFile(new URL('receipt.json',evidence),JSON.stringify({platform:'linux/'+arch,orchardPlatform:'linux/amd64',images:{postgres:images.postgres,orchard:images.orchard,kuma:kumaImage,relay:python},tables,heartbeatIds:{up,down,recovered,reopened},kumaConfiguration:'upstream dashboard',kumaDatabase:'SQLite',appDatabase:'PostgreSQL'},null,2))
   console.log('Kuma recorded UP, DOWN and UP through the selected endpoint. Replacements retained the Blog, PostgreSQL tables and Kuma history.',evidence.pathname)
 } finally {

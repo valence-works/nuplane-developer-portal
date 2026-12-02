@@ -14,7 +14,8 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
         {
             try
             {
-                if (await ClaimAsync(stoppingToken)) continue;
+                var executed = await ClaimAsync(stoppingToken);
+                if (await MonitoringConnectionService.CheckNextAsync(scopes, stoppingToken) || executed) continue;
             }
             catch (Exception e) when (!stoppingToken.IsCancellationRequested)
             {
@@ -66,7 +67,7 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
                     await StopAsync(db, record, null, "NeedsReview", "A completed resource changed.", ct);
                     return true;
                 }
-                if (observation.State is "Absent" or "Created")
+                if (observation.State is "Absent" or "Created" or "Unrecorded")
                 {
                     if (Failpoint(action.Id + "-before"))
                     {
@@ -80,10 +81,12 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
                     }
                     step.State = "Executing";
                     step.Detail = null;
-                    step.Attempts++;
+                    var unrecorded = observation.State == "Unrecorded" ? observation.ProviderId : null;
+                    if (unrecorded == null) step.Attempts++;
+                    record.LeaseUntilUtc = DateTime.UtcNow + LeaseDuration;
                     record.Revision++;
                     await db.SaveChangesAsync(ct);
-                    observation = await runner.MonitoringAsync(plan, action.Id, true, ct);
+                    observation = await runner.MonitoringAsync(plan, action.Id, true, ct, unrecorded);
                     if (Failpoint(action.Id + "-unacknowledged")) throw new HttpRequestException("Acknowledgement unavailable.");
                 }
             }
@@ -118,6 +121,11 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
         db.LogicalServices.Add(service);
         db.ServicePlacements.Add(new() { OrganizationId = plan.Organization, Id = plan.Monitor, EnvironmentId = plan.Environment,
             ServiceId = service.Id, MonitoringExecutionId = record.Id, Revision = 1, UpdatedUtc = DateTime.UtcNow });
+        if (plan.ReconnectionPolicy == MonitoringContract.SameInstanceReconnect)
+        {
+            record.NextConnectionCheckUtc = DateTime.UtcNow;
+            record.ConnectionState = "Bound";
+        }
         await StopAsync(db, record, null, "Succeeded", null, ct);
         return true;
     }
