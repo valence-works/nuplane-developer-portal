@@ -6,6 +6,12 @@ The owner approved automatic reconnection for the original application container
 
 [Implementation and exact revision](../reviews/connected-monitoring/architecture-review.md) · [Rendered review, failure, recovery and replacement](../reviews/connected-monitoring/README.md) · [Real Orchard, PostgreSQL and Kuma](../reviews/connected-monitoring/applications/README.md)
 
+## HTTP binding recovery and staging rollout · 2 December 2026
+
+A signed-in owner reopened a failed monitoring deployment from **Open monitoring deployments** and retried its HTTP binding. Docker recorded **one monitor creation, zero monitor restarts and one relay creation**. The existing monitor kept its first HTTP 503 sample and later reported HTTP 200. The worker also recovered a lost relay acknowledgement without issuing a second create. [Architecture review](decisions/0004-connected-monitoring.md#approval-and-recovery-review) · [Failure and recovery screenshots with receipts](../reviews/connected-monitoring/recovery/README.md)
+
+[PR #84](https://github.com/valence-works/packboat/pull/84) shipped as [`880a3310`](https://github.com/valence-works/packboat/commit/880a331020c89b3213c4f47b4382c5a85d81088d). [SQLite and SQL Server qualification](https://github.com/valence-works/packboat/actions/runs/46965654885) exercised recovery on controlled Docker. On Azure staging, the new portal and worker reached Healthy. The portal served all traffic. The signed-in staging check confirmed the Docker target requirement, reopened the existing preview and exercised the existing Hello service’s declared route, which returned HTTP 200. [Staging screenshots and release observations](../reviews/connected-monitoring/recovery/README.md#what-ran-on-azure-staging)
+
 ## Reopening an interrupted monitoring deployment · 2 December 2026
 
 An organization member can find approved, unfinished executions in **Open monitoring deployments** on the Workbench and Harbor monitoring entry pages. The list reads the database even while the target is unreachable. The receipt identifies the application, selected route and recorded result of each action. Only the owner who approved the execution can reconcile a failed or unacknowledged action. Completed monitoring placements remain discoverable in the Business map. [Architecture review](decisions/0004-connected-monitoring.md#approval-and-recovery-review) · [Approved journal API](../../src/Portal/MonitoringEndpoints.cs) · [Operator journey](../../tests/connected-monitoring.mjs)
