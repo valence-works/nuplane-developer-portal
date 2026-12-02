@@ -485,6 +485,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     let runtimeWorker = worker
     await (await import('./connected-monitoring.mjs')).proveMonitoring({
       owner, developer, outsider:contoso, portalUrl, project:developer.project, direct:externalDraft, docker, directory, until,
+      signInOwner: () => login('pilot-owner@example.invalid'),
       restartWorker: async () => {
         await stop(runtimeWorker, 'SIGKILL')
         runtimeWorker = start('Worker', workerPort, workerEnv, 'Worker-monitoring-restarted')
