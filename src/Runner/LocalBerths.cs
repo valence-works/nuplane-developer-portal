@@ -38,28 +38,29 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IHostApp
             var previous = await ReadAsync(berth, ct);
             if (previous?.Launch.Id == request.Launch.Id)
                 return previous.Launch == request.Launch && previous.Image == request.Image ? previous : null;
-            if (berth.Active || previous?.Status == "Running") return null;
+            if (berth.Active || previous?.ContainerId is not null || berth.WasSuperseded(request.Launch.Id)) return null;
 
-            var run = new BerthRun(request.Launch, request.Image, "Pulling");
-            berth.Save(run);
-            berth.Active = true;
-            _ = ExecuteAsync(berth, run, async deadline =>
+            // Keep historical request keys when another launch takes over this placement.
+            if (previous is not null) berth.Archive(previous);
+            var run = new BerthRun(request.Launch, request.Image, "Pulling", ContainerName: berth.Name(request.Launch));
+            StartOperation(berth, run, async deadline =>
             {
-                if (previous is not null && await InspectAsync(berth, previous, deadline) is not null)
-                    await RequireAsync(["container", "rm", berth.Name(previous)], "Could not remove the previous stopped container.", deadline);
                 await RequireAsync(["image", "pull", run.Image], "Could not pull the selected digest from the registry.", deadline);
-                berth.Save(run with { Status = "Starting" });
-                await RequireAsync(["container", "run", "--detach", "--name", berth.Name(run),
-                    "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-                    "--publish", $"127.0.0.1::{run.Launch.ContainerPort}", run.Image], "Could not start the container.", deadline);
-                return await InspectAsync(berth, run, deadline) ?? run with { Status = "Failed", Error = "Docker did not return a container." };
+                berth.Save(run with { Status = "Creating" });
+                var created = await RequireAsync(["container", "create", "--name", run.ContainerName!,
+                    "--label", $"io.packboat.launch={run.Launch.Id:D}", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+                    "--publish", $"127.0.0.1::{run.Launch.ContainerPort}", run.Image], "Could not create the container.", deadline);
+                var starting = run with { Status = "Starting", ContainerId = created.Out.Trim() };
+                berth.Save(starting);
+                await RequireAsync(["container", "start", starting.ContainerId!], "Could not start the container.", deadline);
+                return await ReconcileAsync(berth, starting, deadline);
             });
             return run;
         }
         finally { berth.Gate.Release(); }
     }
 
-    public async Task<BerthRun?> StopAsync(Guid org, Guid project, Guid launch, CancellationToken ct)
+    public async Task<BerthRun?> ChangeAsync(Guid org, Guid project, Guid launch, string command, CancellationToken ct)
     {
         var berth = Get(org, project);
         await berth.Gate.WaitAsync(ct);
@@ -67,19 +68,35 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IHostApp
         {
             var run = await ReadAsync(berth, ct);
             if (run?.Launch.Id != launch) return null;
-            if (run.Status is "Stopped" or "Stopping" or "Exited") return run;
-            if (berth.Active || run.Status != "Running") return null;
-            var stopping = run with { Status = "Stopping" };
-            berth.Save(stopping);
-            berth.Active = true;
-            _ = ExecuteAsync(berth, stopping, async deadline =>
+            var phase = command switch { "stop" => "Stopping", "restart" => "Starting", "remove" => "Removing", _ => throw new ArgumentException(nameof(command)) };
+            if (run.Status == phase || (command, run.Status) is ("stop", "Stopped") or ("restart", "Running") or ("remove", "Removed"))
+                return run;
+            if (berth.Active || run.ContainerId is not { } id) return null;
+
+            var args = (command, run.Status) switch
             {
-                await RequireAsync(["container", "stop", berth.Name(run)], "Could not stop the container.", deadline);
-                return stopping with { Status = "Stopped", HostPort = null };
+                ("stop", "Running") => new[] { "container", "stop", id },
+                ("restart", "Stopped" or "Exited" or "Created") => ["container", "start", id],
+                ("remove", "Stopped" or "Exited" or "Created" or "Dead") => ["container", "rm", id],
+                _ => null
+            };
+            if (args is null) return null;
+            var next = run with { Status = phase, Error = null };
+            StartOperation(berth, next, async deadline =>
+            {
+                await RequireAsync(args, $"Could not {command} the container.", deadline);
+                return await ReconcileAsync(berth, next, deadline);
             });
-            return stopping;
+            return next;
         }
         finally { berth.Gate.Release(); }
+    }
+
+    private void StartOperation(Berth berth, BerthRun run, Func<CancellationToken, Task<BerthRun>> action)
+    {
+        berth.Save(run);
+        berth.Active = true;
+        _ = ExecuteAsync(berth, run, action);
     }
 
     public async Task<BerthLog?> LogsAsync(Guid org, Guid project, Guid launch, CancellationToken ct)
@@ -89,9 +106,10 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IHostApp
         try
         {
             var run = berth.Read();
-            if (run?.Launch.Id != launch) return null;
-            if (await InspectAsync(berth, run, ct) is null) return new("");
-            var output = await RequireAsync(["container", "logs", "--tail", "100", berth.Name(run)], "Could not read the container logs.", ct);
+            if (run?.Launch.Id != launch || run.Status == "Removed") return null;
+            var observed = await InspectAsync(berth, run, ct);
+            if (observed?.ContainerId is not { } id) return null;
+            var output = await RequireAsync(["container", "logs", "--tail", "100", id], "Could not read the container logs.", ct);
             return new((output.Out + output.Error).TrimEnd());
         }
         finally { berth.Gate.Release(); }
@@ -103,14 +121,27 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IHostApp
     private static async Task<BerthRun?> ReadAsync(Berth berth, CancellationToken ct)
     {
         var run = berth.Read();
-        if (run is null || berth.Active) return run;
+        if (run is null || run.Status == "Removed")
+        {
+            // An empty journal is insufficient evidence of an available execution target.
+            await RequireAsync(["version", "--format", "{{.Server.Version}}"], "Could not read the local Docker runtime.", ct);
+            return run;
+        }
+        if (berth.Active) return run;
+        var observed = await ReconcileAsync(berth, run, ct);
+        if (observed != run) berth.Save(observed);
+        return observed;
+    }
+
+    private static async Task<BerthRun> ReconcileAsync(Berth berth, BerthRun run, CancellationToken ct)
+    {
         var observed = await InspectAsync(berth, run, ct);
         if (observed is not null) return observed;
-        return run.Status switch
+        return run with
         {
-            "Pulling" or "Starting" or "Running" or "Stopping" => run with
-                { Status = "Failed", HostPort = null, Error = "Docker has no container for this launch." },
-            _ => run
+            Status = run.Status == "Removing" ? "Removed" : "Failed",
+            ContainerId = null, HostPort = null, ExitCode = null, Health = null, FinishedAt = null,
+            Error = run.Status == "Removing" ? null : run.Error ?? "Docker has no container for this launch."
         };
     }
 
@@ -122,8 +153,10 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IHostApp
         catch (Exception error) when (error is InvalidOperationException or IOException or OperationCanceledException or System.ComponentModel.Win32Exception or JsonException)
         {
             logger.LogWarning(error, "Local berth operation {LaunchId} did not complete", run.Launch.Id);
-            berth.Save(run with { Status = "Failed", HostPort = null,
-                Error = error is OperationCanceledException ? "The Docker operation was interrupted." : error.Message });
+            // The command can fail after Docker creates the container. Retain the latest identity and
+            // operation intent so a later inspect (including after a runner restart) resolves occupancy.
+            var latest = berth.Read() ?? run;
+            berth.Save(latest with { Error = error is OperationCanceledException ? "The Docker operation was interrupted." : error.Message });
         }
         finally
         {
@@ -135,7 +168,7 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IHostApp
 
     private static async Task<BerthRun?> InspectAsync(Berth berth, BerthRun run, CancellationToken ct)
     {
-        var result = await DockerAsync(["container", "inspect", berth.Name(run)], ct);
+        var result = await DockerAsync(["container", "inspect", run.ContainerId ?? berth.Name(run.Launch)], ct);
         if (!result.Success)
         {
             if (result.Error.Contains("No such container", StringComparison.OrdinalIgnoreCase)) return null;
@@ -143,6 +176,15 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IHostApp
         }
         using var json = JsonDocument.Parse(result.Out);
         var container = json.RootElement[0];
+        var config = container.GetProperty("Config");
+        if (config.GetProperty("Image").GetString() != run.Image) return null;
+        // A crash between create and journal persistence needs name lookup. New launches also
+        // require their ownership label, so a Docker name collision cannot adopt another container.
+        if (run.ContainerId is null && run.ContainerName is not null &&
+            (!config.TryGetProperty("Labels", out var labels) || labels.ValueKind != JsonValueKind.Object ||
+             !labels.TryGetProperty("io.packboat.launch", out var owner) || owner.GetString() != run.Launch.Id.ToString("D")))
+            return null;
+        run = run with { ContainerId = container.GetProperty("Id").GetString(), ContainerName = container.GetProperty("Name").GetString()?.TrimStart('/') };
         var state = container.GetProperty("State");
         var status = state.GetProperty("Status").GetString();
         if (status == "running")
@@ -154,12 +196,24 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IHostApp
                     if (binding.GetProperty("HostIp").GetString() == "127.0.0.1" &&
                         int.TryParse(binding.GetProperty("HostPort").GetString(), CultureInfo.InvariantCulture, out var port))
                         hostPort = port;
-            return run with { Status = "Running", HostPort = hostPort, ExitCode = null, Error = null };
+            var health = state.TryGetProperty("Health", out var check) && check.ValueKind == JsonValueKind.Object
+                ? check.GetProperty("Status").GetString() : null;
+            return run with { Status = "Running", HostPort = hostPort, ExitCode = null, Health = health, FinishedAt = null };
         }
-        if (status is "exited" or "dead")
-            return run with { Status = run.Status is "Stopped" or "Stopping" ? "Stopped" : "Exited", HostPort = null,
-                ExitCode = state.GetProperty("ExitCode").GetInt32(), Error = null };
-        return run with { Status = "Failed", HostPort = null, Error = "The container is not running." };
+        if (status == "exited")
+        {
+            var finished = state.GetProperty("FinishedAt").GetString();
+            var intentional = run.Status == "Stopping" || run.Status == "Stopped" && (run.FinishedAt is null || run.FinishedAt == finished);
+            return run with { Status = intentional ? "Stopped" : "Exited", HostPort = null, Health = null,
+                ExitCode = state.GetProperty("ExitCode").GetInt32(), FinishedAt = finished };
+        }
+
+        var observed = status switch
+        {
+            "created" => "Created", "dead" => "Dead", "paused" => "Paused",
+            "restarting" => "Restarting", "removing" => "Removing", _ => "Unknown"
+        };
+        return run with { Status = observed, HostPort = null, ExitCode = null, Health = null, FinishedAt = null };
     }
 
     private static async Task<DockerOutput> RequireAsync(string[] args, string error, CancellationToken ct)
@@ -207,11 +261,16 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IHostApp
         private readonly string file = Path.Combine(directory, "berth.json");
         public readonly SemaphoreSlim Gate = new(1, 1);
         public bool Active { get; set; }
-        public string Name(BerthRun run) => $"packboat-{org:N}-{project:N}-{run.Launch.Id:N}";
+        public string Name(BerthLaunch launch) => $"packboat-{org:N}-{project:N}-{launch.Id:N}";
         public BerthRun? Read() => File.Exists(file) ? PortalJson.Decode<BerthRun>(File.ReadAllText(file)) : null;
-        public void Save(BerthRun run)
+        private string HistoryFile(Guid id) => Path.Combine(directory, "berth-history", $"{id:N}.json");
+        public bool WasSuperseded(Guid id) => File.Exists(HistoryFile(id));
+        public void Archive(BerthRun run) => Write(HistoryFile(run.Launch.Id), run);
+        public void Save(BerthRun run) => Write(file, run);
+
+        private static void Write(string file, BerthRun run)
         {
-            Directory.CreateDirectory(directory);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             var temporary = file + ".tmp";
             File.WriteAllText(temporary, PortalJson.Encode(run));
             File.Move(temporary, file, overwrite: true);

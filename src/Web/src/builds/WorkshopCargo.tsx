@@ -4,23 +4,30 @@ import { request } from '../api'
 export type BerthRun = {
   launch: { id: string; publicationId: string; containerPort: number; appPath: string }
   image: string
-  status: 'Pulling' | 'Starting' | 'Running' | 'Stopping' | 'Stopped' | 'Exited' | 'Failed'
+  status: 'Pulling' | 'Creating' | 'Created' | 'Starting' | 'Running' | 'Stopping' | 'Stopped' | 'Exited' | 'Failed'
+    | 'Removing' | 'Removed' | 'Dead' | 'Paused' | 'Restarting' | 'Unknown'
+  containerId?: string | null
+  containerName?: string | null
+  health?: string | null
   hostPort?: number
   exitCode?: number
   error?: string
 }
-type BerthState = { enabled: boolean; canManage: boolean; run: BerthRun | null }
+type BerthState = { enabled: boolean; canManage: boolean; canLaunchHere: boolean; run: BerthRun | null }
 export type Candidate = { id: string; buildId: string; packageId: string; version: string; digest: string; publishedUtc: string }
 type Cargo = { destination: string | null; stableDigest?: string | null; registryUnavailable?: boolean; candidates?: Candidate[] }
 type Availability = 'Available' | 'Missing' | 'Unavailable'
 
-const activeStatuses = new Set(['Pulling', 'Starting', 'Stopping'])
+const activeStatuses = new Set(['Pulling', 'Creating', 'Starting', 'Stopping', 'Removing', 'Restarting'])
 const berthLabels: Record<BerthRun['status'], string> = {
-  Pulling: 'Pulling image', Starting: 'Starting container', Running: 'Running', Stopping: 'Stopping container',
-  Stopped: 'Stopped', Exited: 'Exited', Failed: 'Launch needs attention',
+  Pulling: 'Pulling image', Creating: 'Creating container', Created: 'Created', Starting: 'Starting container', Running: 'Running', Stopping: 'Stopping container',
+  Stopped: 'Stopped', Exited: 'Exited', Failed: 'Launch needs attention', Removing: 'Removing container', Removed: 'Removed',
+  Dead: 'Dead', Paused: 'Paused', Restarting: 'Restarting', Unknown: 'Unknown',
 }
 const message = (error: unknown) => error instanceof Error ? error.message : 'The request failed.'
 export const berthLabel = (run?: BerthRun | null) => run ? berthLabels[run.status] : 'Empty'
+
+export const berthReserved = (run?: BerthRun | null) => Boolean(run && (run.containerId || activeStatuses.has(run.status)))
 
 export function useLocalBerth(base: string, token: string) {
   const [state, setState] = useState<BerthState>()
@@ -76,6 +83,8 @@ export function useLocalBerth(base: string, token: string) {
   return {
     state, error, actionError, busy, launch: (draft: BerthRun['launch']) => send('', draft),
     stop: (id: string) => send(`/${id}/stop`),
+    restart: (id: string) => send(`/${id}/restart`),
+    remove: (id: string) => send(`/${id}/remove`),
   }
 }
 
@@ -209,10 +218,12 @@ export function BerthInspector({ base, runtime, onBrowse }: {
   const run = runtime.state?.run
   const id = run?.launch.id
   const [showLogs, setShowLogs] = useState(false)
+  const [reviewRemoval, setReviewRemoval] = useState(false)
+  const canAct = Boolean(runtime.state?.canManage && !runtime.error && !runtime.busy)
   const [log, setLog] = useState('')
 
   useEffect(() => {
-    if (!showLogs || !id) return
+    if (!showLogs || !id || !run?.containerId) return
     const abort = new AbortController()
     let timer: ReturnType<typeof setTimeout>
     async function read() {
@@ -227,29 +238,47 @@ export function BerthInspector({ base, runtime, onBrowse }: {
     setLog('')
     void read()
     return () => { abort.abort(); clearTimeout(timer) }
-  }, [base, id, run?.status, showLogs])
+  }, [base, id, run?.status, run?.containerId, showLogs])
 
   return <section className="workshop-inspector grid min-w-0 gap-3" aria-label="Berth">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2>Berth</h2>
       <button type="button" className="secondary" onClick={onBrowse}>View images</button>
     </div>
-    {runtime.error && <p className="notice" role="alert">{runtime.error}</p>}
+    {runtime.error && <p className="notice" role="alert">{runtime.error}{runtime.state && ' Showing the last known state.'}</p>}
     {!runtime.state ? !runtime.error && <p role="status">Connecting to Local Docker…</p> : !runtime.state.enabled
       ? <p>Local Docker is available in the local Packboat workspace.</p>
-      : !run ? <p>Choose an image from the Cargo Yard to launch a container.</p> : <>
+      : !run ? !runtime.error && <p>Choose an image from the Cargo Yard to launch a container.</p> : <>
         <p><strong>{berthLabel(run)}</strong> · Local Docker{run.exitCode != null && <> · Exit code {run.exitCode}</>}</p>
         <code className="text-sm wrap-anywhere">{run.image}</code>
+        <p className="text-sm wrap-anywhere">Container port {run.launch.containerPort}/tcp · App path <code>{run.launch.appPath}</code></p>
+        {run.containerName && <p className="text-sm wrap-anywhere">Container name <code>{run.containerName}</code></p>}
+        {run.containerId && <p className="text-sm text-muted wrap-anywhere">Container ID <code>{run.containerId}</code></p>}
+        {run.status === 'Running' && <p className="text-sm">{run.health ? `Docker health check: ${run.health}` : 'Application readiness unknown'}</p>}
         {run.error && <p role="alert" className="notice">{run.error}</p>}
         <div className="flex flex-wrap items-center gap-2">
-          {run.status === 'Running' && run.hostPort && <>
+          {!runtime.error && run.status === 'Running' && run.hostPort && <>
             <code className="text-sm wrap-anywhere">127.0.0.1:{run.hostPort} → {run.launch.containerPort}/tcp</code>
             <a className="secondary" href={`http://127.0.0.1:${run.hostPort}${run.launch.appPath}`} target="_blank" rel="noreferrer">Open app</a>
           </>}
-          {runtime.state.canManage && run.status === 'Running' && <button type="button" className="secondary" disabled={runtime.busy}
+          {runtime.state.canManage && run.status === 'Running' && <button type="button" className="secondary" disabled={!canAct}
             onClick={() => void runtime.stop(run.launch.id)}>Stop container</button>}
+          {runtime.state.canManage && run.containerId && ['Stopped', 'Exited', 'Created'].includes(run.status) &&
+            <button type="button" className="secondary" disabled={!canAct} onClick={() => void runtime.restart(run.launch.id)}>
+              {run.status === 'Created' ? 'Start container' : 'Restart container'}
+            </button>}
+          {runtime.state.canManage && run.containerId && ['Stopped', 'Exited', 'Created', 'Dead'].includes(run.status) &&
+            (reviewRemoval ? <div className="grid gap-2">
+              <p>Remove this container and its writable data? The published image stays in the Cargo Yard.</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="secondary" disabled={!canAct} onClick={async () => {
+                  if (await runtime.remove(run.launch.id)) setReviewRemoval(false)
+                }}>Confirm removal</button>
+                <button type="button" className="secondary" onClick={() => setReviewRemoval(false)}>Cancel</button>
+              </div>
+            </div> : <button type="button" className="secondary" disabled={!canAct} onClick={() => setReviewRemoval(true)}>Remove container</button>)}
         </div>
-        {!activeStatuses.has(run.status) && <details open={showLogs} onToggle={event => setShowLogs(event.currentTarget.open)}>
+        {Boolean(run.containerId) && !activeStatuses.has(run.status) && <details open={showLogs} onToggle={event => setShowLogs(event.currentTarget.open)}>
           <summary>View container logs</summary>
           <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap" aria-label="Container logs">{log || 'Loading logs…'}</pre>
         </details>}
