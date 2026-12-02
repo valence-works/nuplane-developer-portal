@@ -299,13 +299,15 @@ try {
   await stopRunner()
   const pullToken = randomBytes(32).toString('hex')
   let protectedRequests = 0
-  privateProxy = createHttpServer((request, response) => {
+  const releasePull = Promise.withResolvers()
+  privateProxy = createHttpServer(async (request, response) => {
     if (!['GET', 'HEAD'].includes(request.method)) { response.writeHead(405).end(); return }
     if (request.url === '/token' || request.headers.authorization !== 'Bearer ' + pullToken) {
       response.writeHead(401, { 'WWW-Authenticate': `Bearer realm="http://127.0.0.1:${privateProxy.address().port}/token",service="test-registry"` }).end(); return
     }
     if (request.url !== '/v2/' && !request.url.startsWith(`/v2/${repository}/`)) { response.writeHead(403).end(); return }
     protectedRequests++
+    await releasePull.promise
     const upstream = upstreamRequest(`http://${destination}` + request.url, { method: request.method,
       headers: { Accept: request.headers.accept || '*/*' } }, reply => { response.writeHead(reply.statusCode, reply.headers); reply.pipe(response) })
     upstream.on('error', () => response.destroy()); upstream.end()
@@ -320,11 +322,28 @@ try {
   assert.equal((await externalState('Failed')).containerId, null)
   assert.equal(protectedRequests, 0)
   assert.equal((await sendExternal('', privateBody)).status, 202)
-  const protectedRun = await externalState('Running')
-  assert.ok(protectedRequests > 0)
+  const protectedRoute = '/' + privateLaunchId
+  try {
+    await until(() => protectedRequests > 0, 'authorized registry pull')
+    assert.equal((await retained(protectedRoute, scope)).run.status, 'Pulling')
+    assert.equal((await sendExternal(protectedRoute + '/stop')).status, 409)
+  } finally { releasePull.resolve() }
+
+  // Stop immediately when a cold journal read first reports completion, without a live
+  // GET to reconcile Docker or a retry that would hide a premature Running observation.
+  let protectedRun
+  await until(async () => {
+    protectedRun = (await retained(protectedRoute, scope)).run
+    return protectedRun.status === 'Running'
+  }, 'completed protected launch')
+  const stop = await sendExternal(protectedRoute + '/stop')
+  if (stop.status !== 202) {
+    const { run } = await (await fetch(scope, { headers: runnerHeaders })).json()
+    const state = docker('inspect', '--format', '{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}', privateName)
+    assert.fail(`Stop after journal Running returned HTTP ${stop.status}. Live Berth: ${run?.status}. Docker: ${state}.`)
+  }
   assert.equal(protectedRun.image, privateBody.image)
   assert.equal(JSON.stringify(await retained('', scope)).includes(pullToken), false)
-  assert.equal((await sendExternal('/' + privateLaunchId + '/stop')).status, 202)
   await externalState('Stopped')
   assert.equal((await sendExternal('/' + privateLaunchId + '/remove')).status, 202)
   await externalState('Removed')
