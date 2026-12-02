@@ -6,13 +6,15 @@ export type HostedTarget = {
 }
 export type HostedObservation = {
   state: 'Serving' | 'NotReady' | 'Unavailable'; revision: string | null; image: string | null; health: string | null
-  endpoint: string | null; observedUtc: string; drift: boolean | null; detail: string | null; canReview: boolean
+  endpoint: string | null; observedUtc: string; drift: boolean | null; detail: string | null; canReview: boolean; canRegister: boolean
 }
 export type HostedOperation = {
   id: string; target: string; status: string; actor: string; image: string; publicationId: string; digest: string
   revision: string | null; error: string | null; requestedUtc: string; completedUtc: string | null
 }
-type Inventory = { target: HostedTarget | null; operations: HostedOperation[]; observation: HostedObservation | null }
+export type HostedRegistration = { id: string; fromProjectId: string; actor: string; observedUtc: string; registeredUtc: string }
+type RegistryOrigin = { id: string; name: string; provisioningOperationId: string | null }
+type Inventory = { registration: HostedRegistration | null; registry: RegistryOrigin | null; target: HostedTarget | null; operations: HostedOperation[]; observation: HostedObservation | null }
 type Snapshot = { root: string; requestedOperation?: string; inventory?: Inventory; lastObserved?: HostedObservation; error?: string; retryable?: boolean }
 export type HostedReview = { id: string; connectionId: string; publicationId: string; image: string; digest: string; target: HostedTarget; previousRevision: string; ticket: string }
 export type DeploymentCandidate = { id: string; image: string }

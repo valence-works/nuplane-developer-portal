@@ -40,8 +40,17 @@ internal static partial class CloudEndpoints
         if (operation.HasValue && history.All(row => row.Id != operation) &&
             await query.FirstOrDefaultAsync(row => row.Id == operation, ct) is { } selected) history.Add(selected);
         object? observation = null;
+        RegistrationRecord? registration = null;
+        object? registryProvenance = null;
         if (connection is not null && target is not null)
         {
+            var registered = await RegistrationQuery(db, connection, target).SingleOrDefaultAsync(ct);
+            if (registered is not null) registration = RegistrationRecord.From(registered);
+            registryProvenance = await db.Resources.AsNoTracking().Where(row => row.OrganizationId == project.OrganizationId &&
+                row.Id == project.RegistryId && row.Kind == ResourceKind.Registry).Select(row => new { row.Id, row.Name,
+                    ProvisioningOperationId = db.CloudOperations.Where(op => op.Id == row.Id && op.OrganizationId == row.OrganizationId &&
+                        op.ConnectionId == connection.Id && op.Kind == CloudOperationKind.Registry && op.Status == CloudOperationStatus.Succeeded)
+                        .Select(op => (Guid?)op.Id).SingleOrDefault() }).SingleOrDefaultAsync(ct);
             var successful = query.Where(row => row.ConnectionId == connection.Id && row.ScopeHash == connection.ScopeHash &&
                 row.Target == target.ResourceId && row.Status == CloudOperationStatus.Succeeded).Select(row => new { row.Id, row.Result });
             var before = await successful.FirstOrDefaultAsync(ct);
@@ -56,10 +65,10 @@ internal static partial class CloudEndpoints
                 Endpoint = live.State == "Serving" && Uri.TryCreate(live.Endpoint, UriKind.Absolute, out var url) &&
                     url.Scheme == "https" && url.UserInfo.Length == 0 ? live.Endpoint : null,
                 live.Detail, ObservedUtc = observedUtc,
-                CanReview = CanReview(live),
+                CanReview = CanReview(live), CanRegister = !string.IsNullOrEmpty(live.ResourceVersion),
                 Drift = expected is null ? (bool?)null : live.Revision != expected.Revision || live.Image != expected.Image };
         }
-        return Results.Ok(new { Target = target, Observation = observation, Operations = history.Select(row =>
+        return Results.Ok(new { Target = target, Observation = observation, Registration = registration, Registry = registryProvenance, Operations = history.Select(row =>
         {
             var input = PortalJson.Decode<DeploymentInput>(row.Input);
             return new { row.Id, row.Target, row.Actor, row.Error, Status = row.Status.ToString(), input.PublicationId, input.Digest, input.Image,
@@ -151,7 +160,8 @@ internal static partial class CloudEndpoints
             row.ConnectionId == intended.ConnectionId && row.ScopeHash == intended.ScopeHash && row.Kind == intended.Kind &&
             row.Target == intended.Target && row.Input == intended.Input, ct);
 
-    private static ITimeLimitedDataProtector ProtectedReview(ImageProject project, HttpContext http, IDataProtectionProvider provider) =>
-        provider.CreateProtector("packboat.hosted-berth.v1", project.OrganizationId.ToString("N"), project.Id.ToString("N"),
+    private static ITimeLimitedDataProtector ProtectedReview(ImageProject project, HttpContext http, IDataProtectionProvider provider,
+        string purpose = "packboat.hosted-berth.v1") =>
+        provider.CreateProtector(purpose, project.OrganizationId.ToString("N"), project.Id.ToString("N"),
             http.User.FindFirstValue(PortalFeature.IssuerClaim)!, http.User.FindFirstValue("sub")!).ToTimeLimitedDataProtector();
 }

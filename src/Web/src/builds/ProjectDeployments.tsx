@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { HostedResource } from './HostedResource'
 import { DeploymentApproval } from './DeploymentApproval'
 import { useHostedDeployments, type DeploymentCandidate } from './hostedDeployments'
 
@@ -15,6 +16,7 @@ export function ProjectDeployments({ root, token, candidate }: { root: string; t
     <h2 id="deployments-title">Deployments</h2>
     {target && <>
       <p className="wrap-anywhere"><strong>{target.app}</strong> · {target.group} · {target.name}</p>
+      <HostedResource key={target.id + target.resourceId} root={root} token={token} target={target} hosted={hosted}/>
       {candidate ? <DeploymentApproval key={candidate.id + candidate.image} root={root} token={token} hosted={hosted} candidate={candidate} onQueued={setReceipt}/> :
         <p className="text-sm text-muted">Select a published candidate to deploy it.</p>}
     </>}
