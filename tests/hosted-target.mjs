@@ -18,7 +18,7 @@ export async function createHostedTarget({ directory, docker, container, publish
   const certificate = await readFile(cert)
   const token = randomBytes(32).toString('hex')
   const calls = []
-  let current = describe(initialContainer)
+  let current = describe(initialContainer, initialImage)
   let approved
   let reject = false
   let offline = false
@@ -39,15 +39,16 @@ export async function createHostedTarget({ directory, docker, container, publish
     if (request.headers['x-packboat-fixture-hold'] === '1') await heldRead?.pause()
   }
 
-  function describe(id) {
-    return { id, revision: 'fixture-' + id.slice(0, 12), origin: 'http://127.0.0.1:' + publishedPort(id, 8080) }
+  function describe(id, image) {
+    return { id, image, revision: 'fixture-' + id.slice(0, 12), origin: 'http://127.0.0.1:' + publishedPort(id, 8080) }
   }
   async function serving(cell) {
     const response = await fetch(cell.origin + '/demo/hello', { signal: AbortSignal.timeout(2000) })
-    return response.ok && (await response.text()) === 'Hello from the Nuplane developer portal.'
+    const greeting = cell.image === initialImage ? 'Hello from the composed profile.' : 'Hello from the Nuplane developer portal.'
+    return response.ok && (await response.text()) === greeting
   }
   async function launch(image, beforeSwitch) {
-    const next = describe(container('-p', '127.0.0.1::8080', image))
+    const next = describe(container('-p', '127.0.0.1::8080', image), image)
     await until(() => serving(next), 'Fixture deployment did not serve its exact image', 25_000)
     await beforeSwitch?.pause()
     current = next
