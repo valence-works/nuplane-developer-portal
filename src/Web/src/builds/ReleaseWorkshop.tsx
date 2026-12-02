@@ -1,6 +1,9 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { useWorkshopSelection } from './workshopSelection'
 import type { Operation, Project } from '../api'
+import { EntityIcon } from '../design/Primitives'
+import { BerthArtwork } from '../harbor/BerthArtwork'
+import { observeBerth } from '../harbor/observeBerth'
 import { stageLabels, type Connection } from './LiveWork'
 import { berthLabel, berthReserved, BerthInspector, CargoYard, dragCargoImage, imageDragType, useLocalBerth, type CargoReviewTarget } from './WorkshopCargo'
 import './release-workshop.css'
@@ -74,6 +77,7 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
   const runtime = useLocalBerth(base, token)
   const berth = runtime.state?.run
   const berthOccupied = berthReserved(berth)
+  const observation = observeBerth(runtime.state, Boolean(runtime.error))
 
   useEffect(() => {
     if (!inspector) return
@@ -105,7 +109,8 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
   const status = submitting ? releaseStages[submitting].start : operationUnavailable ? 'Operation unavailable'
     : operation ? operationMessage(operation) : observing ? 'Loading operation' : undefined
   const parcel = submitting === 'Plan' || observing ? delivered : packageLabel
-  const verificationStarted = imagePhase === 'complete' || (operation?.kind === 'Build' &&
+  const buildVerified = operation?.kind === 'Build' && operation.status === 'Succeeded'
+  const verificationStarted = buildVerified || (operation?.kind === 'Build' &&
     (operation.stage === 'VerifyingImage' || operation.stage === 'SavingImage'))
   const buildIsCurrent = imagePhase === 'working' && !verificationStarted
   const verificationIsCurrent = imagePhase === 'working' && verificationStarted
@@ -189,7 +194,7 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
         }} onDragEnd={() => setTarget(undefined)}
         onDragOver={event => allowDrop(event, 'dock')} onDragLeave={() => setTarget(undefined)}
         onDrop={event => drop(event, 'dock')}>
-        <span className="workshop-sprite workshop-sprite-package" aria-hidden="true" />
+        <span className="workshop-illustration"><EntityIcon kind="package" size={128} /></span>
         <span className="workshop-sign">
           <strong>Loading Dock</strong>
           <small>{archive ? 'Package ready' : onReview ? 'Choose a .nupkg' : 'Build access required'}</small>
@@ -209,9 +214,10 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
         }}
         onDragOver={event => allowDrop(event, 'project')} onDragLeave={() => setTarget(undefined)}
         onDrop={event => drop(event, 'project')}>
-        <span className="workshop-sprite workshop-sprite-project" aria-hidden="true" />
-        {(operation || (parcel && (locked || operationUnavailable))) &&
-          <span className="workshop-sprite workshop-sprite-package workshop-delivered" aria-hidden="true" />}
+        <span className="workshop-illustration">
+          <EntityIcon kind="project" size={144} />
+          {(operation || (parcel && (locked || operationUnavailable))) && <EntityIcon kind="package" size={36} className="workshop-delivered" />}
+        </span>
         <span className="workshop-sign">
           <strong>{projectName}</strong>
           <small>{target === 'project' ? 'Release to review' : archive ? 'Review build plan' : projectPhase === 'complete'
@@ -220,7 +226,7 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
       </button>
       <div ref={imageStation} className="workshop-station workshop-later workshop-image-station"
         data-progress={imagePhase} tabIndex={-1} aria-labelledby={`${titleId}-image`}>
-        <span className="workshop-sprite workshop-sprite-image" aria-hidden="true" />
+        <span className="workshop-illustration"><EntityIcon kind={imagePhase === 'working' ? 'build' : 'candidate'} size={136} /></span>
         <div className="workshop-sign">
           <strong id={`${titleId}-image`}>Candidate image</strong>
           {buildActionAvailable ? stalePlan ? <small>Plan needs refresh</small> :
@@ -228,17 +234,17 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
               imageStation.current?.focus({ preventScroll: true })
               onBuild()
             }}>Build image</button>
-            : <small>{imagePhase === 'complete' ? 'Verified' : imagePhase ? status : 'After plan review'}</small>}
-          {imagePhase && <ol className="workshop-build-steps" aria-label="Image progress">
+            : <small>{buildVerified ? 'Verified' : phase === 'Publish' ? 'Source image' : imagePhase ? status : 'After plan review'}</small>}
+          {imagePhase && phase === 'Build' && <ol className="workshop-build-steps" aria-label="Image progress">
             <li data-done={verificationStarted} aria-current={buildIsCurrent ? 'step' : undefined}>Build</li>
-            <li data-done={imagePhase === 'complete'} aria-current={verificationIsCurrent ? 'step' : undefined}>Verify</li>
+            <li data-done={buildVerified} aria-current={verificationIsCurrent ? 'step' : undefined}>Verify</li>
           </ol>}
         </div>
       </div>
       <div ref={registryStation} className="workshop-station workshop-later workshop-registry-station"
         data-progress={registryPhase} tabIndex={-1} aria-labelledby={`${titleId}-registry`}
         draggable={Boolean(dragDigest)} onDragStart={event => dragCargoImage(event, reviewTarget.current?.digest)}>
-        <span className="workshop-sprite workshop-sprite-registry" aria-hidden="true" />
+        <span className="workshop-illustration"><EntityIcon kind="registry" size={144} /></span>
         <div className="workshop-sign">
           <strong id={`${titleId}-registry`}>Cargo Yard</strong>
           {publishActionAvailable ?
@@ -264,9 +270,8 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
           event.preventDefault()
           if (reviewTarget.current?.digest === event.dataTransfer.getData(imageDragType)) reviewTarget.current.open()
         }}>
-        <div className="workshop-berth-art" aria-hidden="true">
-          <span className="workshop-sprite workshop-sprite-image" />
-          <i /><i />
+        <div className="workshop-illustration workshop-berth-art" aria-hidden="true">
+          <BerthArtwork {...(observation ?? { phase: 'unknown', occupied: null })} />
         </div>
         <div className="workshop-sign">
           <strong>Berth</strong>
