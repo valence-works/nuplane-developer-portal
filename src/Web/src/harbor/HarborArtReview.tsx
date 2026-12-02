@@ -94,7 +94,7 @@ export function HarborArtReview({ project, workshopLayout, layoutScope, base, ru
       <div className="harbor-map-tools"><button type="button" aria-expanded={showLayout} aria-controls="harbor-layout" onClick={() => setShowLayout(!showLayout)}>Layout</button>
         <button type="button" aria-pressed={labels} onClick={() => setLabels(!labels)}>Labels</button></div>
       {showLayout && <div id="harbor-layout" className="harbor-layout-popover" role="region" aria-label="Harbor layout">
-        <label>Facility<select value={selected?.placement.id ?? ''} onChange={event => choose(event.target.value)}>{sites.map(site => <option key={site.placement.id} value={site.placement.id}>{site.title}</option>)}</select></label>
+        <label>Facility<select aria-label="Facility" value={selected?.placement.id ?? ''} onChange={event => choose(event.target.value)}>{sites.map(site => <option key={site.placement.id} value={site.placement.id}>{site.title}</option>)}</select></label>
         <h3>{layout.quayBays} quay {layout.quayBays === 1 ? 'bay' : 'bays'}</h3><p>{storageError ? 'Layout for this visit.' : 'Layout saved in this browser.'} An extension adds an unassigned waterfront footprint.</p>
         <button type="button" disabled={layout.quayBays >= MAX_QUAY_BAYS} onClick={() => changeBays(true)}>Extend quay</button>
         {layout.quayBays > 1 && <button type="button" onClick={() => changeBays(false)}>Remove last extension</button>}

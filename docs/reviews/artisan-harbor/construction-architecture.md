@@ -2,6 +2,14 @@
 
 **Spike decision.** Build a small harbor and an expanded harbor from the same world coordinates, terrain pieces and facility prefabs. Render textured ground in SVG and keep interactive facilities as native HTML buttons in React. The owner should be able to follow a Workshop door to the quay, recognize the same Berth at three scales, and see a new street join the old one. Visual approval, shared layout persistence and a production renderer decision remain open.
 
+## Implemented in the application review
+
+The Harbor uses React and SVG for projection, terrain, occlusion and camera movement, with native selectable controls and a separate HTML inspector. Each logical diamond is 64 × 32 units. Each elevation step rises 14 units. The versioned construction recipe stores the quay bay count. The renderer derives the terrain, connections and footprints when it loads. The same layout can bind different live resources as the authorized inventory changes. A second compatible bay extends the waterfront beside the occupied Berth.
+
+The scene stores personal layout changes locally. A separate World island links to an authorized project. Workshop placement uses project IDs. Runtime phase, container identity and readiness come from the project runner. The three information sources can be exercised independently. Tiled import and shared user-authored layouts remain proposals. [Scene model and validation](../../../src/Web/src/harbor/district/scene.ts) · [Terrain and camera renderer](../../../src/Web/src/harbor/district/DistrictMap.tsx) · [Approved-kit manifest and seam studies](../../../src/Web/src/design/art/README.md) · [Actual application screenshots](../handcrafted-portal/README.md)
+
+At 1440 × 900 in local headless Chromium, 32 alternating keyboard pans updated the camera in all 32 cases. The median time to the next animation frame was 17 ms and the 95th percentile was 19 ms for both a one-bay and an eight-bay scene (2,237 and 3,042 SVG descendants respectively). This small desktop measurement supports keeping the current renderer for the spike. Large maps and lower-powered phones still need profiling.
+
 ## What the starting implementation proves
 
 At `cd3f8f0`, the review places Packboat artwork in percentage-positioned terrain containers. Each facility is a button with a label, selection state and access to an inspector. A facility moves with its terrain parent, but a street on one image has no machine-readable connection to the street on its neighbor. Enlarging the stage preserves the illustration and also enlarges any mismatch at the seam. [Harbor map](../../../src/Web/src/harbor/HarborMap.tsx) · [Composition study](README.md)

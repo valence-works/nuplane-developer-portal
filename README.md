@@ -2,15 +2,15 @@
 
 Packboat helps development teams build, verify, and run container images from NuGet packages and CShells configuration. Review the exact inputs before building, follow verification live, then publish an image you can run or promote by its immutable digest.
 
-[Run the sample locally](#run-locally) · [See the Artisan Harbor study](docs/reviews/artisan-harbor/README.md) · [Product roadmap](https://github.com/valence-works/packboat/issues/15) · [Azure deployment guide](deploy/azure/README.md)
+[Run locally](#run-locally) · [See the running application](docs/reviews/handcrafted-portal/README.md) · [Product roadmap](https://github.com/valence-works/packboat/issues/15) · [Azure deployment guide](deploy/azure/README.md)
 
-![Packboat project workspace showing a verified Acme.Hello candidate, its source build, digest-pinned Docker commands and release history](docs/images/portal-candidate.png)
+![Packboat’s Artisan Harbor in the running portal, with a selected Docker Berth and its inspector](docs/reviews/handcrafted-portal/harbor.jpg)
 
-## The Artisan Harbor
+## A working harbor for your software
 
-We're building a spatial view of the same projects and infrastructure you operate in the workspace. A **Workshop** represents a project, the **Cargo Yard** holds its published images, and a powered **Berth** shows a container on an execution target. Stopping a container leaves it on the pad. Its source image stays in the registry.
+The preview gives a project two ways to work. In **Harbor**, select a Workshop to open its project or a Berth to inspect a real container. In **Workbench**, review exact package versions, follow build logs and publish an immutable image. The Cargo Yard holds published images. A stopped container keeps its Berth until you remove it.
 
-The first Harbor preview reads a real project's local Docker state. Select the Berth to inspect it, or open a Workshop to return to its project. The proposed feed depot, database archive and runner house are marked as design studies. The scene and its modular artwork are under visual review. [Harbor, district and Berth screenshots](docs/reviews/artisan-harbor/README.md) · [First milestone](https://github.com/valence-works/packboat/milestone/1)
+**World** opens on an empty sea. Create a browser-local island linked to an accessible project, then enter its Harbor. **Marketplace** lets you assemble a sample ingredient recipe for review. Actual package selection and builds use the project’s Package library and build plan. The preview keeps Workbench as the signed-in landing page while the new application screens are under review. [Implementation screenshots](docs/reviews/handcrafted-portal/README.md) · [Visual review](https://github.com/valence-works/packboat/pull/30)
 
 ## From package to running image
 
@@ -41,7 +41,7 @@ Open **Build a new version** in the project, upload `.artifacts/packages/Acme.He
 
 ### Launch a published image in the Release Workshop
 
-Open **Release Workshop** in the project sidebar and choose **View images** in the Cargo Yard. Search by package, version, tag, or digest. Select an available digest to see its verified source build and publication details.
+Open **Release Workshop** from the Workbench project tabs and choose **View images** in the Cargo Yard. Search by package, version, tag, or digest. Select an available digest to see its verified source build and publication details.
 
 Choose **Launch container**, or drag the selected image onto the highlighted Berth. Review the generated name, container port and application path, then choose **Launch**. Docker assigns a loopback host port. Use **Open app** to visit that endpoint and **View container logs** for diagnostics. A running process and a passing health check are reported separately.
 
@@ -49,7 +49,7 @@ Refresh or return to the project to inspect the same instance. **Stop container*
 
 ## Configure a project workspace
 
-After accepting an owner invitation, use **Base images**, **Package feeds**, **Container registries**, and **Projects** in the sidebar.
+After accepting an owner invitation, use **Base images**, **Package feeds**, **Container registries**, and **Projects** in the workspace navigation rail.
 
 1. Add a public CShells-compatible base image by tag or digest. The stock CShells image is suggested for the sample package.
 2. Add a NuGet v3 service index if the project will import from a feed. Private feeds use a username and read token. The package endpoint must be on the same origin as the index.

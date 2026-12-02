@@ -1,4 +1,6 @@
-# Artisan Harbor composition study
+# Earlier Artisan Harbor composition study
+
+This page records the composition that preceded the owner-supplied pixel art kit. For the current controls and captures of the operational portal, open the [Packboat implementation review](../handcrafted-portal/README.md).
 
 Follow the street from a Workshop door to the cargo quay, then cross to the powered Berth. Can you tell where the image is stored and where its container runs before you read the labels?
 

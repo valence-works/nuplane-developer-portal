@@ -592,7 +592,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(await developer.page.getByLabel('Appearance').inputValue(), 'dark')
   const badgeTheme = await developer.page.getByTestId('operation-status').locator('.work-badge')
     .evaluate(badge => getComputedStyle(badge).backgroundColor)
-  assert.equal(badgeTheme, 'rgb(24, 60, 53)')
+  assert.equal(badgeTheme, 'rgb(36, 76, 64)')
   assert.equal(await developer.page.getByRole('link', { name: 'Open sample endpoint' }).getAttribute('href'), 'http://127.0.0.1:8080/demo/hello')
   const signedOutDeepLink = await login('pilot-dev', `${portalUrl}?project=${developer.project.id}&operation=${publishId}`)
   try {
@@ -694,7 +694,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await harborBerth.getByText(ready ? `Health: ${ready}` : 'Readiness unknown', { exact: true }).waitFor()
   await reviewPage.screenshot({ path: resolve(directory, 'artisan-harbor-desktop.png'), fullPage: true })
   await harborBerth.getByRole('button', { name: 'View logs' }).click()
-  await harborBerth.getByLabel('Container logs').getByText('Now listening', { exact: false }).waitFor()
+  await harborBerth.getByLabel('Container logs').filter({ hasText: 'Now listening' }).waitFor()
   await harborBerth.getByRole('button', { name: 'Config' }).click()
   await harborBerth.getByText(acceptedRun.launch.id, { exact: true }).waitFor()
   await harborBerth.getByRole('button', { name: 'Overview' }).click()
