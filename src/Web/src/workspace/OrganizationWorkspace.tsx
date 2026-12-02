@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { request, type Organization, type Project } from '../api'
+import type { EntityArtKey } from '../design/art/art'
 import { EmptyState, EntityIcon } from '../design/Primitives'
 import { ProjectList } from './ProjectList'
 import { RegistryProvisioning } from './RegistryProvisioning'
@@ -14,7 +15,7 @@ type Settings = {
 type Workspace = { resources: Resource[]; projects: Settings[]; suggestedBaseImage: string; starterSettings: string; developmentRegistry: string | null }
 type Section = 'Projects' | Kind
 const labels: Record<Section, string> = { Projects: 'Projects', BaseImage: 'Base images', Feed: 'Package feeds', Registry: 'Container registries' }
-const resourceIcons: Record<Kind, string> = { BaseImage: 'baseImage', Feed: 'feed', Registry: 'registry' }
+const resourceIcons: Record<Kind, EntityArtKey> = { BaseImage: 'baseImage', Feed: 'feed', Registry: 'registry' }
 
 function save<T>(url: string, token: string, body: object, method = 'POST') {
   return request<T>(url, {

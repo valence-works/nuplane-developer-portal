@@ -25,7 +25,7 @@
   --pb-radius: 9px;
   --pb-gap: 16px;
   --pb-inspector-width: clamp(254px, 22vw, 360px);
-  --pb-ui: 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
-  --pb-display: 'Avenir Next', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+  --pb-ui: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --pb-display: system-ui, -apple-system, 'Segoe UI', sans-serif;
   --pb-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
 }

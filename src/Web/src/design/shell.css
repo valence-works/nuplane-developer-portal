@@ -1,9 +1,10 @@
 body { font-family: var(--pb-ui); line-height: 1.5; }
 h1,h2,h3,.pb-brand { font-family: var(--pb-display); }
+h1 { font-weight: 680; }
 code,pre,kbd { font-family: var(--pb-mono); }
 .pb-shell,.pb-entry { min-height: 100dvh; color: var(--pb-ink); background: var(--pb-canvas); }
 .pb-masthead { min-height: 65px; padding: 0 clamp(14px,1.8vw,32px); display: flex; align-items: center; gap: clamp(16px,2.4vw,40px); background: var(--pb-header); color: #eef4f3; border-bottom: 1px solid #384958; }
-.pb-brand { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; font-size: 24px; font-weight: 720; letter-spacing: -.055em; }
+.pb-brand { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; font-size: 24px; font-weight: 720; letter-spacing: -.035em; }
 .pb-brand-dot { color: #e8c37e; }
 .pb-brand-link { color: inherit; text-decoration: none; }
 .pb-primary-nav,.pb-project-tabs,.pb-account,.pb-account form,.pb-session { display: flex; align-items: center; }

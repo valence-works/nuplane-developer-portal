@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react'
 import { entityArt, type EntityArtKey } from './art/art'
 
-export function EntityIcon({ kind, size = 28, className = '' }: { kind: string; size?: number; className?: string }) {
-  const sprite = Object.hasOwn(entityArt, kind) ? entityArt[kind as EntityArtKey] : undefined
-  return sprite ? <img className={'pb-entity-icon ' + className} src={sprite.src} width={size} height={size}
-    style={{ width: size, height: size }} alt="" draggable={false}/> : null
+export function EntityIcon({ kind, size = 28, className = '' }: { kind: EntityArtKey; size?: number; className?: string }) {
+  const sprite = entityArt[kind]
+  return <img className={'pb-entity-icon ' + className} src={sprite.src} width={size} height={size}
+    style={{ width: size, height: size }} alt="" draggable={false}/>
 }
 
 type SurfaceProps = { title?: ReactNode; eyebrow?: string; children: ReactNode; className?: string }
@@ -19,7 +19,7 @@ export function Inspector({ eyebrow, title, children, className = '' }: SurfaceP
   </aside>
 }
 
-export function EmptyState({ title, children, icon, action }: { title: string; children?: ReactNode; icon?: string; action?: ReactNode }) {
+export function EmptyState({ title, children, icon, action }: { title: string; children?: ReactNode; icon?: EntityArtKey; action?: ReactNode }) {
   return <div className="pb-empty">{icon && <EntityIcon kind={icon} size={44}/>}<div><h3>{title}</h3>
     {children && <div className="pb-empty-detail">{children}</div>}{action}</div></div>
 }
