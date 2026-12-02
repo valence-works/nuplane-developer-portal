@@ -11,7 +11,7 @@ export async function proveConnectedServiceRuns({owner, developer, outsider, por
   })
   const at = i => new Date(Date.UTC(2026, 11, 1, 12, 0, i, 123)).toISOString()
   const observation = {
-    schemaVersion:1, runId, startedUtc:at(0), completedUtc:at(4), platform:'linux/arm64',
+    schemaVersion:1, runId, startedUtc:at(0), completedUtc:'2026-12-01T13:00:04.123+01:00', platform:'linux/arm64',
     services:{
       orchard:service('orchardproject/orchardcore-cms-linux@sha256:e07ef83b08db727bcfb024b9ed5a1f3650c0146835498a29206fa5a0c89756d2','1','2','app'),
       postgres:service('postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9','3','4','pg'),
@@ -60,8 +60,11 @@ export async function proveConnectedServiceRuns({owner, developer, outsider, por
   const observed = await read(developer,exact)
   assert.equal(observed.status(),200)
   assert.match(observed.headers()['cache-control'],/no-store/)
-  assert.deepEqual(await observed.json(),observation)
-  assert.deepEqual(await (await read(developer,root)).json(),[{runId,completedUtc:observation.completedUtc,platform:observation.platform}])
+  const receipt = await observed.json()
+  assert.deepEqual(receipt,observation)
+  const summaries = await (await read(developer,root)).json()
+  assert.deepEqual(summaries,[{runId,completedUtc:at(4),platform:observation.platform}])
+  assert.equal(Date.parse(summaries[0].completedUtc), Date.parse(receipt.completedUtc))
   assert.equal((await read(outsider,exact)).status(),404)
   assert.equal((await read(outsider,root)).status(),404)
   assert.deepEqual(await (await read(outsider,other)).json(),[])
