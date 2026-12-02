@@ -1,0 +1,92 @@
+using System.Net;
+using System.Net.Http.Headers;
+using Nuplane.Portal.Persistence;
+
+namespace Nuplane.Portal;
+
+internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment environment, IConfiguration config)
+{
+    private string? Token => config["Berth:Token"];
+    private Uri? Endpoint => environment.IsDevelopment() && Token is { Length: > 0 } &&
+        Uri.TryCreate(config["Berth:Endpoint"], UriKind.Absolute, out var uri) && uri.IsLoopback &&
+        uri.Scheme == "http" && uri.AbsolutePath == "/" && uri.Query.Length == 0 && uri.Fragment.Length == 0 && uri.UserInfo.Length == 0
+        ? uri : null;
+
+    public bool Enabled => Endpoint is not null;
+    public bool Accepts(ReleaseDestination destination) => Enabled && destination.Host == config["Workspace:DevelopmentRegistry"];
+
+    public async Task<IResult> ForwardAsync<T>(ImageProject project, HttpMethod method, string path, object? body,
+        Func<T, IResult> success, CancellationToken ct)
+    {
+        if (Endpoint is not { } endpoint) return Results.NotFound();
+        using var request = new HttpRequestMessage(method, new Uri(endpoint, $"berths/{project.OrganizationId:D}/{project.Id:D}/{path}"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+        if (body is not null) request.Content = JsonContent.Create(body);
+        try
+        {
+            using var response = await http.SendAsync(request, ct);
+            return response.StatusCode switch
+            {
+                HttpStatusCode.Conflict => Results.Conflict(new { error = "This berth changed. Check its current container before trying again." }),
+                HttpStatusCode.NotFound => Results.NotFound(),
+                _ when response.IsSuccessStatusCode && await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct) is { } value => success(value),
+                _ => Unavailable()
+            };
+        }
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException ||
+            (error is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return Unavailable();
+        }
+    }
+
+    private static IResult Unavailable() =>
+        Results.Json(new { error = "The local Docker runtime is unavailable." }, statusCode: StatusCodes.Status503ServiceUnavailable);
+}
+
+internal static class BerthEndpoints
+{
+    public static void MapBerth(this RouteGroupBuilder project)
+    {
+        var berth = project.MapGroup("/berth").AddEndpointFilter((context, next) =>
+        {
+            context.HttpContext.Response.Headers.CacheControl = "no-store";
+            return next(context);
+        });
+        berth.MapGet("", ReadAsync);
+        berth.MapPost("", LaunchAsync);
+        berth.MapPost("/{launch:guid}/stop", StopAsync);
+        berth.MapGet("/{launch:guid}/logs", LogsAsync);
+    }
+
+    private static Task<IResult> ReadAsync(HttpContext http, LocalBerthClient client, CancellationToken ct) => !client.Enabled
+        ? Task.FromResult(Results.Ok(new BerthState(false, false, null)))
+        : client.ForwardAsync<BerthState>(BuildEndpoints.Project(http), HttpMethod.Get, "", null,
+            state => Results.Ok(state with { CanManage = CanManage(http) }), ct);
+
+    private static async Task<IResult> LaunchAsync(BerthLaunch launch, HttpContext http, PortalDb db,
+        ContainerRegistryReleases registries, LocalBerthClient client, CancellationToken ct)
+    {
+        if (!CanManage(http)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        if (!launch.IsValid()) return Results.BadRequest(new { error = "Enter a valid container port and an app path beginning with /." });
+        var project = BuildEndpoints.Project(http);
+        var destination = await registries.ResolveAsync(project, ct);
+        if (destination is null || !client.Accepts(destination))
+            return Results.Conflict(new { error = "Local Docker can launch only images published to the local registry." });
+        if (await ReleaseEndpoints.FindCandidateAsync(db, project, destination, launch.PublicationId, ct) is not { } candidate)
+            return Results.NotFound();
+        return await client.ForwardAsync<BerthRun>(project, HttpMethod.Post, "",
+            new BerthRequest(launch, $"{destination.Image}@{candidate.Digest}"), run => Results.Accepted(value: run), ct);
+    }
+
+    private static Task<IResult> StopAsync(Guid launch, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
+        !CanManage(http) ? Task.FromResult(Results.StatusCode(StatusCodes.Status403Forbidden)) :
+        client.ForwardAsync<BerthRun>(BuildEndpoints.Project(http), HttpMethod.Post, $"{launch:D}/stop", null,
+            run => Results.Accepted(value: run), ct);
+
+    private static Task<IResult> LogsAsync(Guid launch, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
+        client.ForwardAsync<BerthLog>(BuildEndpoints.Project(http), HttpMethod.Get, $"{launch:D}/logs", null, value => Results.Ok(value), ct);
+
+    private static bool CanManage(HttpContext http) =>
+        http.Items[typeof(Membership)] is Membership { Role: MembershipRole.Owner } or Membership { CanBuild: true };
+}

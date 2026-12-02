@@ -1,0 +1,258 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { request } from '../api'
+
+export type BerthRun = {
+  launch: { id: string; publicationId: string; containerPort: number; appPath: string }
+  image: string
+  status: 'Pulling' | 'Starting' | 'Running' | 'Stopping' | 'Stopped' | 'Exited' | 'Failed'
+  hostPort?: number
+  exitCode?: number
+  error?: string
+}
+type BerthState = { enabled: boolean; canManage: boolean; run: BerthRun | null }
+export type Candidate = { id: string; buildId: string; packageId: string; version: string; digest: string; publishedUtc: string }
+type Cargo = { destination: string | null; stableDigest?: string | null; registryUnavailable?: boolean; candidates?: Candidate[] }
+type Availability = 'Available' | 'Missing' | 'Unavailable'
+
+const activeStatuses = new Set(['Pulling', 'Starting', 'Stopping'])
+const berthLabels: Record<BerthRun['status'], string> = {
+  Pulling: 'Pulling image', Starting: 'Starting container', Running: 'Running', Stopping: 'Stopping container',
+  Stopped: 'Stopped', Exited: 'Exited', Failed: 'Launch needs attention',
+}
+const message = (error: unknown) => error instanceof Error ? error.message : 'The request failed.'
+export const berthLabel = (run?: BerthRun | null) => run ? berthLabels[run.status] : 'Empty'
+
+export function useLocalBerth(base: string, token: string) {
+  const [state, setState] = useState<BerthState>()
+  const [error, setError] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const pending = useRef(false)
+  const url = base + '/berth'
+
+  useEffect(() => {
+    if (busy) return
+    const abort = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function read() {
+      try {
+        const value = await request<BerthState>(url, { signal: abort.signal })
+        if (abort.signal.aborted) return
+        setState(value)
+        setError('')
+        if (value.enabled) timer = setTimeout(read, value.run && activeStatuses.has(value.run.status) ? 700 : 2500)
+      } catch (reason) {
+        if (abort.signal.aborted) return
+        setError(message(reason))
+        timer = setTimeout(read, 3500)
+      }
+    }
+    void read()
+    return () => { abort.abort(); clearTimeout(timer) }
+  }, [busy, url])
+
+  async function send(path: string, body?: BerthRun['launch']) {
+    if (pending.current) return false
+    pending.current = true
+    setBusy(true)
+    setActionError('')
+    try {
+      const run = await request<BerthRun>(url + path, {
+        method: 'POST',
+        headers: { 'X-CSRF': token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body && JSON.stringify(body),
+      })
+      setState(previous => previous && { ...previous, run })
+      return true
+    } catch (reason) {
+      setActionError(message(reason))
+      return false
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
+
+  return {
+    state, error, actionError, busy, launch: (draft: BerthRun['launch']) => send('', draft),
+    stop: (id: string) => send(`/${id}/stop`),
+  }
+}
+
+export function CargoYard({ base, newestPublication, canLaunch, berthOccupied, launchBusy, onLaunch, releaseAction }: {
+  base: string; newestPublication?: string; canLaunch: boolean; berthOccupied: boolean; launchBusy: boolean
+  onLaunch: (request: BerthRun['launch']) => Promise<boolean>; releaseAction: (id: string) => ReactNode
+}) {
+  const [cargo, setCargo] = useState<Cargo>()
+  const [error, setError] = useState('')
+  const [filter, setFilter] = useState('')
+  const [page, setPage] = useState(0)
+  const [selection, setSelection] = useState<string>()
+  const [review, setReview] = useState<BerthRun['launch']>()
+  const [availability, setAvailability] = useState<{ id: string; status: Availability }>()
+  const [revision, setRevision] = useState(0)
+  const releases = base + '/releases'
+
+  useEffect(() => {
+    const abort = new AbortController()
+    setError('')
+    void request<Cargo>(releases, { signal: abort.signal }).then(value => {
+      if (!abort.signal.aborted) setCargo(value)
+    }, reason => {
+      if (!abort.signal.aborted) setError(message(reason))
+    })
+    return () => abort.abort()
+  }, [releases, newestPublication, revision])
+
+  const byDigest = new Map<string, Candidate>()
+  for (const candidate of cargo?.candidates ?? []) {
+    if (!byDigest.has(candidate.digest)) byDigest.set(candidate.digest, candidate)
+  }
+  const images = [...byDigest.values()]
+  const selected = images.find(image => image.digest === selection) ?? images.find(image => image.id === newestPublication) ?? images[0]
+  const candidateId = selected?.id
+
+  useEffect(() => {
+    if (!candidateId) return
+    const abort = new AbortController()
+    const report = (status: Availability) => {
+      if (!abort.signal.aborted) setAvailability({ id: candidateId, status })
+    }
+    void request<{ status: Availability }>(`${releases}/candidates/${candidateId}/availability`, { signal: abort.signal })
+      .then(value => report(value.status), () => report('Unavailable'))
+    return () => abort.abort()
+  }, [candidateId, releases, revision])
+
+  const filtered = images.filter(image => `${image.packageId} ${image.version} ${image.digest} ${image.digest === cargo?.stableDigest ? 'stable' : ''}`
+    .toLowerCase().includes(filter.trim().toLowerCase()))
+  const pageSize = 12
+  const activePage = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1))
+  const availabilityStatus = candidateId && availability?.id === candidateId ? availability.status : undefined
+  const image = selected && cargo?.destination ? `${cargo.destination}@${selected.digest}` : undefined
+  const currentReview = review?.publicationId === candidateId ? review : undefined
+
+  return <section className="workshop-inspector grid min-w-0 gap-4" aria-label="Cargo Yard">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div><h2>Cargo Yard</h2>{cargo?.destination && <p className="text-sm text-muted wrap-anywhere">{cargo.destination}</p>}</div>
+      <button type="button" className="secondary" onClick={() => { setAvailability(undefined); setRevision(value => value + 1) }}>Refresh registry</button>
+    </div>
+    {error && <p className="notice" role="alert">{error}</p>}
+    {!cargo ? !error && <p role="status">Loading images…</p> : !images.length ? <p>Published images will appear here.</p> : <>
+      <label className="grid max-w-md gap-1">Search images
+        <input type="search" className="field" placeholder="Package, version, tag, or digest" value={filter}
+          onChange={event => { setFilter(event.target.value); setPage(0) }} />
+      </label>
+      {filtered.length ? <ul className="workshop-cargo-list">
+        {filtered.slice(activePage * pageSize, (activePage + 1) * pageSize).map(candidate => <li key={candidate.digest}>
+          <button type="button" className="workshop-crate" aria-pressed={candidate.digest === selected?.digest}
+            onClick={() => { setSelection(candidate.digest); setReview(undefined) }}>
+            <span className="workshop-sprite workshop-sprite-image" aria-hidden="true" />
+            <span className="min-w-0">
+              <strong className="block wrap-anywhere">{candidate.packageId} {candidate.version}</strong>
+              <small>{candidate.digest === cargo.stableDigest ? 'Stable · ' : ''}{candidate.digest.slice(0, 19)}…</small>
+            </span>
+          </button>
+        </li>)}
+      </ul> : <p>No images match your search.</p>}
+      {filtered.length > pageSize && <nav aria-label="Image pages" className="flex items-center gap-3">
+        <button type="button" className="secondary disabled:opacity-50" disabled={activePage === 0} onClick={() => setPage(activePage - 1)}>Previous</button>
+        <span className="text-sm">Page {activePage + 1} of {Math.ceil(filtered.length / pageSize)}</span>
+        <button type="button" className="secondary disabled:opacity-50" disabled={(activePage + 1) * pageSize >= filtered.length}
+          onClick={() => setPage(activePage + 1)}>Next</button>
+      </nav>}
+      {selected && image && <div className="panel grid min-w-0 gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="font-bold wrap-anywhere">{selected.packageId} {selected.version}</h3>
+          <p role="status" className="text-sm text-muted">{availabilityStatus === 'Available' ? 'Available in registry' :
+            availabilityStatus === 'Missing' ? 'Digest missing from registry' :
+              availabilityStatus === 'Unavailable' ? 'Registry availability unknown' : 'Checking registry…'}</p>
+        </div>
+        <p className="text-sm text-muted">Verified build · Published {new Date(selected.publishedUtc).toLocaleString()}</p>
+        <code className="text-sm wrap-anywhere">docker pull {image}</code>
+        <div className="flex flex-wrap gap-2">
+          {releaseAction(selected.id)}
+          {canLaunch && availabilityStatus === 'Available' && !currentReview && <button type="button" className="primary"
+            disabled={berthOccupied || launchBusy} onClick={() => setReview({ id: crypto.randomUUID(), publicationId: selected.id,
+              containerPort: 8080, appPath: selected.packageId.toLowerCase() === 'acme.hello' ? '/demo/hello' : '/' })}>Launch container</button>}
+        </div>
+        {berthOccupied && canLaunch && <p className="text-sm text-muted">The berth is occupied. Inspect the berth before launching another container.</p>}
+        {currentReview && <form className="grid gap-3 border-t border-line pt-3" onSubmit={async event => {
+          event.preventDefault()
+          if (availabilityStatus === 'Available' && !berthOccupied && await onLaunch(currentReview)) setReview(undefined)
+        }}>
+          <h3 className="font-bold">Review launch</h3>
+          <p className="text-sm">Local Docker · Host port assigned on 127.0.0.1</p>
+          <code className="text-sm wrap-anywhere">{image}</code>
+          <div className="flex flex-wrap gap-3">
+            <label className="grid gap-1">Container port
+              <input className="field w-32" type="number" min={1} max={65535} required value={currentReview.containerPort}
+                onChange={event => setReview({ ...currentReview, containerPort: Number(event.target.value) })} />
+            </label>
+            <label className="grid min-w-0 gap-1">App path
+              <input className="field" required maxLength={300} value={currentReview.appPath}
+                onChange={event => setReview({ ...currentReview, appPath: event.target.value })} />
+            </label>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" className="primary" disabled={launchBusy || berthOccupied || availabilityStatus !== 'Available'}>Launch</button>
+            <button type="button" className="secondary" disabled={launchBusy} onClick={() => setReview(undefined)}>Cancel</button>
+          </div>
+        </form>}
+      </div>}
+    </>}
+  </section>
+}
+
+export function BerthInspector({ base, runtime, onBrowse }: {
+  base: string; runtime: ReturnType<typeof useLocalBerth>; onBrowse: () => void
+}) {
+  const run = runtime.state?.run
+  const id = run?.launch.id
+  const [showLogs, setShowLogs] = useState(false)
+  const [log, setLog] = useState('')
+
+  useEffect(() => {
+    if (!showLogs || !id) return
+    const abort = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function read() {
+      try {
+        const value = await request<{ text: string }>(`${base}/berth/${id}/logs`, { signal: abort.signal })
+        if (!abort.signal.aborted) setLog(value.text || 'No container output yet.')
+      } catch (reason) {
+        if (!abort.signal.aborted) setLog(message(reason))
+      }
+      if (!abort.signal.aborted && run?.status === 'Running') timer = setTimeout(read, 2000)
+    }
+    setLog('')
+    void read()
+    return () => { abort.abort(); clearTimeout(timer) }
+  }, [base, id, run?.status, showLogs])
+
+  return <section className="workshop-inspector grid min-w-0 gap-3" aria-label="Berth">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2>Berth</h2>
+      <button type="button" className="secondary" onClick={onBrowse}>View images</button>
+    </div>
+    {runtime.error && <p className="notice" role="alert">{runtime.error}</p>}
+    {!runtime.state ? !runtime.error && <p role="status">Connecting to Local Docker…</p> : !runtime.state.enabled
+      ? <p>Local Docker is available in the local Packboat workspace.</p>
+      : !run ? <p>Choose an image from the Cargo Yard to launch a container.</p> : <>
+        <p><strong>{berthLabel(run)}</strong> · Local Docker{run.exitCode != null && <> · Exit code {run.exitCode}</>}</p>
+        <code className="text-sm wrap-anywhere">{run.image}</code>
+        {run.error && <p role="alert" className="notice">{run.error}</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          {run.status === 'Running' && run.hostPort && <>
+            <code className="text-sm wrap-anywhere">127.0.0.1:{run.hostPort} → {run.launch.containerPort}/tcp</code>
+            <a className="secondary" href={`http://127.0.0.1:${run.hostPort}${run.launch.appPath}`} target="_blank" rel="noreferrer">Open app</a>
+          </>}
+          {runtime.state.canManage && run.status === 'Running' && <button type="button" className="secondary" disabled={runtime.busy}
+            onClick={() => void runtime.stop(run.launch.id)}>Stop container</button>}
+        </div>
+        {!activeStatuses.has(run.status) && <details open={showLogs} onToggle={event => setShowLogs(event.currentTarget.open)}>
+          <summary>View container logs</summary>
+          <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap" aria-label="Container logs">{log || 'Loading logs…'}</pre>
+        </details>}
+      </>}
+  </section>
+}

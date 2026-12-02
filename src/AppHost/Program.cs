@@ -21,7 +21,10 @@ var keycloak = app.AddContainer("keycloak", "quay.io/keycloak/keycloak", "26.5.6
     .WithArgs("start-dev", "--import-realm")
     .WithHttpEndpoint(port: 5319, targetPort: 8080, isProxied: false)
     .WithHttpHealthCheck("/realms/nuplane/.well-known/openid-configuration");
+var registryVolume = "packboat-registry-" +
+    Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(root)))[..16];
 var registry = app.AddContainer("registry", "registry", "2")
+    .WithVolume(registryVolume, "/var/lib/registry")
     .WithHttpEndpoint(port: 5318, targetPort: 5000, isProxied: false);
 var runner = app.AddProject<Projects.Runner>("runner")
     .WithHttpEndpoint(port: 5317, name: "http", isProxied: false)
@@ -39,6 +42,8 @@ var portal = app.AddProject<Projects.Portal>("portal")
     .WithEnvironment("Portal__Seed", "true")
     .WithEnvironment("Workspace__CredentialKey", workspaceKey)
     .WithEnvironment("Workspace__DevelopmentRegistry", "localhost:5318")
+    .WithEnvironment("Berth__Endpoint", "http://localhost:5317/")
+    .WithEnvironment("Berth__Token", token)
     .WithEnvironment("Identity__Authority", "http://localhost:5319/realms/nuplane")
     .WithEnvironment("Identity__ClientSecret", "nuplane-local-development")
     .WithEnvironment("Identity__OperatorSubjects__0", "33333333-3333-4333-8333-333333333333")

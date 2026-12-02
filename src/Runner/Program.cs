@@ -19,6 +19,8 @@ var registry = builder.Configuration["Runner:Registry"]
     ?? throw new InvalidOperationException("Set Runner:Registry to a test registry host and port.");
 builder.Services.AddSingleton(storage);
 builder.Services.AddSingleton(new ImageOperations(storage, registry));
+builder.Services.AddSingleton<LocalBerths>(services => new(storage, registry,
+    services.GetRequiredService<IHostApplicationLifetime>(), services.GetRequiredService<ILogger<LocalBerths>>()));
 builder.Services.AddSingleton<JobJournal>();
 if (builder.Configuration["Testing:ReleaseVerificationFile"] is { Length: > 0 } verificationFile)
     builder.Services.AddSingleton(new VerificationGate(verificationFile));
@@ -27,14 +29,14 @@ builder.Services.AddHostedService<JobExecutor>();
 var app = builder.Build();
 app.MapGet("/health", () => Results.Ok());
 
-var jobs = app.MapGroup("/jobs/{org:guid}/{project:guid}/{operation:guid}");
 var expectedCredential = SHA256.HashData(Encoding.UTF8.GetBytes("Bearer " + token));
-jobs.AddEndpointFilter((context, next) =>
+ValueTask<object?> AuthorizeRunner(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
 {
     var provided = context.HttpContext.Request.Headers.Authorization.ToString();
     return CryptographicOperations.FixedTimeEquals(SHA256.HashData(Encoding.UTF8.GetBytes(provided)), expectedCredential)
         ? next(context) : ValueTask.FromResult<object?>(Results.Unauthorized());
-});
+}
+var jobs = app.MapGroup("/jobs/{org:guid}/{project:guid}/{operation:guid}").AddEndpointFilter(AuthorizeRunner);
 jobs.MapPut("/", async (Guid org, Guid project, Guid operation, OperationInput input, JobJournal journal, CancellationToken ct) =>
 {
     if (input.OrganizationId != org || input.ProjectId != project || input.OperationId != operation || !RunnerRequest.IsValid(input))
@@ -46,5 +48,20 @@ jobs.MapPut("/", async (Guid org, Guid project, Guid operation, OperationInput i
 jobs.MapGet("/", async (Guid org, Guid project, Guid operation, JobJournal journal, CancellationToken ct) =>
     await journal.ReadAsync(journal.DirectoryFor(org, project, operation), operation, ct) is { } result
         ? Results.Ok(result) : Results.NotFound());
+
+var berths = app.MapGroup("/berths/{org:guid}/{project:guid}").AddEndpointFilter(AuthorizeRunner);
+berths.MapGet("/", async (Guid org, Guid project, LocalBerths service, CancellationToken ct) =>
+    Results.Ok(new BerthState(true, true, await service.ReadAsync(org, project, ct))));
+berths.MapPost("/", async (Guid org, Guid project, BerthRequest request, LocalBerths service, CancellationToken ct) =>
+{
+    if (request.Launch is not { } launch || !launch.IsValid() || !service.Accepts(request.Image))
+        return Results.BadRequest();
+    return await service.LaunchAsync(org, project, request, ct) is { } run
+        ? Results.Accepted(value: run) : Results.Conflict();
+});
+berths.MapPost("/{launch:guid}/stop", async (Guid org, Guid project, Guid launch, LocalBerths service, CancellationToken ct) =>
+    await service.StopAsync(org, project, launch, ct) is { } run ? Results.Accepted(value: run) : Results.Conflict());
+berths.MapGet("/{launch:guid}/logs", async (Guid org, Guid project, Guid launch, LocalBerths service, CancellationToken ct) =>
+    await service.LogsAsync(org, project, launch, ct) is { } logs ? Results.Ok(logs) : Results.NotFound());
 
 app.Run();

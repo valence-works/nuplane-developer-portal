@@ -40,9 +40,10 @@ const icons = {
   project: 'M5 4h14v16H5zm4 5h6m-6 4h6m-6 4h4',
   builds: 'm4 10 3 3 4-6m2 2h7m-7 7h7M4 17h4',
   candidates: 'm12 3 8 4.5v9L12 21l-8-4.5v-9zm-8 4.5 8 4.5 8-4.5M12 12v9',
+  workshop: 'M3 19V9l6 3V8l6 3V4h4l2 15H3zm4-4h2m4 0h2',
   releases: 'M4 4h7l9 9-7 7-9-9zm4 4h.01',
 }
-const projectNavigation = [...projectViews, { view: 'releases', label: 'Releases' }] as const
+const projectNavigation = [...projectViews, { view: 'workshop', label: 'Release Workshop' }, { view: 'releases', label: 'Releases' }] as const
 
 export function NavIcon({ view }: { view: keyof typeof icons }) {
   return <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"
@@ -53,9 +54,9 @@ export function WorkspaceShell({ session, organization, organizations, projects,
   session: Session; organization?: Organization; organizations: Organization[]; projects: Project[]; project?: Project;
   route: WorkspaceLocation; navigate: (next: WorkspaceLocation) => void; children: ReactNode
 }) {
-  const projectContext = isProjectView(route.view) || route.view === 'releases'
+  const projectContext = isProjectView(route.view) || route.view === 'workshop' || route.view === 'releases'
   const activeSection = projectContext ? 'projects' : route.view
-  const label = route.view === 'releases' ? 'Releases' : projectViews.find(item => item.view === route.view)?.label
+  const label = projectNavigation.find(item => item.view === route.view)?.label
     ?? sections.find(item => item.view === activeSection)?.label ?? 'Organization access'
   const canManageAccess = session.canProvisionOrganizations || organization?.role === 'Owner'
   function sectionRoute(view: WorkspaceView): WorkspaceLocation {
