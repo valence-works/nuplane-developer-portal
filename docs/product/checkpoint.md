@@ -52,6 +52,8 @@ The owner approved stable-only discovery for new searches, preservation of exist
 
 The signed-in browser selected Hello 0.1.0 while its source offered 0.1.3, retained Acme.Decisions 1.0.0-preview after switching back to stable-only, configured the demo shell, recovered from a failed resolution, and reviewed the resolved manifest. The existing runner verified the image offline. A separate local-registry publication was pulled by digest and served the configured greeting at `/demo/hello`. [Before and after, build receipts and qualification scope](../reviews/build-plan/implementation.md) · [Approved design](../reviews/build-plan/README.md)
 
+The integrated browser scenario also verifies direct entry from Build plan, a delayed review response after a newer configuration edit, recovery of that edit after reload, and preservation of a compatible quoted integer in the reviewed manifest. Both Linux database lanes passed on `2d8c52e`; the subsequent reconciliation changes only documentation. [Qualification](https://github.com/valence-works/packboat/actions/runs/46993461070)
+
 ## HTTP monitoring change preview · 2 December 2026
 
 **Journey.** From Workbench → Releases or the Harbor map, open **Preview monitoring**, choose an environment and application, then select **Preview changes**. The Business map can also open a draft for its selected placement. Workbench lists the ordered changes. Harbor lets you select the same application, monitor, HTTP connection and proposed storage in a construction study. Switching surfaces and reopening the review preserve the selections and plan fingerprint. A changed source requires an explicit refresh.
