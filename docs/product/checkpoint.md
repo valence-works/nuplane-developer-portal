@@ -1,10 +1,10 @@
 # Implementation checkpoint
 
-## Build Plan design review · 2 December 2026
+## Task-first Build Plan · 2 December 2026
 
-[#72](https://github.com/valence-works/packboat/issues/72) is the next focused UX priority ahead of the broader [#64](https://github.com/valence-works/packboat/issues/64). The proposed editor opens on selected packages, offers full-width discovery with explicit source/version selection, and gives features, configuration and the reviewed manifest their own destinations. The proposed default shows stable releases and preserves existing prerelease pins. Owner review of the layout and default is pending.
+The owner approved stable-only discovery for new searches, preservation of existing prerelease pins and four independently navigable composition sections. [#72](https://github.com/valence-works/packboat/issues/72) implements those choices in Workbench and the Supply Depot entry. The broader [#64](https://github.com/valence-works/packboat/issues/64) remains separate.
 
-The signed-in staging inspection covered the existing editor, live search and exact version history, and a previously resolved manifest. The design review exercised the proposed flow at 1440, 390 and 320 px with controlled examples. Product implementation, post-change screenshots and verification of a new image through the redesigned journey follow owner agreement. [Annotated screens, current contracts and acceptance scenarios](../reviews/build-plan/README.md)
+The signed-in browser selected Hello 0.1.0 while its source offered 0.1.3, retained Acme.Decisions 1.0.0-preview after switching back to stable-only, configured the demo shell, recovered from a failed resolution, and reviewed the resolved manifest. The existing runner verified the image offline. A separate local-registry publication was pulled by digest and served the configured greeting at `/demo/hello`. [Before and after, build receipts and qualification scope](../reviews/build-plan/implementation.md) · [Approved design](../reviews/build-plan/README.md)
 
 ## HTTP monitoring change preview · 2 December 2026
 
