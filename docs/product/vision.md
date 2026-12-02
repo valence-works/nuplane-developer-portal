@@ -1,6 +1,6 @@
 # Product vision
 
-Packboat helps people build, deploy and operate software they can understand. Artisan Harbor makes a real working system visible as an inhabited coastal town. A conventional business map and Workbench let an operator do technical work without the illustrated world. All views share resource identifiers, authorization, operations and evidence. [Field guide](https://packboat-field-guide.sfmskywalker.chatgpt.site/) · [Approved milestone and decision history](https://github.com/valence-works/packboat/issues/15)
+Packboat helps developers, operators and application creators compose, build, distribute, deploy and operate software systems and their infrastructure. Artisan Harbor makes a real working system visible as an inhabited coastal town. A conventional business map and Workbench let an operator do technical work without the illustrated world. All views share resource identifiers, authorization, operations and evidence. [Field guide](https://packboat-field-guide.sfmskywalker.chatgpt.site/) · [Approved milestone and decision history](https://github.com/valence-works/packboat/issues/15)
 
 ## Journeys
 
