@@ -31,9 +31,9 @@ function IdentityEditor({ kind, rows, save }: { kind: 'Environment' | 'Service';
   }
   return <form className="panel grid content-start gap-3" aria-label={`${kind} identity`} onSubmit={submit}>
     <h2 className="flex items-center gap-2"><EntityIcon kind={kind === 'Environment' ? 'environment' : 'stack'}/>{kind === 'Environment' ? 'Environments' : 'Logical services'}</h2>
-    <label>{kind} to configure<select value={selected} onChange={event => setSelected(event.target.value)}>
+    <label className="grid min-w-0 gap-1">{kind} to configure<select className="w-full min-w-0" value={selected} onChange={event => setSelected(event.target.value)}>
       <option value="">Create new</option><Options rows={rows}/></select></label>
-    <label>{kind} name<input key={`${row?.id}/${row?.revision}`} name="name" defaultValue={row?.name} required maxLength={120} pattern=".*\S.*"/></label>
+    <label className="grid min-w-0 gap-1">{kind} name<input key={`${row?.id}/${row?.revision}`} className="field min-w-0" name="name" defaultValue={row?.name} required maxLength={120} pattern=".*\S.*"/></label>
     <button className="secondary justify-self-start">{row ? `Rename ${kind.toLowerCase()}` : `Create ${kind.toLowerCase()}`}</button>
   </form>
 }
@@ -44,9 +44,9 @@ function PlacementEditor({ org, data, save }: { org: string; data: SystemInvento
   return <section className="panel grid gap-3" aria-label="Configure service placement">
     <h2 className="flex items-center gap-2"><EntityIcon kind="deployment"/>Service placements</h2>
     <p>Associate a service and environment with the image project that supplies them. Saving this record does not deploy software.</p>
-    <div className="grid gap-3 sm:grid-cols-2"><label>Logical service<select value={service} onChange={e => setService(e.target.value)}>
+    <div className="grid gap-3 sm:grid-cols-2"><label className="grid min-w-0 gap-1">Logical service<select className="w-full min-w-0" value={service} onChange={e => setService(e.target.value)}>
       <option value="">Choose a service</option><Options rows={data.services}/></select></label>
-    <label>Environment<select value={environment} onChange={e => setEnvironment(e.target.value)}>
+    <label className="grid min-w-0 gap-1">Environment<select className="w-full min-w-0" value={environment} onChange={e => setEnvironment(e.target.value)}>
       <option value="">Choose an environment</option><Options rows={data.environments}/></select></label></div>
     {service && environment && <PlacementForm key={`${service}/${environment}/${current?.id}/${current?.revision}`} org={org}
       projects={data.projects} serviceId={service} environmentId={environment} current={current} save={save}/>}
@@ -74,9 +74,9 @@ function PlacementForm({ org, projects, serviceId, environmentId, current, save 
   const options = history?.project === project ? history.operations : []
   return <form className="grid gap-3" aria-label="Placement details" onSubmit={event => { event.preventDefault(); void save(`placements/${id.current}`,
     { serviceId, environmentId, projectId: project, hostedDeploymentId: deployment || null, expectedRevision: current?.revision ?? 0 }, 'Placement saved.') }}>
-    <label>Image project<select required value={project} onChange={e => changeProject(e.target.value)}>
+    <label className="grid min-w-0 gap-1">Image project<select className="w-full min-w-0" required value={project} onChange={e => changeProject(e.target.value)}>
       <option value="">Choose a project</option><Options rows={projects}/></select></label>
-    <label>Recorded hosted deployment<select value={deployment} onChange={e => setDeployment(e.target.value)}>
+    <label className="grid min-w-0 gap-1">Recorded hosted deployment<select className="w-full min-w-0" value={deployment} onChange={e => setDeployment(e.target.value)}>
       <option value="">No deployment linked</option>
       {current?.deployment && project === current.projectId && !options.some(op => op.id === current.deployment?.id) && <option value={current.deployment.id}>{current.deployment.revision}</option>}
       {options.map(op => <option key={op.id} value={op.id}>{op.revision} · {op.digest}</option>)}
@@ -125,7 +125,7 @@ export function SystemManagement({ organization, token, route, navigate }: {
     <div className="grid gap-4 md:grid-cols-2"><IdentityEditor kind="Environment" rows={snapshot.environments} save={save}/>
       <IdentityEditor kind="Service" rows={snapshot.services} save={save}/></div>
     <PlacementEditor org={organization.id} data={snapshot} save={save}/></fieldset>
-  return <section className="grid max-w-5xl gap-4" aria-label="System configuration">
+  return <section className="grid min-w-0 max-w-5xl gap-4" aria-label="System configuration">
     <header className="flex flex-wrap items-center justify-between gap-3"><div><h1>Environments and services</h1><p>{organization.name}</p></div>
       <WorkspaceLink route={{...route,view:'business-map'}} navigate={navigate} className="secondary">Inspect business map</WorkspaceLink></header>
     {error && <div className="notice" role="alert">{error} <button type="button" className="project-text-link" disabled={busy || loading} onClick={() => setRefresh(n => n+1)}>Reload configuration</button></div>}
