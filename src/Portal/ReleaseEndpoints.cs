@@ -18,10 +18,38 @@ internal static class ReleaseEndpoints
         });
         releases.MapGet("", ReadAsync);
         releases.MapGet("/candidates/{id:guid}", CompareAsync);
+        releases.MapGet("/candidates/{id:guid}/availability", CandidateAvailabilityAsync);
         releases.MapPost("/promotions", PromoteAsync);
         releases.MapGet("/maintainers", MaintainersAsync);
         releases.MapPut("/maintainers/{id:guid}", SetMaintainerAsync);
     }
+
+    private static async Task<IResult> CandidateAvailabilityAsync(Guid id, HttpContext http, PortalDb db,
+        ContainerRegistryReleases registries, CancellationToken ct)
+    {
+        var project = BuildEndpoints.Project(http);
+        var destination = await registries.ResolveAsync(project, ct);
+        if (destination is null || await FindCandidateAsync(db, project, destination, id, ct) is not { } candidate)
+            return Results.NotFound();
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            var connection = await registries.ConnectAsync(project.OrganizationId, destination, write: false, deadline.Token);
+            var manifest = await connection.ReadAsync(candidate.Digest, deadline.Token);
+            return Results.Ok(new { Status = manifest is null ? "Missing" : "Available" });
+        }
+        catch (Exception error) when (RegistryReadFailed(error, ct))
+        {
+            return Results.Ok(new { Status = "Unavailable" });
+        }
+    }
+
+    internal static async Task<Candidate?> FindCandidateAsync(PortalDb db, ImageProject project, ReleaseDestination destination,
+        Guid id, CancellationToken ct) =>
+        await PublishedOperations(db, project).SingleOrDefaultAsync(row => row.Id == id, ct) is { } row
+            ? ToCandidate(row, destination) : null;
 
     private static async Task<IResult> ReadAsync(HttpContext http, PortalDb db, ContainerRegistryReleases registries, CancellationToken ct)
     {
@@ -154,12 +182,15 @@ internal static class ReleaseEndpoints
             var connection = await registries.ConnectAsync(project.OrganizationId, destination, write: false, deadline.Token);
             return new((await connection.ReadAsync("stable", deadline.Token))?.Digest, false);
         }
-        catch (Exception error) when (error is HttpRequestException or InvalidDataException or JsonException or CryptographicException or
-            Azure.Identity.AuthenticationFailedException || (error is OperationCanceledException && !ct.IsCancellationRequested))
+        catch (Exception error) when (RegistryReadFailed(error, ct))
         {
             return new(null, true);
         }
     }
+
+    private static bool RegistryReadFailed(Exception error, CancellationToken ct) =>
+        error is HttpRequestException or InvalidDataException or JsonException or CryptographicException or
+            Azure.Identity.AuthenticationFailedException || (error is OperationCanceledException && !ct.IsCancellationRequested);
 
     private static async Task<List<Candidate>> CandidatesAsync(PortalDb db, ImageProject project,
         ReleaseDestination destination, CancellationToken ct)
@@ -247,7 +278,7 @@ internal static class ReleaseEndpoints
         Status = row.CompletedUtc is null ? "Pending" : row.Error is null ? "Succeeded" : "Failed"
     };
 
-    private sealed record Candidate(Guid Id, Guid BuildId, string PackageId, string Version, string Digest, DateTime PublishedUtc);
+    internal sealed record Candidate(Guid Id, Guid BuildId, string PackageId, string Version, string Digest, DateTime PublishedUtc);
     private sealed class PublishedOperation
     {
         public Guid Id { get; init; }

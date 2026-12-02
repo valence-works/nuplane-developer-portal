@@ -60,6 +60,7 @@ public sealed class PortalFeature : IWebShellFeature
         project.MapGet("/operations/{id:guid}/inputs", BuildEndpoints.InputsAsync);
         project.MapReleases();
         project.MapDeployments();
+        project.MapBerth();
         project.MapAutomaticBuilds();
     }
 

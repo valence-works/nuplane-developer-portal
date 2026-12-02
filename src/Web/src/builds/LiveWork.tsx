@@ -5,9 +5,9 @@ type WorkItem = Pick<Operation, 'id' | 'kind' | 'status' | 'stage'> & {
   createdUtc: string; packageId: string; version: string; automatic: boolean; needsExplicitBuild: boolean
 }
 type Snapshot = { items: WorkItem[]; selected: Operation | null; log: { text: string; truncated: boolean } | null }
-type Connection = 'connecting' | 'live' | 'reconnecting' | 'unavailable'
+export type Connection = 'connecting' | 'live' | 'reconnecting' | 'unavailable'
 
-const stageLabels: Record<OperationStage, string> = {
+export const stageLabels: Record<OperationStage, string> = {
   ResolvingPackages: 'Resolving packages',
   BuildingImage: 'Building image',
   VerifyingImage: 'Verifying image',
