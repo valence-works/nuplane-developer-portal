@@ -19,6 +19,8 @@ The [first #50 increment](decisions/0003-deployment-change-preview.md) projects 
 
 The [real application qualification](../reviews/connected-monitoring/applications/README.md) exercised Orchard with PostgreSQL and Uptime Kuma with its own retained SQLite history. Kuma setup uses the upstream dashboard. [#51](https://github.com/valence-works/packboat/issues/51) carries the resulting timestamps, service identities, dependency evidence and retained data into Harbor, Workbench and the Business map via a [versioned observation](decisions/0005-connected-service-observations.md). The [signed-in staging checkpoint](../reviews/connected-services/README.md#signed-in-staging-review) compares all three surfaces with the original Docker record. The [cross-host proof #53](https://github.com/valence-works/packboat/issues/53) qualified one Aster.Core prototype in a custom host and an Elsa 3.9 host. Both recovered their own records after container replacement. [Runtime receipt](../cross-host-capability.md) The two-portal pilot and P2 recovery work follow their respective dependencies.
 
+[#52](https://github.com/valence-works/packboat/issues/52) qualified timestamped severity and directed dependency impact for the Orchard outage across all three views. The signed-in checkpoint compares the original planned stop, two independently corroborated failures and direct Blog recovery. [Staging review](../reviews/orchard-severity/README.md#signed-in-staging-review)
+
 ## Approved delivery order
 
 | Priority and work | Dependency and acceptance |
