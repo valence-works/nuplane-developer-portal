@@ -1,5 +1,5 @@
 export type PlacementRef = {
-  id: string; serviceId: string; name: string; projectId: string; projectName: string; revision: number
+  id: string; serviceId: string; name: string; projectId: string | null; projectName: string; revision: number
 }
 export type ChangeStep = {
   id: string; action: 'Create' | 'Reuse' | 'Update'; title: string; detail: string; dependsOn: string[]

@@ -16,6 +16,8 @@ Open **Business map** to follow a project's configured feed and registry, or sel
 
 Choose **Preview monitoring** in Harbor or in **Workbench → Releases** to review adding an HTTP monitor to a saved application. Choose the environment and application, then **Preview changes**. Workbench lists the proposed actions in dependency order. **View in Harbor** opens the same plan as a construction preview. Both views show the expected data impact and what still needs verification before deployment. [Change-preview decision](docs/product/decisions/0003-deployment-change-preview.md)
 
+With the local Docker runner, an owner can also choose a running application and its declared HTTP endpoint, then **Review deployment** and **Approve deployment**. If the connection fails after the monitor starts, open **Preview monitoring → Open monitoring deployments** in Workbench or Harbor. Select the execution to inspect its receipts. Once the reviewed application is running again, the approving owner can choose **Reconcile and resume**. Packboat checks the existing monitor and retained storage before retrying the connection. [Approval and recovery](docs/product/decisions/0004-connected-monitoring.md)
+
 When an organization grows beyond the Harbor’s two visible Workshops, open **Layout → More projects** or **Switch project** to reach another project. Larger lists support search by name or ID. [District layout and capacity](docs/discovery/expandable-districts.md)
 
 ## From package to running image

@@ -21,6 +21,7 @@ builder.Services.AddSingleton(storage);
 builder.Services.AddSingleton(new ImageOperations(storage, registry));
 builder.Services.AddSingleton<LocalBerths>(services => new(storage, registry, builder.Configuration,
     services.GetRequiredService<IHostApplicationLifetime>(), services.GetRequiredService<ILogger<LocalBerths>>()));
+builder.Services.AddSingleton<LocalMonitoring>();
 builder.Services.AddSingleton<JobJournal>();
 if (builder.Configuration["Testing:ReleaseVerificationFile"] is { Length: > 0 } verificationFile)
     builder.Services.AddSingleton(new VerificationGate(verificationFile));
@@ -59,6 +60,7 @@ var berths = app.MapGroup("/berths/{org:guid}/{project:guid}").AddEndpointFilter
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
     });
+LocalMonitoring.Map(berths);
 berths.MapGet("/templates/{templateId}", async (Guid org, Guid project, string templateId, LocalBerths service, CancellationToken ct) =>
     project == Guid.Empty && DeploymentTemplates.ById(templateId) is { } template
         ? Results.Ok(await service.TargetAsync(org, template, ct)) : Results.NotFound());

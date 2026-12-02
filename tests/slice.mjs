@@ -291,7 +291,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const portal = start('Portal', portalPort, portalEnvironment)
   await checkHttp(portalUrl + '/health')
   const marker = resolve(directory, 'accepted-before-crash.txt')
-  const workerEnv = { ...common, Runner__Endpoint: runnerUrl + '/', Runner__PortalEndpoint: portalUrl + '/',
+  const workerEnv = { ...common, Testing__MonitoringFaultDirectory: directory, Runner__Endpoint: runnerUrl + '/', Runner__PortalEndpoint: portalUrl + '/',
     Workspace__CredentialKey: workspaceKey, Workspace__DevelopmentRegistry: repositoryHost }
   if (cloud) {
     const { DatabaseSync } = await import('node:sqlite')
@@ -434,7 +434,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await ownerPage.getByRole('button', { name: 'Accept invitation' }).click()
   const ownerSession = await (await acme.context.request.get(portalUrl + '/api/session')).json()
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
-  await proveExternalImage({ owner, other: contoso, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory })
+  const externalDraft = await proveExternalImage({ owner, other: contoso, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory })
   await proveOrchardMarketplace({ owner, other:contoso, portalUrl, provider, docker, until, containers, volumes, directory })
   assert.equal(owner.project.organizationId, ownerInvite.organizationId)
   assert.equal((await command(operator, replacePath, { email: orgBody.ownerEmail })).status(), 404)
@@ -481,6 +481,19 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   console.log(`${provider}: operator, owner and developer onboarding passed, with expired, reused, wrong-account, and unverified links covered.`)
   await provePortalWorld(developer.context, developer.project, portalUrl)
   const opId = page => new URL(page.url()).searchParams.get('operation')
+  if (process.argv.includes('--monitoring')) {
+    let runtimeWorker = worker
+    await (await import('./connected-monitoring.mjs')).proveMonitoring({
+      owner, developer, outsider:contoso, portalUrl, project:developer.project, direct:externalDraft, docker, directory, until,
+      signInOwner: () => login('pilot-owner@example.invalid'),
+      restartWorker: async () => {
+        await stop(runtimeWorker, 'SIGKILL')
+        runtimeWorker = start('Worker', workerPort, workerEnv, 'Worker-monitoring-restarted')
+        await checkHttp('http://127.0.0.1:' + workerPort + '/health')
+      },
+    })
+    break qualification
+  }
   const waitStatus = (actor, id, status = 'Succeeded') => until(async () => {
     const response = await actor.context.request.get(actor.api + '/operations/' + id)
     if (!response.ok()) return
@@ -1323,7 +1336,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await compatiblePlan.click()
   const compatibleId = await waitNewOperation(managed, null)
   await stop(restartedWorker, 'SIGKILL')
-  start('Worker', workerPort, workerEnv, 'Worker-automatic-restarted')
+  let monitoringWorker = start('Worker', workerPort, workerEnv, 'Worker-automatic-restarted')
   const draft = await waitStatus(managed, compatibleId)
   assert.equal(draft.automaticBaselineId, buildTwo.id)
   assert.equal(draft.result.automaticReviewReason, null)
@@ -1409,6 +1422,14 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await checkDeploymentPreviewApi(systemFixture)
   await checkSystemManagement(systemFixture)
   await checkDeploymentPreviewBrowser(systemFixture)
+  await (await import('./connected-monitoring.mjs')).proveMonitoring({
+    owner, developer, outsider: contoso, portalUrl, project: developer.project, berthApi, publication: publishId, port: Number(directPort),
+    docker, directory, until, signInOwner: () => login('pilot-owner@example.invalid'), direct: provider === 'Sqlite' ? externalDraft : null, restartWorker: async () => {
+      await stop(monitoringWorker, 'SIGKILL')
+      monitoringWorker = start('Worker', workerPort, workerEnv, 'Worker-monitoring-restarted')
+      await checkHttp('http://127.0.0.1:' + workerPort + '/health')
+    },
+  })
   await stop(registryWorker, 'SIGTERM')
   console.log(`${provider}: Harbor registry draft, approved preview, provider failures, stale scope, tenant isolation and assigned projects passed against the controlled provider.`)
   await member.getByRole('button', { name: 'Edit access' }).click()
