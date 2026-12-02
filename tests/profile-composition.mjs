@@ -94,7 +94,13 @@ export async function composeProfile(page, portalUrl, projectId, evidence, decis
     await page.screenshot({path:resolve(evidence,'composition-config-mobile.png'),fullPage:true})
     await page.getByText('Shell settings JSON',{exact:true}).click()
     const json=page.getByLabel('Profile shell settings JSON')
-    const valid=await json.inputValue()
+    const legacy=JSON.parse(await json.inputValue())
+    legacy.CShells.Shells.demo.Features.Hello.AttemptLimit='3'
+    const valid=JSON.stringify(legacy)
+    await json.fill(valid)
+    await page.reload()
+    assert.equal(await page.getByLabel('Attempt limit').inputValue(),'3')
+    await page.getByText('Shell settings JSON',{exact:true}).click()
     const twoShells=JSON.parse(valid)
     twoShells.CShells.Shells.second={Features:{Hello:{Greeting:'Second shell'}}}
     await json.fill(JSON.stringify(twoShells))
@@ -114,11 +120,36 @@ export async function composeProfile(page, portalUrl, projectId, evidence, decis
     await section('Features').click()
     await page.goBack()
     await selections.waitFor()
+    await section('Configuration').click()
+    await page.getByLabel('Greeting text').fill('Before delayed review')
     await section('Manifest').click()
     assert.deepEqual(commands,[])
     feedScenario.corruptDependency = true
+    let releaseReview, reviewQueued
+    const hold = new Promise(resolve => { releaseReview = resolve })
+    const queued = new Promise(resolve => { reviewQueued = resolve })
+    await page.route('**/profile/plans', async route => {
+      const response = await route.fetch()
+      reviewQueued(response.status())
+      await hold
+      await route.fulfill({ response })
+    }, { times: 1 })
+    const reviewing = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/profile/plans'), { timeout: 15000 })
     await button('Review draft').click()
-    await page.waitForURL(url => url.searchParams.has('operation') && !url.searchParams.has('view'))
+    await reviewing
+    const status = await queued
+    try {
+      assert.ok(status >= 200 && status < 300)
+      await page.goBack()
+      await page.getByLabel('Greeting text').fill('Hello from the composed profile.')
+    } finally { releaseReview() }
+    await page.getByRole('alert').filter({hasText:'An earlier draft was submitted'}).waitFor()
+    await page.reload()
+    await button('Apply saved draft').click()
+    assert.equal(await page.getByLabel('Greeting text').inputValue(),'Hello from the composed profile.')
+    assert.equal(await page.getByLabel('Attempt limit').inputValue(),'3')
+    await section('Manifest').click()
+    await button('Open previous plan record').click()
     await page.getByRole('link',{name:'Edit build plan',exact:true}).waitFor({timeout:120000})
     assert.equal(await button('Build image').count(),0)
     feedScenario.corruptDependency = false

@@ -37,7 +37,14 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
   const archiveInput = useRef<HTMLInputElement>(null)
   const findButton = useRef<HTMLButtonElement>(null)
   const enteringQuery = useRef(initialQuery)
+  const draftRevision = useRef(0)
+  const mounted = useRef(false)
   useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  useEffect(() => {
+    draftRevision.current++
     const abort = new AbortController()
     setError(''); setRecovery(undefined); setConflict(false); setProfile(undefined); setDraft(undefined)
     Promise.all([request<Profile>(base + '/profile' + (planId && !useCurrent ? '?planId=' + encodeURIComponent(planId) : ''), { signal: abort.signal }),
@@ -76,6 +83,7 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
     return () => abort.abort()
   }, [base, selectedIds, library])
   function persist(next: Draft, ui: EditorContext, sourceId = profile?.planId, submitted = false) {
+    draftRevision.current++
     const edited = next.shellSettings !== profile?.shellSettings || !!Object.keys(next.fieldEdits ?? {}).length ||
       JSON.stringify(next.packageIds) !== JSON.stringify(profile?.packageIds)
     try { sessionStorage.setItem(key, JSON.stringify({ planId: sourceId, profilePlanId: submitted ? sourceId : profile?.profilePlanId, submitted, edited, revision: profile?.projectRevision, draft: next, context: ui })) }
@@ -133,6 +141,7 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
   async function review() {
     if (!profile || !draft) return
     const from = location.href
+    const submittedRevision = draftRevision.current
     setBusy(true); setError('')
     try {
       if (Object.keys(draft.fieldEdits ?? {}).length) throw Error('Finish or discard incomplete JSON fields in Configuration before reviewing.')
@@ -142,12 +151,19 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
       if (!shellSettings || Array.isArray(shellSettings) || typeof shellSettings !== 'object') throw Error('Enter a JSON object in Configuration before reviewing.')
       const plan = await request<{ id: string }>(base + '/profile/plans', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': token },
         body: JSON.stringify({ packageIds: draft.packageIds, shellSettings, projectRevision: profile.projectRevision, profilePlanId: profile.profilePlanId }) })
+      if (!mounted.current) return
+      if (draftRevision.current !== submittedRevision) {
+        setError('An earlier draft was submitted. Reopen the current settings to review your newer changes.')
+        setConflict(true)
+        return
+      }
       persist(draft, context, plan.id, true)
       if (location.href === from) reviewed(plan.id)
     } catch (reason) {
+      if (!mounted.current || draftRevision.current !== submittedRevision) return
       setError(reason instanceof SyntaxError ? 'Check the shell settings JSON in Configuration before reviewing.' : (reason as Error).message)
       setConflict(reason instanceof HttpError && reason.status === 409)
-    } finally { setBusy(false) }
+    } finally { if (mounted.current) setBusy(false) }
   }
   if (!draft || !profile) return error ? <div role="alert">{error} <button type="button" className="secondary" onClick={() => retry(v => v + 1)}>Retry</button></div>
     : <p role="status">Loading build plan…</p>

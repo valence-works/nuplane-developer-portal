@@ -92,7 +92,10 @@ export function settingsIssue(source: string, groups: PackageFeatures[]) {
         const label = [name, feature.displayName || feature.id, field.displayName || field.name].join(' · ')
         if (setting == null || setting === '') {
           if (field.required) return label + ' is required.'
-        } else if (field.jsonType === 'integer' && !Number.isInteger(setting)) return label + ' requires an integer.'
+        } else if (field.jsonType === 'integer') {
+          const integer = typeof setting === 'string' ? /^[+-]?\d+$/.test(setting.trim()) : Number.isInteger(setting)
+          if (!integer) return label + ' requires an integer.'
+        }
       }
     }
   }

@@ -203,7 +203,7 @@ with ZipFile(root / 'Acme.Hello.0.1.0.nupkg') as original, ZipFile(root / 'works
         if entry.filename == 'Acme.Hello.nuspec':
             data = data.replace(b'</group>', b'<dependency id="Acme.FeedOnly" version="[1.0.0]" /></group>', 1)
         package.writestr(entry, data)
-    package.writestr('elsa-package.json', '{"features":[{"id":"Acme.Hello.Hello","displayName":"Hello endpoint","extensions":{"cshellsFeatureName":"Hello"},"settings":[{"name":"Greeting","displayName":"Greeting text","jsonType":"string"}]}]}')
+    package.writestr('elsa-package.json', '{"features":[{"id":"Acme.Hello.Hello","displayName":"Hello endpoint","extensions":{"cshellsFeatureName":"Hello"},"settings":[{"name":"Greeting","displayName":"Greeting text","jsonType":"string"},{"name":"AttemptLimit","displayName":"Attempt limit","jsonType":"integer"}]}]}')
 with ZipFile(root / 'decisions.nupkg', 'w') as package:
     package.writestr('Acme.Decisions.nuspec', '<package><metadata><id>Acme.Decisions</id><version>1.0.0-preview</version><authors>Test</authors><description>Profile package</description></metadata></package>')
     package.writestr('lib/net10.0/_._', '')
@@ -1186,6 +1186,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.deepEqual(recipe.packages, { 'acme.hello': '0.1.0', 'acme.decisions': '1.0.0-preview' })
   const shells = JSON.parse(run(['unzip', '-p', approvedFile, 'shells.json']))
   assert.equal(shells.CShells.Shells.demo.Features.Hello.Greeting, 'Hello from the composed profile.')
+  assert.equal(shells.CShells.Shells.demo.Features.Hello.AttemptLimit, '3')
   const evidence = JSON.parse(run(['unzip', '-p', approvedFile, 'package-sources.json']))
   assert.equal(evidence.find(p => p.id === 'acme.decisions').source, feedOrigin + '/decisions/v3/index.json')
   const dependency = evidence.find(pkg => pkg.id === 'acme.feedonly')

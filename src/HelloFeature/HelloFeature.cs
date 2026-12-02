@@ -10,6 +10,7 @@ using Microsoft.Extensions.Hosting;
 public sealed class HelloFeature : IWebShellFeature
 {
     public string Greeting { get; set; } = "Hello from the Nuplane developer portal.";
+    public int AttemptLimit { get; set; } = 3;
 
     public void ConfigureServices(IServiceCollection services) => services.AddSingleton(new HelloMessage(Greeting));
 
