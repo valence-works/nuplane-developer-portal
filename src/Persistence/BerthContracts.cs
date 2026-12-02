@@ -10,4 +10,5 @@ public sealed record BerthLaunch(Guid Id, Guid PublicationId, int ContainerPort,
 public sealed record BerthRequest(BerthLaunch Launch, string Image);
 public sealed record BerthRun(BerthLaunch Launch, string Image, string Status, int? HostPort = null, int? ExitCode = null, string? Error = null, string? ContainerId = null, string? Health = null, string? FinishedAt = null, string? ContainerName = null);
 public sealed record BerthState(bool Enabled, bool CanManage, BerthRun? Run, bool CanLaunchHere = false);
+public sealed record BerthLaunchRecord(bool IsLatest, BerthRun Run);
 public sealed record BerthLog(string Text);
