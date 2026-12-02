@@ -49,7 +49,7 @@ A Harbor image link carries the exact publication and digest. Follow the source 
 
 ### Recover a previous launch
 
-Select the **Service Berth** and open **Launch history** to inspect the inputs, digest, outcome, and diagnostics for a previous launch. Copy the record link to reopen it. If the runner disconnects, a record already read in this session shows when it was last observed.
+Select the **Service Berth** and open **History** to inspect the inputs, digest, outcome, and diagnostics for a previous launch. Copy the record link to reopen it. If the runner disconnects, a record already read in this session shows when it was last observed.
 
 For the API, read `GET /api/orgs/{organizationId}/projects/{projectId}/berth/launches` for the latest 20 launch records. Append `/{launchId}` to retrieve a particular launch, including one older than the list. Each record contains the reviewed inputs, image digest, last recorded status and any saved diagnostics. `isLatest` identifies the latest launch for that project. These records remain readable during a Docker outage while the local runner and its journal are available. Open the Berth inspector for a fresh runtime observation.
 
