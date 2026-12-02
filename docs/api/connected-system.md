@@ -16,6 +16,7 @@ Every relationship has a string `kind` and two typed references. Each reference 
 | --- | --- | --- |
 | `HasPlacement` | `Service` → `Placement` | The active placement names the logical service. |
 | `AssignedToEnvironment` | `Placement` → `Environment` | The placement names its environment. |
+| `Observes` | `Placement` → `Placement` | The deployed monitoring placement references the application in its approved execution. |
 | `UsesImageProject` | `Placement` → `Project` | The placement names its source image project. |
 | `UsesPackageFeed` | `Project` → `Feed` | The project has an assigned package feed. |
 | `PublishesToRegistry` | `Project` → `Registry` | The project has an assigned destination registry. |
@@ -29,3 +30,20 @@ An organization member can request `GET /api/orgs/{org}/system/deployment-previe
 The response identifies the environment, selected placements and blueprint version. Each entry in `steps` has a stable ID, an action (`Create`, `Reuse` or `Update`), a title, an explanation and prerequisite step IDs. The `HttpEndpoint` binding points from the monitor to the application. Each unresolved requirement identifies its kind, affected resource and verification needed. The anonymous check requests an empty list of secret references. The data policy describes dedicated, retained storage for a new monitor and preservation of existing data for a reused monitor.
 
 Harbor and Workbench retain the SHA-256 `fingerprint` in the review URL. It covers the plan, organization and relevant source revisions. Reopening the URL reads current configuration and offers an explicit refresh if that fingerprint differs. Cross-environment, inaccessible or detached placements return 404. Selecting the same placement twice returns 400. The request makes no provider call and grants no execution authority. [Architecture decision](../product/decisions/0003-deployment-change-preview.md) · [Authenticated API contract checks](../../tests/deployment-preview-api.mjs)
+
+## Deploy monitoring on controlled Docker
+
+A placement can refer directly to an authorized organization Berth launch. Its `projectId` is then null. `GET /system/direct-source` offers the running source from the current organization. A placement PUT supplies its launch and target explicitly. Project-backed placements can bind an existing local launch after selection. Both use the same tenant-scoped environment target.
+
+All paths below are relative to `/api/orgs/{organizationId}/system/monitoring`. Reads require membership. Writes require an owner and the usual CSRF token.
+
+| Request | Result |
+| --- | --- |
+| `GET /options?application={placement}` | Current local engine, running launch, qualified release and declared HTTP routes. |
+| `PUT /placements/{placement}/binding` | Bind the selected launch and target with expected placement and environment revisions. |
+| `POST /reviews` | Resolve the selected environment, application, target, launch, release and path. Persist an immutable plan and return its ID, SHA-256 fingerprint and expiring review ticket. |
+| `GET /executions/{id}` | Read the exact plan, action receipts, dependencies, execution state and separately timestamped endpoint health. |
+| `POST /executions/{id}/approve` | Confirm a current fingerprint and owner ticket. A duplicate confirmation of an accepted plan returns the same ID. |
+| `POST /executions/{id}/resume` | Ask the worker to reconcile a failed or uncertain execution. It rechecks owner permission, reviewed source revisions and scoped provider identities before writing. |
+
+An application can stop after its monitor starts. History continues recording unavailable samples. Once the same reviewed application is running, resuming the connection can complete without restarting the monitor. The plan retains the monitor receipt and volume and ties its endpoint relay to the reviewed launch, image, port and path. [Recovery scenario](../../tests/connected-monitoring.mjs)

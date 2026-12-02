@@ -481,6 +481,18 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   console.log(`${provider}: operator, owner and developer onboarding passed, with expired, reused, wrong-account, and unverified links covered.`)
   await provePortalWorld(developer.context, developer.project, portalUrl)
   const opId = page => new URL(page.url()).searchParams.get('operation')
+  if (process.argv.includes('--monitoring')) {
+    let runtimeWorker = worker
+    await (await import('./connected-monitoring.mjs')).proveMonitoring({
+      owner, developer, outsider:contoso, portalUrl, project:developer.project, direct:externalDraft, docker, directory, until,
+      restartWorker: async () => {
+        await stop(runtimeWorker, 'SIGKILL')
+        runtimeWorker = start('Worker', workerPort, workerEnv, 'Worker-monitoring-restarted')
+        await checkHttp('http://127.0.0.1:' + workerPort + '/health')
+      },
+    })
+    break qualification
+  }
   const waitStatus = (actor, id, status = 'Succeeded') => until(async () => {
     const response = await actor.context.request.get(actor.api + '/operations/' + id)
     if (!response.ok()) return

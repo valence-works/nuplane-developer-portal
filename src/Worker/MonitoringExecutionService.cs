@@ -139,14 +139,6 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
         await db.SaveChangesAsync(ct);
     }
 
-    private static async Task<bool> AuthorizedAsync(PortalDb db, MonitoringPlan p, Guid owner, CancellationToken ct) =>
-        await db.Memberships.AnyAsync(m => m.OrganizationId == p.Organization && m.Id == owner && m.Role == MembershipRole.Owner, ct) &&
-        await (from placement in db.ServicePlacements
-               join environment in db.ServiceEnvironments on new { placement.OrganizationId, Id = placement.EnvironmentId } equals new { environment.OrganizationId, environment.Id }
-               join service in db.LogicalServices on new { placement.OrganizationId, Id = placement.ServiceId } equals new { service.OrganizationId, service.Id }
-               where placement.OrganizationId == p.Organization && placement.Id == p.Application && !placement.Detached && placement.Revision == p.PlacementRevision &&
-                   placement.LocalLaunchId == p.Endpoint.Launch && placement.ProjectId == p.Project && service.Revision == p.ServiceRevision &&
-                   environment.Id == p.Environment && environment.Revision == p.EnvironmentRevision && environment.ExecutionTargetId == p.Target.Id
-               select placement.Id).AnyAsync(ct) &&
-        (p.Project == null || await db.Projects.AnyAsync(project => project.Id == p.Project && project.OrganizationId == p.Organization && project.Revision == p.ProjectRevision, ct));
+    private static Task<bool> AuthorizedAsync(PortalDb db, MonitoringPlan p, Guid owner, CancellationToken ct) =>
+        MonitoringContract.Approvers(db, p, owner).AnyAsync(ct);
 }

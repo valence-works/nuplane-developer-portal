@@ -191,9 +191,13 @@ internal static class MonitoringEndpoints
                 throw new ReviewProblem("A proposed resource already exists or could not be verified. Review the target.");
             }
         }
-        await db.MonitoringExecutions.Where(e => e.OrganizationId == org && e.Id == id && e.ApprovedUtc == null)
+        var actor = Actor(http);
+        var eligible = MonitoringContract.Approvers(db, plan, actor.Id).Where(m => m.Revision == actor.Revision);
+        var accepted = await db.MonitoringExecutions.Where(e => e.OrganizationId == org && e.Id == id && e.ApprovedUtc == null && eligible.Any())
             .ExecuteUpdateAsync(set => set.SetProperty(e => e.ApprovedUtc, DateTime.UtcNow).SetProperty(e => e.RequestedBy, Actor(http).Id)
                 .SetProperty(e => e.Status, "Pending").SetProperty(e => e.Revision, e => e.Revision + 1), ct);
+        if (accepted == 0 && !await db.MonitoringExecutions.AnyAsync(e => e.OrganizationId == org && e.Id == id && e.ApprovedUtc != null, ct))
+            throw new ReviewProblem("The placement or your permissions changed before confirmation. Review again.");
         return Results.Accepted(value: new { record.Id });
     }
 

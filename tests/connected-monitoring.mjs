@@ -27,6 +27,10 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     await harbor.getByRole('button',{name:'Created volume Retained storage',exact:true}).waitFor()
     await harbor.getByRole('button',{name:connectionState + ' HTTP binding',exact:true}).click()
     assert.equal(new URL(page.url()).searchParams.get('execution'),executionId)
+    if (connectionState === 'Connection configured') {
+      await page.getByText('Up · HTTP 200',{exact:true}).waitFor()
+      await capture('harbor-deployed')
+    }
     await capture(name)
     await page.getByRole('link',{name:'View in Workbench',exact:true}).click()
     await page.getByRole('link',{name:'View in Harbor',exact:true}).waitFor()

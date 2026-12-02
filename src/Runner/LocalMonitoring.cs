@@ -42,7 +42,12 @@ internal sealed class LocalMonitoring(LocalBerths berths, ArtifactPaths paths)
         plan.Monitor == MonitoringContract.Identity(org.ToString(), plan.Environment.ToString(), plan.Application.ToString(), plan.Endpoint.Path, plan.Template.Id) &&
         plan.Template == MonitoringContract.Release(plan.Target.Platform) && MonitoringContract.StaticPath(plan.Endpoint.Path);
 
-    private sealed record Claim(Guid Id, string? Receipt);
+    private sealed record Claim(Guid Id, string? Receipt, string? Sandbox = null);
+    private static async Task<string?> SandboxAsync(string application, CancellationToken ct)
+    {
+        var inspect = await LocalBerths.DockerAsync(["container", "inspect", "--format", "{{.NetworkSettings.SandboxID}}", application], ct);
+        return inspect.Success && inspect.Out.Trim() is { Length: > 0 } sandbox ? sandbox : null;
+    }
     private string Marker(MonitoringPlan p, string key) => Path.Combine(paths.Project(p.Organization, p.Endpoint.Slot),
         "monitoring", p.Environment.ToString("N"), p.Monitor.ToString("N"), key + ".json");
     private static string Name(MonitoringPlan p, string key) => $"pb-{p.Monitor:N}-{key}";
@@ -119,7 +124,10 @@ internal sealed class LocalMonitoring(LocalBerths berths, ArtifactPaths paths)
         {
             if (claim == null)
             {
-                claim = new(Guid.NewGuid(), null);
+                var sandbox = key == "connect" ? await SandboxAsync(p.Endpoint.RuntimeRevision, ct) : null;
+                if (key == "connect" && sandbox == null)
+                    return Results.Ok(new ActionObservation("Failed", Detail: "The running application network could not be verified."));
+                claim = new(Guid.NewGuid(), null, sandbox);
                 try { Save(marker, claim, false); }
                 catch (IOException) when (File.Exists(marker)) { claim = PortalJson.Decode<Claim>(await File.ReadAllTextAsync(marker, ct)); }
             }
@@ -163,6 +171,17 @@ internal sealed class LocalMonitoring(LocalBerths berths, ArtifactPaths paths)
         if (doc.RootElement.ValueKind != JsonValueKind.Array) return new("Unknown", null, null);
         var time = doc.RootElement[0].GetDateTimeOffset();
         var status = doc.RootElement[1].GetInt32();
-        return new(time < DateTimeOffset.UtcNow.AddSeconds(-45) ? "Stale" : status is >= 200 and < 300 ? "Up" : "Down", time, status);
+        string? connection = null;
+        var bindingMarker = Marker(p, "connect");
+        if (File.Exists(bindingMarker))
+        {
+            var binding = PortalJson.Decode<Claim>(await File.ReadAllTextAsync(bindingMarker, ct));
+            var app = await berths.ReadAsync(p.Organization, p.Endpoint.Slot, ct);
+            if (app?.ContainerId != p.Endpoint.RuntimeRevision || app.Launch.Id != p.Endpoint.Launch) connection = "ApplicationChanged";
+            else if (app.Status == "Running" && binding.Sandbox != null &&
+                await SandboxAsync(p.Endpoint.RuntimeRevision, ct) is { } currentSandbox && binding.Sandbox != currentSandbox)
+                connection = "ApplicationRestarted";
+        }
+        return new(time < DateTimeOffset.UtcNow.AddSeconds(-45) ? "Stale" : status is >= 200 and < 300 ? "Up" : "Down", time, status, connection);
     }
 }
