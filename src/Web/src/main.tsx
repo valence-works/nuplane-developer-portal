@@ -112,7 +112,7 @@ function App() {
     : (locationState.view === 'access' && !canManageAccess) ||
       (projectContext && !project) ? 'projects' : locationState.view
   const route: WorkspaceLocation = {
-    view, organization: organization?.id, project: project?.id, planSection: locationState.planSection, packageQuery: locationState.packageQuery,
+    view, organization: organization?.id, project: project?.id, planSection: view === 'profile' ? locationState.planSection : undefined, packageQuery: view === 'profile' ? locationState.packageQuery : undefined,
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
     preview: isPreviewView(view) ? locationState.preview : undefined,
     environment: locationState.environment, business: locationState.business, deployment: view === 'blueprint' ? locationState.deployment : undefined, catalog: locationState.catalog, template: locationState.template,
