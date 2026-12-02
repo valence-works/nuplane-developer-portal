@@ -16,7 +16,8 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
     public bool Accepts(ReleaseDestination destination) => Enabled && destination.Host == config["Workspace:DevelopmentRegistry"];
 
     public Task<IResult> ForwardAsync<T>(ImageProject project, HttpMethod method, string path, object? body,
-        Func<T, IResult> success, CancellationToken ct, string unavailable = "The local Docker runtime is unavailable.") => ForwardAsync(project.OrganizationId, project.Id, method, path, body, success, ct, unavailable);
+        Func<T, IResult> success, CancellationToken ct, string unavailable = "The local Docker runtime is unavailable.") =>
+        ForwardAsync(project.OrganizationId, project.Id, method, path, body, success, ct, unavailable);
 
     public async Task<T?> ReadAsync<T>(Guid org, Guid slot, string path, CancellationToken ct) where T : class
     {

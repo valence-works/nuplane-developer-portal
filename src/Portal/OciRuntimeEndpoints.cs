@@ -15,7 +15,6 @@ internal static class OciRuntimeEndpoints
     private static readonly Guid Slot = Guid.Empty;
     private sealed record SelectImage(string SourceId, string Repository, string Reference);
     private sealed record Confirm(Guid Id, string Name, int? ContainerPort, string? AppPath, OciArtifact? Review);
-    private sealed record LaunchSnapshot(bool IsLatest, BerthRun Run);
 
     public static void MapOciRuntime(this RouteGroupBuilder api)
     {
@@ -60,9 +59,9 @@ internal static class OciRuntimeEndpoints
         group.MapGet("/berth/{id:guid}/logs", (Guid org, Guid id, LocalBerthClient runner, CancellationToken ct) =>
             runner.ForwardAsync<BerthLog>(org, Slot, HttpMethod.Get, $"{id:D}/logs", null, Results.Ok, ct));
         group.MapGet("/berth/launches", (Guid org, LocalBerthClient runner, CancellationToken ct) =>
-            runner.ForwardAsync<LaunchSnapshot[]>(org, Slot, HttpMethod.Get, "launches", null, Results.Ok, ct));
+            runner.ForwardAsync<BerthLaunchRecord[]>(org, Slot, HttpMethod.Get, "launches", null, Results.Ok, ct, "The local runner’s launch records are unavailable."));
         group.MapGet("/berth/launches/{id:guid}", (Guid org, Guid id, LocalBerthClient runner, CancellationToken ct) =>
-            runner.ForwardAsync<LaunchSnapshot>(org, Slot, HttpMethod.Get, $"launches/{id:D}", null, Results.Ok, ct));
+            runner.ForwardAsync<BerthLaunchRecord>(org, Slot, HttpMethod.Get, $"launches/{id:D}", null, Results.Ok, ct, "The local runner’s launch records are unavailable."));
     }
 
     private static async Task<IResult> ReviewAsync(Guid org, SelectImage draft, HttpContext http, LocalBerthClient runner, OciRegistry registries,
@@ -102,7 +101,7 @@ internal static class OciRuntimeEndpoints
         var launch = new BerthLaunch(input.Id, null, input.ContainerPort, input.AppPath, artifact, input.Name);
         if (!launch.IsValid()) return Results.BadRequest(new { error = "Provide a display name and either no endpoint or a valid port with a root-relative app path." });
         var image = artifact.Image + "@" + artifact.Digest;
-        if (await runner.ReadAsync<LaunchSnapshot>(org, Slot, $"launches/{input.Id:D}", ct) is { } saved)
+        if (await runner.ReadAsync<BerthLaunchRecord>(org, Slot, $"launches/{input.Id:D}", ct) is { } saved)
             return saved.IsLatest && saved.Run.Launch == launch && saved.Run.Image == image ? Results.Accepted(value: saved.Run) : Results.Conflict();
         var access = await registries.OpenAsync(org, source, artifact.Repository, artifact.Digest, ct);
         return await runner.ForwardAsync<BerthRun>(org, Slot, HttpMethod.Post, "", new BerthRequest(launch, image, access.PullToken),

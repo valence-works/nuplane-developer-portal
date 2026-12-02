@@ -68,6 +68,13 @@ export async function proveExternalImage({ owner, other, portalUrl, repositoryHo
     await inspector.getByRole('button', { name: 'Confirm removal' }).click()
     await inspector.getByText('The pad is vacant.').waitFor()
     assert.equal(docker('ps', '-aq', '--filter', 'id=' + run.containerId), '')
+    await inspector.getByRole('button', { name: 'History', exact: true }).click()
+    await inspector.getByRole('link', { name: new RegExp(run.launch.id) }).click()
+    await page.reload()
+    await inspector.getByText('Archived launch', { exact: false }).or(inspector.getByText('Latest recorded launch', { exact: false })).first().waitFor()
+    await inspector.getByText(digest, { exact: true }).first().waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('launch'), run.launch.id)
+    assert.equal((await other.context.request.get(root + '/berth/launches/' + run.launch.id)).status(), 404)
     console.log('External OCI: authorized registry image, explicit digest review, HTTP, logs, restart, removal and cross-organization isolation passed.')
   } finally { await page.close() }
 }
