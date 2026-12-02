@@ -66,7 +66,7 @@ export function ReleaseWorkshop({ projectName, base, token, releaseAction, busy,
   const instructionsId = useId()
   const runtime = useLocalBerth(base, token)
   const berth = runtime.state?.run
-  const berthOccupied = berth?.status === 'Running' || berth?.status === 'Pulling' || berth?.status === 'Starting' || berth?.status === 'Stopping'
+  const berthOccupied = berth && berth.status !== 'Failed'
 
   useEffect(() => {
     if (!inspector) return

@@ -35,18 +35,16 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IHostApp
         await berth.Gate.WaitAsync(ct);
         try
         {
-            var previous = await ReadAsync(berth, ct);
+            var previous = berth.Read();
             if (previous?.Launch.Id == request.Launch.Id)
-                return previous.Launch == request.Launch && previous.Image == request.Image ? previous : null;
-            if (berth.Active || previous?.Status == "Running") return null;
+                return previous.Launch == request.Launch && previous.Image == request.Image ? await ReadAsync(berth, ct) : null;
+            if (berth.Active || (previous is not null && await InspectAsync(berth, previous, ct) is not null)) return null;
 
             var run = new BerthRun(request.Launch, request.Image, "Pulling");
             berth.Save(run);
             berth.Active = true;
             _ = ExecuteAsync(berth, run, async deadline =>
             {
-                if (previous is not null && await InspectAsync(berth, previous, deadline) is not null)
-                    await RequireAsync(["container", "rm", berth.Name(previous)], "Could not remove the previous stopped container.", deadline);
                 await RequireAsync(["image", "pull", run.Image], "Could not pull the selected digest from the registry.", deadline);
                 berth.Save(run with { Status = "Starting" });
                 await RequireAsync(["container", "run", "--detach", "--name", berth.Name(run),
@@ -110,6 +108,7 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IHostApp
         {
             "Pulling" or "Starting" or "Running" or "Stopping" => run with
                 { Status = "Failed", HostPort = null, Error = "Docker has no container for this launch." },
+            "Stopped" or "Exited" => null,
             _ => run
         };
     }

@@ -118,7 +118,7 @@ function App() {
     : project && (isProjectView(view) || view === 'workshop' || view === 'packages') ? <BuildProject key={project.id} project={project} token={session.csrfToken}
       canBuild={organization.canBuild} canPublish={organization.canPublish}
       view={view} operationId={route.operation ?? null}
-      onSelect={(kind, operation, replace) => navigate({ ...route, view: view === 'workshop' ? view : viewForOperation(kind), operation }, replace)}
+      onSelect={(kind, operation, replace) => navigate({ ...route, view: view === 'workshop' ? view : viewForOperation(kind), operation }, view === 'workshop' || replace)}
       packageAction={primary => <WorkspaceLink route={{ ...route, view: 'packages' }} navigate={navigate}
         className={primary ? 'primary' : 'secondary'}>Build a new version</WorkspaceLink>}
       releaseAction={operation => <WorkspaceLink route={{ ...route, view: 'releases', operation }} navigate={navigate}

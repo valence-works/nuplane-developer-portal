@@ -10,6 +10,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { proveAzureProvisioning } from './azure-provisioning.mjs'
+import { proveWorkshopBuild } from './workshop-build.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const require = createRequire(new URL('../src/Web/package.json', import.meta.url))
@@ -646,6 +647,14 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal((await (await developer.context.request.get(berthApi)).json()).run.launch.id, acceptedRun.launch.id)
   assert.equal(docker('inspect', '--format', '{{.State.Status}}', berthContainer), 'exited')
   console.log(`${provider}: Cargo Yard availability, explicit digest-pinned launch, live app and logs, refresh, and stop passed.`)
+
+  const replacement = await developer.context.request.post(berthApi, { headers: { 'X-CSRF': developer.csrfToken },
+    data: { ...acceptedRun.launch, id: randomUUID() } })
+  assert.equal(replacement.status(), 409)
+  assert.equal(docker('inspect', '--format', '{{.State.Status}}', berthContainer), 'exited')
+  assert.equal((await (await developer.context.request.get(berthApi)).json()).run.launch.id, acceptedRun.launch.id)
+
+  await proveWorkshopBuild(contoso, resolve(directory, 'Acme.Hello.0.1.0.nupkg'), waitNewOperation, waitStatus, localImages)
 
   const lockedArchive = resolve(jobs, id(queuedId), 'feed', 'acme.hello.0.1.0.nupkg')
   const originalArchive = await readFile(lockedArchive)
