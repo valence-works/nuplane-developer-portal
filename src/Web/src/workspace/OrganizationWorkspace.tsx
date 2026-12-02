@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { request, type Organization, type Project } from '../api'
 import type { EntityArtKey } from '../design/art/art'
 import { EmptyState, EntityIcon } from '../design/Primitives'
+import { WorkspaceLink } from './WorkspaceShell'
 import { ProjectList } from './ProjectList'
 import { RegistryProvisioning } from './RegistryProvisioning'
 import type { WorkspaceLocation } from './navigation'
@@ -57,7 +58,7 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
   return <div className="grid min-w-0 gap-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1>{labels[section]}</h1>
-      {workspace && section === 'Projects' && !editing && <button className="primary" type="button" onClick={() => setEditing('new')}>New project</button>}
+      {workspace && section === 'Projects' && !editing && <div className="flex flex-wrap gap-2"><WorkspaceLink route={{view:'system-configuration', organization:organization.id}} navigate={navigate} className="secondary">Configure environments and services</WorkspaceLink><button className="primary" type="button" onClick={() => setEditing('new')}>New project</button></div>}
     </header>
     {error ? <p className="notice" role="alert">{error}</p> : !workspace ? <p role="status">Loading organization…</p> :
       section === 'Projects' ? <>

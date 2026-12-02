@@ -6,6 +6,8 @@ Packboat turns your development workspace into an interactive harbor. Build and 
 
 ![Packboat’s Artisan Harbor in the running portal, with a selected Docker Berth and its inspector](docs/reviews/handcrafted-portal/harbor.jpg)
 
+The [connected system API](docs/api/connected-system.md) exposes the configured relationships used by the conventional business map.
+
 ## A working harbor for your software
 
 Packboat gives a project two ways to work. In **Harbor**, select a Workshop to open its project or a Berth to inspect a real container. In **Workbench**, review exact package versions, follow build logs and publish an immutable image. The Cargo Yard holds published images. A stopped container keeps its Berth until you remove it.
@@ -103,6 +105,13 @@ For the loopback proof of separate publisher and reader permissions, see [Protec
 Open **Cargo Yard → Registry facilities** to see registered hosts and the projects configured to use each repository. Owners can see all organization registries. Members see registries assigned to their visible projects.
 
 With an authorized Azure connection, select **Layout → Draft registry facility**. Enter the registry name, choose the connection and request a Pulumi preview. Inspect the subscription, region, Basic SKU, resource target and proposed changes before choosing **Approve and create**. The resulting facility shows the recorded provider operation and its configured consumers. A changed cloud connection requires a fresh preview.
+
+
+### Register an existing Container App
+
+As an organization owner, open **Workbench → Releases → Deployments** on a project whose registry selects an authorized Container App connection. **Existing Container App** shows the scoped resource ID, the latest provider observation and the registry’s provisioning provenance. Choose **Review resource registration** to inspect the organization and target, then **Confirm local registration** to save the reference. The receipt records the owner and registration time. Azure retains lifecycle ownership.
+
+The provider reader verifies the configured app, tenant, identity and container. A stopped app can be registered when its resource configuration is settled. Inaccessible targets and settings that changed during review require a fresh observation. The signed-in browser proof uses a controlled provider and checks that registration leaves both the deployment journal and provider mutation counts intact. [Registration test](tests/hosted-registration.mjs) · [Azure reader checks](tests/HostedBerthChecks/Program.cs)
 
 ## Manage organization access
 

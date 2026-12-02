@@ -13,6 +13,8 @@ import { EmptyState } from './design/Primitives'
 import './styles.css'
 import './design/shell.css'
 
+const SystemManagement = lazy(() => import('./system/SystemManagement').then(module => ({ default: module.SystemManagement })))
+const BusinessMap = lazy(() => import('./system/BusinessMap'))
 const PublicationBlueprint = lazy(() => import('./blueprint/PublicationBlueprint'))
 const World = lazy(() => import('./workspace/World').then(module => ({ default: module.World })))
 const OrganizationBerth = lazy(() => import('./runtime/OrganizationBerth'))
@@ -110,7 +112,7 @@ function App() {
   const route: WorkspaceLocation = {
     view, organization: organization?.id, project: project?.id,
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
-    environment: locationState.environment, deployment: view === 'blueprint' ? locationState.deployment : undefined, catalog: locationState.catalog, template: locationState.template,
+    environment: locationState.environment, business: locationState.business, deployment: view === 'blueprint' ? locationState.deployment : undefined, catalog: locationState.catalog, template: locationState.template,
     harbor: view === 'harbor-review' || view === 'deployments' ? locationState.harbor : undefined,
   }
 
@@ -121,8 +123,13 @@ function App() {
     {projectContext && !project && (locationState.project || unavailableOrganization) && <p className="notice" role="status">This project is unavailable.</p>}
     {organization && view === 'world' ? <Suspense fallback={<p role="status">Opening World…</p>}>
       <World key={organization.id + session.subject} organization={organization} projects={organizationProjects} subject={session.subject} route={route} navigate={navigate}/>
-    </Suspense> : unavailableOrganization && (view === 'deployments' || view === 'marketplace') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access to inspect its deployments.</EmptyState>
-    : organization && view === 'deployments' ? <Suspense fallback={<p role="status">Opening organization deployments…</p>}>
+    </Suspense> : unavailableOrganization && (view === 'deployments' || view === 'marketplace' || view === 'business-map' || view === 'system-configuration') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access to inspect its deployments.</EmptyState>
+    : organization && view === 'system-configuration' ? owner ? <Suspense fallback={<p role="status">Opening configuration…</p>}>
+      <SystemManagement key={organization.id + session.subject} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>
+    </Suspense> : <EmptyState title="Owner access required" icon="organization">Open the business map to inspect configured dependencies.</EmptyState>
+    : organization && view === 'business-map' ? <Suspense fallback={<p role="status">Opening business map…</p>}>
+      <BusinessMap key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
+    </Suspense> : organization && view === 'deployments' ? <Suspense fallback={<p role="status">Opening organization deployments…</p>}>
       <OrganizationBerth key={organization.id + session.subject} organization={organization} subject={session.subject} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><IngredientCatalog route={route} navigate={navigate}/></Suspense>
     : project && view === 'blueprint' ? <Suspense fallback={<p role="status">Opening Blueprint…</p>}>

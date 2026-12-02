@@ -104,6 +104,69 @@ namespace Persistence.Migrations.SqlServer
                     b.ToTable("CloudOperations");
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.HostedResourceRegistration", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(254)
+                        .HasColumnType("nvarchar(254)");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("FromProjectId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ObservedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ObservedVersion")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(128)");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(40)");
+
+                    b.Property<DateTime>("RegisteredUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ResourceId")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(320)")
+                        .UseCollation("Latin1_General_100_CI_AS");
+
+                    b.Property<string>("ScopeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.HasKey("OrganizationId", "Id");
+
+                    b.HasIndex("OrganizationId", "FromProjectId");
+
+                    b.HasIndex("OrganizationId", "Provider", "ConnectionId", "ResourceId")
+                        .IsUnique();
+
+                    b.ToTable("HostedResourceRegistrations");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.ImageProject", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -692,6 +755,15 @@ namespace Persistence.Migrations.SqlServer
                     b.HasOne("Nuplane.Portal.Persistence.Organization", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.HostedResourceRegistration", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.ImageProject", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "FromProjectId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

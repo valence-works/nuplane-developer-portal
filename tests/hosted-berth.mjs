@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { proveHostedRegistration } from './hosted-registration.mjs'
 import { createHostedTarget } from './hosted-target.mjs'
 
 // Forward the real request and lose only its acknowledgement on the browser leg.
@@ -304,6 +305,7 @@ export async function proveHostedBerth(args) {
     assert.equal((await target.readEndpoint(appUrl)).revision, recovered.revision)
     assert.equal(target.calls.length, 3)
     console.log('Hosted Berth: signed target review, rejected changed revision, owner-only apply, exact served digest over TLS, drift, provider error and read-only recovery passed.')
+    await proveHostedRegistration({ ...args, target, project, projectApi, registryId: resource.id })
     return { project, receipt: recovered, failedId: failed.id }
   } finally {
     await page.close()

@@ -14,6 +14,8 @@ import { proveOrchardMarketplace } from './orchard-marketplace.mjs'
 import { createRegistryFixture, proveRegistryFacilities } from './registry-facilities.mjs'
 import { proveExternalImage } from './external-image.mjs'
 import { proveHostedBerth } from './hosted-berth.mjs'
+import { checkBusinessMap } from './business-map.mjs'
+import { checkSystemManagement } from './system-management.mjs'
 import { proveConnectedSystem } from './connected-system.mjs'
 import { proveHarborContext } from './harbor-context.mjs'
 import { proveBlueprintReturn } from './blueprint-discovery.mjs'
@@ -1358,7 +1360,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await checkHttp(portalUrl + '/health')
   const hosted = await proveHostedBerth({ owner, developer, outsider: contoso, portalUrl, baseImage, fixture, until, directory, waitStatus,
     docker, container, publishedPort, initialImage: managedImage, initialContainer: managedSample, initialPublication: managedPublish, initialProjectApi: managed.api, localImages })
-  await proveConnectedSystem({ owner, developer, outsider: contoso, portalUrl, directory, hosted })
+  const systemFixture = await proveConnectedSystem({ owner, developer, outsider: contoso, portalUrl, directory, hosted })
+  await checkBusinessMap(systemFixture)
+  await checkSystemManagement(systemFixture)
   await stop(registryWorker, 'SIGTERM')
   console.log(`${provider}: Harbor registry draft, approved preview, provider failures, stale scope, tenant isolation and assigned projects passed against the controlled provider.`)
   await member.getByRole('button', { name: 'Edit access' }).click()

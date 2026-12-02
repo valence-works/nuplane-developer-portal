@@ -18,6 +18,14 @@ export async function proveConnectedSystem({ owner, developer, outsider, portalU
     assert.equal(response.headers()['cache-control'], 'no-store')
     return json(response)
   }
+  function edge(kind, sourceKind, sourceId, targetKind, targetId) {
+    return { kind, source: { kind: sourceKind, id: sourceId }, target: { kind: targetKind, id: targetId } }
+  }
+  function assertEdges(system, expected) {
+    const identity = link => [link.kind, link.source.kind, link.source.id, link.target.kind, link.target.id].join('/')
+    const byIdentity = (a,b) => identity(a).localeCompare(identity(b))
+    assert.deepEqual([...system.relationships].sort(byIdentity), [...expected].sort(byIdentity))
+  }
   const empty = await read()
   assert.equal(empty.organizationId, organizationId)
   assert.equal(empty.canManage, true)
@@ -32,6 +40,12 @@ export async function proveConnectedSystem({ owner, developer, outsider, portalU
     const configured = workspace.resources.find(row => row.id === resource.id)
     assert.deepEqual(resource, { id: configured.id, name: configured.name, kind: configured.kind })
   }
+  const projectEdges = workspace.projects.flatMap(project => [
+    ...(project.feedId ? [edge('UsesPackageFeed', 'Project', project.id, 'Feed', project.feedId)] : []),
+    ...(project.registryId ? [edge('PublishesToRegistry', 'Project', project.id, 'Registry', project.registryId)] : []),
+  ])
+  assertEdges(empty, projectEdges)
+  assert.equal((await fetch(root, { redirect: 'manual' })).status, 401)
   assert.equal((await outsider.context.request.get(root)).status(), 404)
   const serviceId = randomUUID()
   const servicePath = '/services/' + serviceId
@@ -83,7 +97,9 @@ export async function proveConnectedSystem({ owner, developer, outsider, portalU
   assert.equal((await detach(owner, first, 1)).status(), 204)
   assert.equal((await detach(owner, first, 1)).status(), 204)
   assert.equal((await put(owner, firstPath, source)).status(), 409)
-  assert.deepEqual((await read()).placements, [])
+  const detached = await read()
+  assert.deepEqual(detached.placements, [])
+  assertEdges(detached, projectEdges)
   const placements = [await json(await put(owner, '/placements/' + randomUUID(), source), 201)]
   const secondId = randomUUID()
   const secondPath = '/placements/' + secondId
@@ -107,7 +123,14 @@ export async function proveConnectedSystem({ owner, developer, outsider, portalU
   assert.equal(member.placements.find(row => row.id === secondId).deployment, null)
   assert.equal(JSON.stringify(member).includes(hosted.receipt.id), false)
   assert.deepEqual(member.resources, empty.resources)
+  const expected = [...projectEdges, ...placements.flatMap(p => [
+    edge('HasPlacement', 'Service', p.serviceId, 'Placement', p.id),
+    edge('AssignedToEnvironment', 'Placement', p.id, 'Environment', p.environmentId),
+    edge('UsesImageProject', 'Placement', p.id, 'Project', p.projectId),
+  ])]
+  assertEdges(member, expected)
   const final = await read()
+  assertEdges(final, expected)
   assert.deepEqual(final.placements.sort((a, b) => a.id.localeCompare(b.id)), [...placements].sort((a, b) => a.id.localeCompare(b.id)))
   assert.deepEqual(final.services, [service])
   assert.deepEqual(final.environments.map(e => e.id).sort(), environments.map(e => e.id).sort())
