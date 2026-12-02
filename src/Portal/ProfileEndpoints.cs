@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -33,39 +32,12 @@ internal static class ProfileEndpoints
         if (!await db.Packages.AnyAsync(p => p.OrganizationId == project.OrganizationId && p.ProjectId == project.Id && p.Id == package, ct))
             return Results.NotFound();
         await using var stream = await artifacts.OpenPackageAsync(project.OrganizationId, project.Id, package, ct);
-        using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
-        try
-        {
-            if (await ReadEntryAsync(archive, "elsa-package.json", ct) is { } manifest)
-            {
-                using (manifest)
-                    return Results.Ok(manifest.RootElement.GetProperty("features").EnumerateArray().Select(f => f.Clone()).ToArray());
-            }
-            if (await ReadEntryAsync(archive, "packboat/routes.json", ct) is { } routes)
-            {
-                using (routes)
-                    return Results.Ok(routes.RootElement.EnumerateArray().Select(r => r.GetProperty("feature").GetString())
-                        .Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.OrdinalIgnoreCase)
-                        .Select(id => new { Id = id, DisplayName = id, Extensions = new { CshellsFeatureName = id } }).ToArray());
-            }
-            return Results.Ok(Array.Empty<object>());
-        }
-        catch (Exception e) when (e is JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException)
+        try { return Results.Ok(await PackageFeatures.ReadAsync(stream, ct)); }
+        catch (Exception e) when (e is JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or
+            EndOfStreamException or BadImageFormatException)
         {
             return Results.UnprocessableEntity(new { error = "This package has unreadable feature metadata. Use shell settings JSON to configure it." });
         }
-    }
-
-    private static async Task<JsonDocument?> ReadEntryAsync(ZipArchive archive, string name, CancellationToken ct)
-    {
-        var entry = archive.GetEntry(name);
-        if (entry is null) return null;
-        if (entry.Length is <= 0 or > 524288) throw new InvalidDataException();
-        var bytes = new byte[entry.Length + 1];
-        await using var content = entry.Open();
-        var length = await content.ReadAtLeastAsync(bytes, bytes.Length, false, ct);
-        if (length != entry.Length) throw new InvalidDataException();
-        return JsonDocument.Parse(bytes.AsMemory(0, length));
     }
 
     internal static async Task<IResult> PlanAsync(Review request, HttpContext http, PortalDb db, IConfiguration config, ConfiguredFeed feed, CancellationToken ct)

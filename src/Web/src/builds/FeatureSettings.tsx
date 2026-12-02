@@ -4,7 +4,7 @@ type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
 type Fields = { [key: string]: Json }
 
 export interface Feature {
-  id: string; displayName?: string; description?: string; extensions?: { cshellsFeatureName?: string }
+  id: string; displayName?: string; description?: string
   dependencies?: { featureId: string; optional?: boolean }[]
   settings?: { name: string; displayName?: string; jsonType?: string; defaultValue?: Json; required?: boolean; secret?: boolean }[]
 }
@@ -43,7 +43,7 @@ export function FeatureSettings({ groups, settings, onChange }: {
       {group.error ? <p role="alert">{group.error}</p> : !group.features.length &&
         <p className="text-sm text-muted">No features declared. You can enter documented feature IDs in shell settings JSON.</p>}
       {group.features.map(f => {
-        const id = f.extensions?.cshellsFeatureName || f.id
+        const id = f.id
         const current = Object.hasOwn(features, id) ? features[id] : undefined
         const enabled = current === true || typeof current === 'object' && current !== null
         const config = fields(current)
