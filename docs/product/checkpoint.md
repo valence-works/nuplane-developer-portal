@@ -1,8 +1,10 @@
 # Implementation checkpoint
 
-## Inspect a connected Orchard system · 2 December 2026
+## Orchard, PostgreSQL and Uptime Kuma in three views · 2 December 2026
 
-At main `7d74903`, the Docker qualification could demonstrate interoperability and Kuma’s own dashboard could display heartbeats. [Decision 0005](decisions/0005-connected-service-observations.md) reviewed how an organization can retain the same evidence in Packboat. Harbor, Workbench and the Business map resolve one run and one selected service. The timestamps and runtime identities belong to the target that produced the observation. [Source qualification](../../tests/connected-applications.mjs) · [Issue #51](https://github.com/valence-works/packboat/issues/51)
+A real controlled Docker run installed the Orchard Blog on PostgreSQL. Stopping Orchard produced Kuma’s Down heartbeat. Replacing the application and database reopened the same site and all 16 tables. After replacing Kuma, its SQLite volume still held the earlier heartbeat rows. All three original containers and their replacements were identified individually. [Original observation](../reviews/connected-services/observation.json) · [Upstream Kuma dashboard](../reviews/connected-services/kuma-recovered.jpg) · [Architecture review](decisions/0005-connected-service-observations.md)
+
+[PR #86](https://github.com/valence-works/packboat/pull/86) shipped as [`44227a78`](https://github.com/valence-works/packboat/commit/44227a7810a96b723f5319d2dc5845c40d2f4bff). A staging owner saved this run and opened it from Harbor, Workbench Releases and the Business map. Switching views preserved the run, service and UTC timeline. The endpoint returned the exact recorded identities and rows. Both portal database suites passed and the signed-in check issued zero inspection writes. The recorded Docker services had already been cleaned up. The staging Hello service remained on its prior revision and returned HTTP 200. [Review the three staging screenshots and receipts](../reviews/connected-services/README.md#signed-in-staging-review) · [Qualification](https://github.com/valence-works/packboat/actions/runs/46974092860)
 
 ## Reconnect monitoring after an application restart · 2 December 2026
 

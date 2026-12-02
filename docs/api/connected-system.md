@@ -50,3 +50,15 @@ All paths below are relative to `/api/orgs/{organizationId}/system/monitoring`. 
 An application can stop after its monitor starts. History continues recording unavailable samples. Once the same reviewed application is running, resuming the connection can complete without restarting the monitor. The plan retains the monitor receipt and volume and ties its endpoint relay to the reviewed launch, image, port and path. [Recovery scenario](../../tests/connected-monitoring.mjs)
 
 Version 2 reviews explicitly authorize the original relay to reconnect to the same application container after restart. Each successful reconnection has a timestamped receipt. `connectionState` reports whether the approved binding is current. Replacing the application suspends the old binding and requires a separate review of the new container. The new review identifies its own monitor and dedicated history volume. Earlier executions and retained samples remain available. Historical version 1 approvals carry their original permissions. [Restart and replacement checks](../../tests/monitoring-reconnection.mjs)
+
+## Publish and inspect a connected-service run
+
+`/api/orgs/{org}/system/connected-service-runs` stores the bounded v1 controlled-Docker qualification. Its two relationships are Kuma’s anonymous HTTP check of Orchard and Orchard’s use of PostgreSQL. [Example payload produced by Docker](../reviews/connected-services/observation.json) · [Architecture and provenance](../product/decisions/0005-connected-service-observations.md)
+
+| Request | Who can use it | Result |
+| --- | --- | --- |
+| `GET` collection | Organization member | Summaries ordered by completion time, then run ID. An empty organization returns an empty list. |
+| `GET /{runId}` | Organization member | Full immutable observation, including the times actually recorded by Kuma and the original and replacement container IDs. |
+| `POST` collection | Organization owner with CSRF token | A validated new record returns 201. Repeating the same payload returns 200. Conflicting reuse of the ID returns 409. |
+
+The producer’s v1 format accepts the qualified images, provider IDs, specific route, retained volumes, table counts and four ordered heartbeat phases. Validation rejects unknown fields and oversized data. The organization is part of the persisted key. Opening a record does not contact the Docker target. [Validation and persistence](../../src/Portal/ConnectedServiceRunEndpoints.cs) · [Permission and replay checks](../../tests/connected-service-runs.mjs)
