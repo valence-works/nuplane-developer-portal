@@ -23,12 +23,13 @@ The [Docker adapter](../../../src/Runner/LocalMonitoring.cs) allocates independe
 ## Application qualification
 
 [Orchard, PostgreSQL and Uptime Kuma](../../reviews/connected-monitoring/applications/README.md) were exercised with real images, real application traffic and retained data. Kuma 2.5.13 was configured through its dashboard. Automated Packboat deployment uses the bounded HTTP history monitor. The existing Orchard v1 manifest and prior single-container launch records remain readable.
+
 ## Approval and recovery review
 
 Reviewed the staged HTTP preview at c07958f, main at 8d5b4cb, and the executable local Docker design in #83 at 45e809d. The owner approves one monitor release and one anonymous GET route on the selected application instance. The review binds organization, placement revisions, Docker target, application container, image, port, path, monitor program and retention policy. Confirmation uses a short-lived owner-bound ticket. Reopening an action receipt is read-only. A changed target or missing previously receipted object needs review.
 
 The worker journals each action and checks its provider identity and claim on reconnect. A failed HTTP connection after monitor startup and a lost acknowledgement after creating the connection are different outcomes. On the first, the owner can retry the connection in the same execution. On the second, the worker can verify and adopt the already-created relay. Both must preserve the monitor and retained history. Encode monitor completion as a prerequisite of the final connection in the reviewed plan.
 
-The current #83 scenario injects failure while allocating the socket volume, when the monitor is still blocked. Extend that journey with a failure specifically at the final HTTP connection. Capture the monitor's Docker ID, creation/start timestamps, receipt, attempts and a stored sample before restarting the worker. After reconnect, check the same execution, monitor and volume; verify that recovery reaches HTTP 200 on the approved path and cannot create a second monitor. Preserve #83's existing coverage for an unacknowledged provider write and tenant isolation.
+The scenario reviewed at 45e809d injected failure while allocating the socket volume, before starting the monitor. The recovery test adds a stopped application at the final HTTP connection. It compares the monitor ID, creation and start times, action receipts and a stored sample across a worker restart. It also checks a lost relay acknowledgement and the first successful HTTP sample. [Signed-in recovery journey](../../../tests/connected-monitoring.mjs)
 
 The staged Azure portal and worker use Azure Batch for builds. The executable adapter in the approved design is controlled local Docker. Verify the configured staging capabilities and record separately which behavior ran on that target and which a signed-in staging operator can exercise.
