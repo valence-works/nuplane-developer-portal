@@ -1,5 +1,11 @@
 # Implementation checkpoint
 
+## Build Plan design review · 2 December 2026
+
+[#72](https://github.com/valence-works/packboat/issues/72) is the next focused UX priority ahead of the broader [#64](https://github.com/valence-works/packboat/issues/64). The proposed editor opens on selected packages, offers full-width discovery with explicit source/version selection, and gives features, configuration and the reviewed manifest their own destinations. The proposed default shows stable releases and preserves existing prerelease pins. Owner review of the layout and default is pending.
+
+The signed-in staging inspection covered the existing editor, live search and exact version history, and a previously resolved manifest. The design review exercised the proposed flow at 1440, 390 and 320 px with controlled examples. Product implementation, post-change screenshots and verification of a new image through the redesigned journey follow owner agreement. [Annotated screens, current contracts and acceptance scenarios](../reviews/build-plan/README.md)
+
 ## Staging release and next review · 2 December 2026
 
 **Running revision.** Staging serves [`d7a8f85`](https://github.com/valence-works/packboat/commit/d7a8f85f1558b1969edfab4f05a86adde83c52dc), including the environment and service map, resource registration, package library and profile composer, and [the Berth completion fix](https://github.com/valence-works/packboat/pull/70). The portal and worker reached Healthy, and the portal received all staging traffic.
