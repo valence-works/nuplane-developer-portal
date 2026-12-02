@@ -55,7 +55,7 @@ internal static class ConnectedSystemUpgrade
                 };
                 var planBytes = PortalJson.Encode(legacyPlan);
                 var fingerprint = MonitoringContract.Fingerprint(legacyPlan);
-                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO MonitoringExecutions (OrganizationId, Id, EnvironmentId, ApplicationId, RequestedBy, Plan, Fingerprint, Status, ReviewedUtc, ApprovedUtc, Revision) VALUES ({org}, {approved}, {environment}, {placement}, {owner}, {planBytes}, {fingerprint}, 'Succeeded', {now}, {now}, 7)");
+                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO MonitoringExecutions (OrganizationId, Id, EnvironmentId, ApplicationId, RequestedBy, [Plan], Fingerprint, Status, ReviewedUtc, ApprovedUtc, Revision) VALUES ({org}, {approved}, {environment}, {placement}, {owner}, {planBytes}, {fingerprint}, 'Succeeded', {now}, {now}, 7)");
                 await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO MonitoringStep (OrganizationId, ExecutionId, ActionId, State, ProviderId, CompletedUtc, Attempts) VALUES ({org}, {approved}, 'history', 'Succeeded', 'original-history', {now}, 1)");
                 await db.Database.MigrateAsync();
                 var historical = await db.MonitoringExecutions.Include(e => e.Steps).SingleAsync();

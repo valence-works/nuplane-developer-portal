@@ -40,6 +40,7 @@ export async function proveSameApplicationReconnection({ get, execution, success
   assert.equal(stamp(relay),attached)
   assert.equal(stamp(monitor),originalMonitor)
   await page.getByText('The reviewed application instance changed. Review the replacement and its endpoint.').waitFor()
+  await page.getByRole('heading',{name:'Last sample for the original application'}).waitFor()
   await capture('replacement-review')
   await page.getByRole('link',{name:'Review replacement application'}).click()
   await page.getByRole('button',{name:'Use this running application'}).click()

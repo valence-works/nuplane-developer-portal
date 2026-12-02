@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { HttpError, request, type Organization } from '../api'
-import { connectionChange } from '../deployment-preview/contract'
+import { connectionChange, endpointHealthTitle } from '../deployment-preview/contract'
 import { EmptyState, EntityIcon } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
@@ -86,7 +86,7 @@ function MonitorObservation({ organization, execution }: { organization: string;
   }, [organization, execution])
   return <section aria-label="Monitoring evidence"><h3>Monitoring deployment</h3>
     <p>{snapshot?.status ?? 'Reading receipt…'}</p><code className="bm-record">{execution}</code>
-    <h3>Current endpoint health</h3><p>{error ? 'Observation unavailable' : snapshot?.availability?.state ?? 'Awaiting observation'}
+    <h3>{endpointHealthTitle(snapshot?.availability?.connection, error)}</h3><p>{error ? 'Observation unavailable' : snapshot?.availability?.state ?? 'Awaiting observation'}
       {!error && snapshot?.availability?.httpStatus ? ' · HTTP ' + snapshot.availability.httpStatus : ''}</p>
     {!error && <p>{connectionChange(snapshot?.availability?.connection, snapshot?.connectionState, snapshot?.plan.reconnectionPolicy)}</p>}
     {snapshot?.lastReconnection && <p>Relay reconnected {asTime(snapshot.lastReconnection.reconnectedUtc)}</p>}

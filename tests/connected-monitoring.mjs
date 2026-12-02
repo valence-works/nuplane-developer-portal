@@ -251,6 +251,8 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     await writeFile(resolve(directory,'monitoring-binding-recovery.json'),JSON.stringify(proof,null,2))
     await page.setViewportSize({width:390,height:844})
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1))
+    await page.getByRole('heading',{name:'Deployment progress'}).waitFor()
+    await page.getByText('Up · HTTP 200',{exact:true}).waitFor()
     await capture('mobile')
     await page.getByRole('link',{name:'Inspect connected system'}).click()
     await page.getByRole('link',{name:'View monitoring deployment'}).waitFor()
