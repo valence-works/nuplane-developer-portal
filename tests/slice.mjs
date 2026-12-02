@@ -10,6 +10,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { proveAzureProvisioning } from './azure-provisioning.mjs'
+import { provePortalWorld } from './portal-world.mjs'
 import { proveWorkshopBuild } from './workshop-build.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -436,6 +437,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const memberships = await (await developer.context.request.get(portalUrl + '/api/organizations')).json()
   assert.deepEqual(memberships, [{ id: developer.project.organizationId, name: orgBody.name, slug: 'pilot-eng', role: 'Developer', canBuild: true, canPublish: true }])
   console.log(`${provider}: operator, owner and developer onboarding passed, with expired, reused, wrong-account, and unverified links covered.`)
+  await provePortalWorld(developer.context, developer.project, portalUrl)
   const opId = page => new URL(page.url()).searchParams.get('operation')
   const waitStatus = (actor, id, status = 'Succeeded') => until(async () => {
     const response = await actor.context.request.get(actor.api + '/operations/' + id)
