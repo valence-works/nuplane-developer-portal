@@ -171,7 +171,11 @@ test('linked supply and second workshop occupy level reserved sites; the sleepin
     assert.equal(validatePlacement({ ...occupied, facilities: occupied.facilities.filter(f => f !== added) }, added), undefined)
     assert.ok(!occupied.props.some(p => p.x >= added.x && p.x < added.x + added.width && p.y >= added.y && p.y < added.y + added.depth))
   }
-  assert.deepEqual(occupied.cells, base.cells)
+  assert.deepEqual(occupied.cells.map(t => [t.x, t.y, t.elevation, t.roads]), base.cells.map(t => [t.x, t.y, t.elevation, t.roads]))
+  const ground = index(base)
+  assert.ok(ground.get(cellKey(7, 14)).coast.includes('S'))
+  assert.ok(ground.get(cellKey(7, 14)).roads.includes('N'))
+  assert.equal(ground.get(cellKey(Math.floor(base.jetty.boat.x), Math.floor(base.jetty.boat.y))).material, 'water')
   assert.equal(occupied.props.filter(p => p.kind === 'cat').length, 1)
   assert.equal(occupied.props.filter(p => p.kind === 'fountain').length, 1)
 })

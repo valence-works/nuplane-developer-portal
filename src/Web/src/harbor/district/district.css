@@ -60,7 +60,7 @@
 .harbor-studies li p { color:var(--pb-muted);font-size:.83rem; }
 @media (max-width:800px) {
   .harbor-content { grid-template-columns:1fr; }
-  .harbor-map { min-height:clamp(340px,64svh,570px); }
+  .harbor-map { min-height:clamp(322px,92vw,490px); }
   .harbor-map-tools,.harbor-zoom { left:10px; }.harbor-map-tools { top:10px; }.harbor-zoom { bottom:10px; }
   .harbor-layout-popover { left:10px;top:55px; }
 }

@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type Po
 import { worldArt } from '../../design/art/art'
 import { BerthArtwork, type BerthObservation } from '../BerthArtwork'
 import { coastalOffsets, DistrictMaterials, SeaEdge, TerrainTile } from './Terrain'
-import { projectGrid, tileCorners, type DistrictFacility, type DistrictProp, type DistrictScene, type Point } from './scene'
+import { projectGrid, tileCorners, type Direction, type DistrictFacility, type DistrictProp, type DistrictScene, type Point } from './scene'
 
 export type MapSite = { placement: DistrictFacility; title: string; label: string; description: string; projectId?: string }
 export const scales = [65, 100, 145, 210] as const
@@ -31,9 +31,10 @@ function Decoration({ prop }: { prop: DistrictProp }) {
   const art = worldArt[decorations[prop.kind]]
   const width = propWidths[prop.kind] * (prop.kind === 'cottage' && prop.id.endsWith('loft') ? .82 : 1)
   const height = width * art.height / art.width
+  const tint = prop.kind === 'cottage' && (prop.id.endsWith('loft') ? 'saturate(.58) hue-rotate(25deg)' : prop.id.endsWith('porch') ? 'saturate(.78) hue-rotate(-12deg)' : undefined)
   const mirrored = prop.kind === 'cottage' && prop.rotation === 'W'
   return <g data-prop={prop.kind} pointerEvents="none" transform={mirrored ? `translate(${2 * x} 0) scale(-1 1)` : undefined}><ellipse cx={x + width * .07} cy={y + 1} rx={width * .34} ry={width * .085} fill="#403c2b" opacity=".21"/>
-    <image href={art.src} x={x - width * art.anchor[0]} y={y - height * art.anchor[1]} width={width} height={height}/></g>
+    <image href={art.src} style={{ filter: tint || undefined }} x={x - width * art.anchor[0]} y={y - height * art.anchor[1]} width={width} height={height}/></g>
 }
 
 export function DistrictMap({ scene, sites, selected, observed, zoom, labels, pan, onPan, onSelect }: {
@@ -52,6 +53,19 @@ export function DistrictMap({ scene, sites, selected, observed, zoom, labels, pa
     return () => observer.disconnect()
   }, [])
   const cells = useMemo(() => new Map(scene.cells.map(cell => [`${cell.x},${cell.y}`, cell])), [scene])
+  const approaches = useMemo(() => {
+    const connections = new Map<string, Direction[]>()
+    function connect(street: Point, door: Point) {
+      const key = `${street.x},${street.y}`
+      const edge = door.x < street.x ? 'W' : door.x > street.x ? 'E' : door.y < street.y ? 'N' : 'S'
+      connections.set(key, [...(connections.get(key) ?? []), edge])
+    }
+    for (const { placement } of sites) connect(placement.access, placement.door)
+    for (const prop of scene.props) if (prop.access) connect(prop.access, { x: Math.floor(prop.x), y: Math.floor(prop.y) })
+    const shore = { x: Math.floor(scene.jetty.landing.x), y: scene.jetty.landing.y - 1 }
+    connect(shore, { ...shore, y: shore.y + 1 })
+    return connections
+  }, [scene, sites])
   const offsets = useMemo(() => coastalOffsets(cells), [cells])
   const land = useMemo(() => scene.cells.filter(tile => tile.material !== 'water'), [scene])
   const groundOrder = useMemo(() => [...land].sort((a, b) => a.x + a.y - b.x - b.y || a.y - b.y), [land])
@@ -72,9 +86,10 @@ export function DistrictMap({ scene, sites, selected, observed, zoom, labels, pa
   }, [land])
   // Fit both dimensions for an overview. At district scale the hillside fills the field;
   // zooming farther follows the selected footprint on the same projected grid.
-  const units = Math.max(ground.width / dimensions.width, ground.height / dimensions.height) * 87 / zoom
+  const fitWidth = zoom >= 100 && dimensions.width < 525 ? Math.max(525, dimensions.width) : dimensions.width
+  const units = Math.max(ground.width / fitWidth, ground.height / dimensions.height) * 93 / zoom
   const focus = zoom > 100 && selected ? geometry(selected) : undefined
-  const center = focus ? { x: focus.center.x, y: focus.center.y - focus.height * .25 } : ground
+  const center = focus ? { x: focus.center.x, y: focus.center.y - focus.height * .25 } : { x: ground.x - (zoom === 100 ? 22 : 0), y: ground.y }
   const width = dimensions.width * units, height = dimensions.height * units
   const x = center.x + pan.x - width / 2, y = center.y + pan.y - height / 2
 
@@ -107,7 +122,7 @@ export function DistrictMap({ scene, sites, selected, observed, zoom, labels, pa
       <rect x={x-1} y={y-1} width={width+2} height={height+2} fill="url(#district-sea)"/>
       <rect x={x-1} y={y-1} width={width+2} height={height+2} fill="url(#district-sea-depth)"/>
       {land.filter(tile => tile.coast.length).map(tile => <SeaEdge key={`${tile.x},${tile.y}`} tile={tile} edges={tile.coast} offsets={offsets}/>)}
-      {groundOrder.map(tile => <TerrainTile key={`${tile.x},${tile.y}`} tile={tile} offsets={offsets} routes={tile.roads} stairs={tile.stairs} detailed
+      {groundOrder.map(tile => <TerrainTile key={`${tile.x},${tile.y}`} tile={tile} offsets={offsets} routes={[...tile.roads, ...(approaches.get(`${tile.x},${tile.y}`) ?? [])]} stairs={tile.stairs} detailed
         neighbors={(dx, dy) => cells.get(`${tile.x + dx},${tile.y + dy}`)}/>)}
       <g aria-hidden="true" pointerEvents="none" data-scenery="public-jetty">
         <image href={worldArt.pier.src} x={landing.x-pierWidth*worldArt.pier.connections.far[0]} y={landing.y-pierHeight*worldArt.pier.connections.far[1]} width={pierWidth} height={pierHeight}/>

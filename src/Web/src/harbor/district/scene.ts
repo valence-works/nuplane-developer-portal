@@ -104,7 +104,7 @@ const cottageLots: readonly CottageLot[] = [
   { id: 'east-loft', x: 12, y: 2, front: 'W' }, { id: 'east-porch', x: 12, y: 4, front: 'W' },
 ]
 const thresholds = new Set(cottageLots.map(lot => cellKey(lot.x, lot.y)))
-const gardenBeds = new Set([cellKey(6, 5), cellKey(4, 10)])
+const gardenBeds = new Set([[6, 5], [4, 10], [5, 4], [7, 6], [3, 9], [7, 11], [3, 11], [6, 11]].map(([x, y]) => cellKey(x, y)))
 const waterfront = { x: 12, y: 10, width: 4, depth: 3 } as const
 const workshop: FacilityPlan = { id: 'workshop', kind: 'workshop', x: 1, y: 4, width: 4, depth: 3, rotation: 'S', doorOffset: 2, planned: false }
 const secondWorkshop: FacilityPlan = { id: 'secondWorkshop', kind: 'workshop', x: 8, y: 11, width: 3, depth: 2, rotation: 'N', doorOffset: 1, planned: false }
@@ -130,11 +130,12 @@ function streetPlan(x: number, y: number) {
   const workshopLane = y === 7 && x >= 2 && x <= 8
   const hillStairs = x === 8 && y >= 3 && y <= 10
   const promenade = y === 10 && x >= 5 && x < waterfront.x
-  const dockLane = x === 5 && y >= 10 && y <= 14
+  const dockLane = x === 7 && y >= 10 && y <= 14
   return dockLane || highStreet || cottageApproaches || workshopLane || hillStairs || promenade
 }
 
-function terrain(x: number, y: number, endX: number): Pick<DistrictCell, 'material' | 'elevation' | 'paving'> {
+type OptionalSites = { secondWorkshop?: boolean; supply?: boolean }
+function terrain(x: number, y: number, endX: number, sites: OptionalSites): Pick<DistrictCell, 'material' | 'elevation' | 'paving'> {
   if (x >= waterfront.x && x < endX && y >= waterfront.y && y < waterfront.y + waterfront.depth)
     return { material: 'quay', elevation: 1 }
   if ((y === -6 || y === -4) && x >= 11 && x <= 12 || y === -5 && x >= 10 && x <= 13)
@@ -153,7 +154,7 @@ function terrain(x: number, y: number, endX: number): Pick<DistrictCell, 'materi
   if (streetPlan(x, y)) return { material: 'road', elevation }
   if (thresholds.has(key)) return { material: 'stone', elevation, paving: 'threshold' }
   if ((upperCourt || lowerCourt) && !gardenBeds.has(key)) return { material: 'stone', elevation, paving: 'court' }
-  if (inside(x, y, workshop) || inside(x, y, yard) || inside(x, y, supply) || inside(x, y, secondWorkshop)) return { material: 'stone', elevation }
+  if (inside(x, y, workshop) || inside(x, y, yard) || (sites.supply && inside(x, y, supply)) || (sites.secondWorkshop && inside(x, y, secondWorkshop))) return { material: 'stone', elevation }
   return { material: coast ? 'shore' : 'grass', elevation }
 }
 
@@ -206,13 +207,13 @@ export function validatePlacement(scene: Pick<DistrictScene, 'cells' | 'faciliti
   return placementProblem(new Map(scene.cells.map(cell => [cellKey(cell.x, cell.y), cell])), scene.facilities, plan)
 }
 
-export function buildDistrict(layout: DistrictLayout = initialDistrict(), sites: { secondWorkshop?: boolean; supply?: boolean } = {}): DistrictScene {
+export function buildDistrict(layout: DistrictLayout = initialDistrict(), sites: OptionalSites = {}): DistrictScene {
   const bays = restoreDistrict(layout).quayBays
   const endX = waterfront.x + bays * waterfront.width
   const grid = new Map<string, DistrictCell>()
   for (let y = -7; y <= 16; y++) {
     for (let x = -3; x <= endX + 2; x++)
-      grid.set(cellKey(x, y), { x, y, ...terrain(x, y, endX), roads: [], coast: [], stairs: [] })
+      grid.set(cellKey(x, y), { x, y, ...terrain(x, y, endX, sites), roads: [], coast: [], stairs: [] })
   }
   for (const cell of grid.values()) {
     if (cell.material === 'water') continue
@@ -259,7 +260,7 @@ export function buildDistrict(layout: DistrictLayout = initialDistrict(), sites:
   prop('upper-cypress', 'cypress', 10.6, .25)
   prop('east-grove-a', 'olive', 13.45, 2.45)
   prop('east-grove-b', 'cypress', 14.15, 3.65)
-  prop('south-grove', 'olive', 7.1, 13.35)
+  prop('south-grove', 'olive', 6.35, 13.3)
   prop('lower-olive', 'olive', 2.4, 9.5)
   prop('east-porch-flowers', 'flower', 11.6, 5.4)
   prop('east-lane-flowers', 'flower', 8.55, 1.65)
@@ -298,6 +299,6 @@ export function buildDistrict(layout: DistrictLayout = initialDistrict(), sites:
   const right = projectGrid(endX + 3, -7).x + 16
   const top = Math.min(projectGrid(-3, -7).y, ...facilities.map(f => f.anchor.y - (f.width + f.depth) * TILE_WIDTH * 0.6)) - 16
   const bottom = projectGrid(endX + 3, 17).y + 16
-  return { cells, facilities, props, jetty: { landing: { x: 5.5, y: 15 }, boat: { x: 6.7, y: 16.4 } }, portSocket: { x: endX, y: waterfront.y, direction: 'E' },
+  return { cells, facilities, props, jetty: { landing: { x: 7.5, y: 15 }, boat: { x: 8.55, y: 16.7 } }, portSocket: { x: endX, y: waterfront.y, direction: 'E' },
     bounds: { x: left, y: top, width: right - left, height: bottom - top } }
 }

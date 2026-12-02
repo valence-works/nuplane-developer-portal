@@ -32,7 +32,7 @@ export function coastalOffsets(cells:ReadonlyMap<string,Ground>):CornerOffsets {
 function cornersOf(tile: Ground, offsets:CornerOffsets, elevation=tile.elevation) {
   return [[tile.x,tile.y],[tile.x+1,tile.y],[tile.x+1,tile.y+1],[tile.x,tile.y+1]].map(([x,y])=>{
     const d=offsets.get(cellKey(x,y))
-    return projectGrid(x+(d?.x ?? 0),y+(d?.y ?? 0),elevation)
+    return projectGrid(x+(d?.x ?? 0),y+(d?.y ?? 0),Math.max(0, elevation - (d ? .8 : 0)))
   })
 }
 function edgeOf(quad: Point[], edge: Edge) { return corners[edge].map(index => quad[index]) }
@@ -42,7 +42,7 @@ export function DistrictMaterials() {
     <pattern id="district-sea" patternUnits="userSpaceOnUse" width="91" height="63">
       <rect width="91.4" height="63.4" fill="#227c87"/><image href={materials.water.src} width="91.4" height="63.4" preserveAspectRatio="none" opacity=".28"/>
     </pattern>
-    {[{id:'paving',src:materials.paving.src,w:61,h:61}, {id:'grass',src:materials.grass.src,w:75,h:75}].map(m =>
+    {[{id:'paving',src:materials.paving.src,w:34,h:34}, {id:'grass',src:materials.grass.src,w:75,h:75}].map(m =>
       <pattern key={m.id} id={'district-'+m.id} patternUnits="userSpaceOnUse" width={m.w} height={m.h} patternTransform="matrix(.62 .31 -.62 .31 0 0)">
         <image href={m.src} width={m.w+.4} height={m.h+.4} preserveAspectRatio="none"/>
       </pattern>)}
@@ -74,24 +74,34 @@ export function TerrainTile({tile, neighbors, routes, stairs, detailed, offsets}
 }) {
   const quad = cornersOf(tile,offsets)
   const center=blend(quad[0],quad[2],.5)
-  const fill=colors[tile.material] ?? colors.stone
-  const planted=tile.material==='grass'
-  const isQuay=tile.material==='quay'
+  const narrowRoad = tile.material === 'road'
+  const planted = tile.material === 'grass' || narrowRoad
+  const fill = planted ? colors.grass : colors[tile.material]
+  const isQuay = tile.material === 'quay'
+  // Each lane meets its neighbor at the edge midpoint. The same geometry also opens
+  // the verge at a cottage threshold or facility door. Public courts keep their paving.
+  const laneWidth = .29
+  const laneShape = narrowRoad && [
+    [[.5-laneWidth,.5-laneWidth],[.5+laneWidth,.5-laneWidth],[.5+laneWidth,.5+laneWidth],[.5-laneWidth,.5+laneWidth]],
+    ...[...new Set(routes)].map(edge => {
+      const [dx,dy] = directions[edge], u = dy * laneWidth, v = -dx * laneWidth
+      return [[.5+u,.5+v],[.5+dx*.5+u,.5+dy*.5+v],[.5+dx*.5-u,.5+dy*.5-v],[.5-u,.5-v]]
+    }),
+  ].map(polygon => polygon.map(([u,v], i) => {
+    const pos = blend(blend(quad[0],quad[1],u),blend(quad[3],quad[2],u),v)
+    return (i ? 'L' : 'M') + pos.x + ' ' + pos.y
+  }).join(' ') + 'Z').join(' ')
+  const sandy = tile.material === 'shore' && tile.coast.length > 0
+  const shoreline = sandy && tile.coast.flatMap(edge => edgeOf(quad, edge))
+  const bank = shoreline && { x: shoreline.reduce((v,p) => v+p.x,0)/shoreline.length, y: shoreline.reduce((v,p) => v+p.y,0)/shoreline.length }
+  const sandId = `sand-${tile.x}-${tile.y}`
   return <g data-terrain={tile.material}>
-    <polygon points={points(quad)} fill={fill} stroke={fill} strokeWidth=".65" />
+    {bank && <defs><linearGradient id={sandId} gradientUnits="userSpaceOnUse" x1={center.x*2-bank.x} y1={center.y*2-bank.y} x2={bank.x} y2={bank.y}>
+      <stop stopColor={colors.grass}/><stop offset=".32" stopColor="#a7a76b"/><stop offset=".73" stopColor="#c5b781"/><stop offset="1" stopColor="#d5c293"/>
+    </linearGradient></defs>}
+    <polygon points={points(quad)} fill={bank ? `url(#${sandId})` : fill} stroke={bank ? 'none' : fill} strokeWidth=".65" />
     {detailed && <polygon points={points(quad)} fill={tile.material==='shore'?'url(#district-sand)':planted?'url(#district-grass)':'url(#district-paving)'} opacity={planted?.56:.70}/>}
-    {routes.length > 0 && <g fill="none" strokeLinecap="butt">
-      {routes.map(edge => {
-        const [a,b]=edgeOf(quad,edge), end=blend(a,b,.5)
-        return <path key={edge} d={'M'+center.x+' '+center.y+' L'+end.x+' '+end.y} stroke="#d8c29b" strokeOpacity=".44" strokeWidth="17"/>
-      })}
-      {detailed && (['N','E','S','W'] as Edge[]).filter(edge=>!routes.includes(edge)).map(edge=>{
-        const [a,b]=edgeOf(quad,edge)
-        const [dx,dy]=directions[edge]
-        if(neighbors(dx,dy)?.material==='stone' || isQuay) return null
-        return <polyline key={edge} points={points([a,b])} stroke="#a78b63" strokeWidth="1.25" opacity=".8"/>
-      })}
-    </g>}
+    {laneShape && <><path d={laneShape} fill="#c6b78f"/><path d={laneShape} fill="url(#district-paving)" opacity=".61"/></>}
     {(['E','S'] as Edge[]).map(edge => {
       const [dx,dy]=directions[edge]
       const other=neighbors(dx,dy)
@@ -99,12 +109,13 @@ export function TerrainTile({tile, neighbors, routes, stairs, detailed, offsets}
       if(low>=tile.elevation) return null
       const [a,b] = edgeOf(quad,edge)
       const drop=projectGrid(0,0,low).y-projectGrid(0,0,tile.elevation).y
-      const face=points([a,b,{x:b.x,y:b.y+drop},{x:a.x,y:a.y+drop}])
+      const [lowerA,lowerB] = edgeOf(cornersOf(tile,offsets,low),edge)
+      const face=points([a,b,lowerB,lowerA])
       const stone = isQuay || tile.material==='stone' || tile.material==='road'
-      return <g key={edge}><polygon points={face} fill={stone?(edge==='E'?'#9b7955':'#b89a6f'):(edge==='E'?'#8f8058':'#ac9b6e')}/>
-        {detailed && <polygon points={face} fill={edge==='E'?'url(#district-masonry-east)':'url(#district-masonry-south)'} opacity={stone?.88:.51}/>}
+      return <g key={edge}><polygon points={face} fill={stone?(edge==='E'?'#9b7955':'#b89a6f'):(edge==='E'?'#91885b':'#acaa70')}/>
+        {detailed && <polygon points={face} fill={edge==='E'?'url(#district-masonry-east)':'url(#district-masonry-south)'} opacity={stone?.88:.17}/>}
         <path d={'M'+a.x+' '+a.y+' L'+b.x+' '+b.y} stroke={stone?'#ecd9af':'#a0a16c'} strokeWidth={isQuay?2.3:1.2}/>
-        {detailed && !stone && (!other || other.material==='water') && (tile.x*3+tile.y+(edge==='S'?1:0))%3!==0 && <g transform={`translate(${(a.x+b.x)/2},${(a.y+b.y)/2+drop-2})`}>
+        {detailed && !stone && (!other || other.material==='water') && (tile.x*3+tile.y+(edge==='S'?1:0))%3!==0 && <g transform={`translate(${(lowerA.x+lowerB.x)/2},${(lowerA.y+lowerB.y)/2-2})`}>
           <path d="m-9 0 2-4 6-3 6 1 4 5-6 3-10 1z" fill="#848570"/><path d="m-7-4 6-3 6 1-3 3-8 2z" fill="#bbb495"/></g>}
         {detailed && isQuay && (!other || other.material==='water') && (tile.x+tile.y)%2===0 && <g transform={'translate('+((a.x+b.x)/2)+' '+((a.y+b.y)/2)+')'}>
           <ellipse cy={drop*.62} rx="3" ry="3.7" fill="#3c423b" stroke="#847862" strokeWidth=".9"/>
