@@ -616,6 +616,13 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const releaseWorkshop = developer.page.getByRole('region', { name: 'Release Workshop' })
   const registryStation = releaseWorkshop.locator('.workshop-registry-station')
   const berthApi = developer.api + '/berth'
+  const launchesApi = berthApi + '/launches'
+  async function readLaunchJson(actor, url) {
+    const response = await actor.context.request.get(url)
+    assert.equal(response.status(), 200, url)
+    return response.json()
+  }
+  assert.deepEqual(await readLaunchJson(developer, launchesApi), [])
   assert.equal((await contoso.context.request.get(berthApi)).status(), 404)
   await registryStation.getByRole('button', { name: 'View images', exact: true }).click()
   const cargo = releaseWorkshop.getByRole('region', { name: 'Cargo Yard' })
@@ -650,13 +657,13 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(await reviewForm.getByLabel('Container port').inputValue(), directPort)
   assert.equal(await reviewForm.getByLabel('App path').inputValue(), directPath)
   const reviewedName = await cargo.getByText('Container name ·').innerText()
-  await cargo.getByLabel('App path').fill('/demo/hello?probe=review')
+  const reviewedPath = '/demo/hello?probe=review'
+  await cargo.getByLabel('App path').fill(reviewedPath)
   await developer.page.reload()
   await review.waitFor()
-  assert.equal(await cargo.getByLabel('App path').inputValue(), '/demo/hello?probe=review')
+  assert.equal(await cargo.getByLabel('App path').inputValue(), reviewedPath)
   assert.equal(await cargo.getByText('Container name ·').innerText(), reviewedName)
   assert.equal(launchRequests.length, 0)
-  await cargo.getByLabel('App path').fill('/demo/hello')
   await releaseWorkshop.screenshot({ path: resolve(directory, 'cargo-launch-review.png'), animations: 'disabled' })
   assert.equal((await (await developer.context.request.get(berthApi)).json()).run, null)
   const launchResponse = developer.page.waitForResponse(response => response.url() === berthApi && response.request().method() === 'POST')
@@ -666,7 +673,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const acceptedRun = await launched.json()
   assert.equal(acceptedRun.image, image)
   assert.equal(launchRequests.length, 1)
-  assert.equal(launchRequests[0].id, acceptedRun.launch.id)
+  const reviewedLaunch = { id: acceptedRun.launch.id, publicationId: publishId, containerPort: Number(directPort), appPath: reviewedPath }
+  assert.deepEqual(launchRequests[0], reviewedLaunch)
+  assert.deepEqual(acceptedRun.launch, reviewedLaunch)
+  const recordUrl = launchesApi + '/' + reviewedLaunch.id
   developer.page.off('request', captureLaunch)
   const berthContainer = `packboat-${id(developer.project.organizationId)}-${id(developer.project.id)}-${id(acceptedRun.launch.id)}`
   containers.unshift(berthContainer)
@@ -674,7 +684,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const appLink = berthInspector.getByRole('link', { name: 'Open app', exact: true })
   await appLink.waitFor()
   const appHref = await appLink.getAttribute('href')
-  assert.match(appHref, /^http:\/\/127\.0\.0\.1:[0-9]+\/demo\/hello$/)
+  assert.match(appHref, /^http:\/\/127\.0\.0\.1:[0-9]+\/demo\/hello\?probe=review$/)
   assert.equal(await until(async () => {
     const response = await fetch(appHref)
     return response.ok && await response.text()
@@ -802,6 +812,61 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal((await (await developer.context.request.get(`${developer.api}/releases/candidates/${acceptedRun.launch.publicationId}/availability`)).json()).status, 'Available')
   console.log(`${provider}: direct and dragged digest review, reviewed launch, HTTP and logs, refresh, stop, same-instance restart, and explicit removal passed.`)
 
+  const secondLaunch = { ...reviewedLaunch, id: randomUUID(), appPath: '/demo/hello?visit=second' }
+  const nextContainer = `packboat-${id(developer.project.organizationId)}-${id(developer.project.id)}-${id(secondLaunch.id)}`
+  containers.unshift(nextContainer)
+  const secondResponse = await developer.context.request.post(berthApi, { headers: { 'X-CSRF': developer.csrfToken }, data: secondLaunch })
+  assert.equal(secondResponse.status(), 202, await secondResponse.text())
+  const secondRun = await until(async () => {
+    const { run } = await readLaunchJson(developer, berthApi)
+    return run?.launch.id === secondLaunch.id && run.status === 'Running' && run
+  }, 'The second launch never occupied the Berth')
+  const instanceBeforeRead = docker('inspect', '--format', '{{.Id}} {{.State.StartedAt}}', nextContainer)
+
+  const historyIds = records => records.map(({ isLatest, run }) => [isLatest, run.launch.id])
+  const expectedHistory = [[true, secondLaunch.id], [false, reviewedLaunch.id]]
+  for (const actor of [owner, developer]) {
+    assert.deepEqual(historyIds(await readLaunchJson(actor, launchesApi)), expectedHistory)
+    const latest = await readLaunchJson(actor, launchesApi + '/' + secondLaunch.id)
+    assert.equal(latest.isLatest, true)
+    assert.deepEqual(latest.run.launch, secondLaunch)
+    assert.equal(latest.run.image, image)
+    assert.equal(latest.run.containerId, secondRun.containerId)
+  }
+  const archived = await readLaunchJson(owner, recordUrl)
+  assert.equal(archived.isLatest, false)
+  assert.deepEqual(archived.run.launch, reviewedLaunch)
+  assert.equal(archived.run.image, image)
+  assert.equal(archived.run.containerName, berthContainer)
+  assert.equal(archived.run.status, 'Removed')
+  for (const url of [launchesApi, recordUrl]) {
+    assert.equal((await fetch(url)).status, 401)
+    assert.equal((await contoso.context.request.get(url)).status(), 404)
+  }
+  assert.equal((await developer.context.request.get(launchesApi + '/' + randomUUID())).status(), 404)
+
+  const recordPage = await developer.context.newPage()
+  try {
+    assert.deepEqual(await (await recordPage.goto(recordUrl)).json(), archived)
+    await recordPage.goto(`${portalUrl}?project=${developer.project.id}`)
+    await recordPage.getByRole('heading', { name: 'hello-host', exact: true }).waitFor()
+    await recordPage.goBack()
+    assert.equal(recordPage.url(), recordUrl)
+    assert.deepEqual(await (await recordPage.reload()).json(), archived)
+  } finally { await recordPage.close() }
+  assert.deepEqual(historyIds(await readLaunchJson(developer, launchesApi)), expectedHistory)
+  const afterRead = (await readLaunchJson(developer, berthApi)).run
+  assert.deepEqual(afterRead.launch, secondLaunch)
+  assert.equal(afterRead.status, 'Running')
+  assert.equal(afterRead.containerId, secondRun.containerId)
+  assert.equal(docker('inspect', '--format', '{{.Id}} {{.State.StartedAt}}', nextContainer), instanceBeforeRead)
+  assert.equal(docker('ps', '-aq', '--filter', 'name=^/' + berthContainer + '$'), '')
+  for (const [command, status] of [['stop', 'Stopped'], ['remove', 'Removed']]) {
+    const response = await developer.context.request.post(`${berthApi}/${secondLaunch.id}/${command}`, { headers: { 'X-CSRF': developer.csrfToken } })
+    assert.equal(response.status(), 202, await response.text())
+    await until(async () => (await readLaunchJson(developer, berthApi)).run?.status === status, `Second launch did not reach ${status}`)
+  }
+  assert.equal(docker('ps', '-aq', '--filter', 'id=' + secondRun.containerId), '')
 
   await proveWorkshopBuild(contoso, resolve(directory, 'Acme.Hello.0.1.0.nupkg'), waitNewOperation, waitStatus, localImages)
 
@@ -922,6 +987,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal((await command(developer, projectsPath, configured)).status(), 403)
   assert.equal((await command(contoso, resourcePath, { name: 'Foreign feed', kind: 'Feed', address: configuredFeed.address })).status(), 404)
   const managed = { ...developer, api: `${portalUrl}/api/orgs/${owner.project.organizationId}/projects/${configured.id}` }
+  assert.deepEqual(await readLaunchJson(developer, managed.api + '/berth/launches'), [])
+  assert.equal((await developer.context.request.get(`${managed.api}/berth/launches/${reviewedLaunch.id}`)).status(), 404)
   await managed.page.goto(portalUrl + '?project=' + configured.id)
   await managed.page.getByRole('heading', { name: 'managed-host' }).waitFor()
   const electedNav = managed.page.getByRole('navigation', { name: 'Workspace', exact: true })
@@ -1208,6 +1275,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await member.getByLabel('Publish candidates', { exact: true }).uncheck()
   await member.getByRole('button', { name: 'Save access', exact: true }).click()
   await member.getByText('Read-only access', { exact: true }).waitFor()
+  assert.deepEqual(await readLaunchJson(developer, recordUrl), archived)
   assert.equal((await edit(owner, developerMember, 'Developer')).status(), 409)
   const headers = { 'X-CSRF': developer.csrfToken }
   for (const path of ['/packages', '/packages/from-feed', `/plans/${planInputForQueue.packageId}`, `/builds/${planId}`, `/publications/${buildId}`]) {
@@ -1230,6 +1298,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await member.getByRole('button', { name: 'Remove member', exact: true }).click()
   await member.waitFor({ state: 'detached' })
   assert.equal((await developer.context.request.get(accessPath)).status(), 404)
+  assert.equal((await developer.context.request.get(launchesApi)).status(), 404)
+  assert.equal((await developer.context.request.get(recordUrl)).status(), 404)
   assert.equal((await developer.context.request.get(developer.api + '/operations/' + publishId)).status(), 404)
   assert.deepEqual(await (await developer.context.request.get(portalUrl + '/api/projects')).json(), [])
   await growthPage.reload()
