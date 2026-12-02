@@ -99,7 +99,8 @@ export async function proveOrchardSeverity({page,portalUrl,organization,project,
         const severity = critical.services[service].severity
         const resource = visual.getByRole('button',{name:title,exact:true})
         assert.ok((await resource.getAttribute('aria-description')).includes(severity))
-        if (name==='Harbor') await visual.getByRole('button').filter({hasText:title}).getByText(severity,{exact:true}).waitFor()
+        // The SVG caption is a visual duplicate of the accessible facility button.
+        if (name==='Harbor') await visual.locator('.harbor-label').filter({hasText:title}).getByText(severity,{exact:true}).waitFor()
         else await resource.getByText(severity,{exact:true}).waitFor()
       }
       if (name==='Business map') {
