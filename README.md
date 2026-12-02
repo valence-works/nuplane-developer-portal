@@ -84,7 +84,7 @@ After accepting an owner invitation, use **Base images**, **Package feeds**, **C
 1. Add a public CShells-compatible base image by tag or digest. The stock CShells image is suggested for the sample package.
 2. Add a NuGet v3 service index if the project will import from a feed. Private feeds use a username and read token. The package endpoint must be on the same origin as the index.
 3. Add the local development registry or a public Azure Container Registry with a repository-scoped token in Azure. Then create a project, assign its resources, choose the destination repository, and enter CShells settings. Use the `hello-host` sample settings with `Acme.Hello`.
-4. Open the project as a developer. Upload an archive or find an exact version on the assigned feed. Use **Package library** to inspect checksums and reuse stored versions. Review the plan, verify the image, and publish the candidate.
+4. Open the project as a developer. Upload an archive or find an exact version on the assigned feed. In **Package library**, use the title, description, and version to choose a package. Expand **Technical details** for its NuGet ID, source, and checksum. Review the plan, verify the image, and publish the candidate.
 
 Project changes require a fresh plan for the next build. An existing build keeps its reviewed inputs and publishing destination.
 

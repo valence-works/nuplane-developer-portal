@@ -1,5 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><PackageId>Acme.Hello</PackageId><Version>0.1.0</Version></PropertyGroup>
+  <PropertyGroup>
+    <PackageId>Acme.Hello</PackageId>
+    <Version>0.1.0</Version>
+    <Title>Hello endpoint</Title>
+    <Description>Adds a greeting at /hello to a CShells host.</Description>
+  </PropertyGroup>
   <ItemGroup>
     <None Update="routes.json" Pack="true" PackagePath="packboat/routes.json" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

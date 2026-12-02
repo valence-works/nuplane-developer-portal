@@ -472,6 +472,9 @@ namespace Persistence.Migrations.Sqlite
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Description")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PackageId")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -483,6 +486,9 @@ namespace Persistence.Migrations.Sqlite
 
                     b.Property<string>("SourceFeed")
                         .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Version")

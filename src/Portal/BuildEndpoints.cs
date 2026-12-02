@@ -1,9 +1,7 @@
-using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
-using NuGet.Packaging;
 using NuGet.Versioning;
 using Nuplane.Portal.Persistence;
 using Wolverine.EntityFrameworkCore;
@@ -34,13 +32,36 @@ public static partial class BuildEndpoints
         return Results.Ok(new { Enabled = source is not null, Name = assigned?.Name ?? (source is null ? null : "Portal default feed") });
     }
 
-    internal static async Task<IResult> PackagesAsync(HttpContext http, PortalDb db, CancellationToken ct)
+    internal static async Task<IResult> PackagesAsync(HttpContext http, PortalDb db, ArtifactStore artifacts,
+        ILogger<PackageVersion> logger, CancellationToken ct)
     {
         var project = Project(http);
-        return Results.Ok(await db.Packages.AsNoTracking()
+        var packages = await db.Packages
             .Where(item => item.OrganizationId == project.OrganizationId && item.ProjectId == project.Id)
-            .OrderBy(item => item.PackageId).ThenByDescending(item => item.Version)
-            .Select(item => new { item.Id, item.PackageId, item.Version, item.Sha512, item.SourceFeed }).ToListAsync(ct));
+            .OrderBy(item => item.PackageId).ThenByDescending(item => item.Version).ToListAsync(ct);
+
+        // Versions registered before manifest metadata was stored still have their original archive.
+        foreach (var package in packages.Where(item => item.Title is null))
+        {
+            try
+            {
+                await using var archive = await artifacts.OpenPackageAsync(project.OrganizationId, project.Id, package.Id, ct);
+                var manifest = PackageManifest.Read(archive);
+                if (manifest is null) continue;
+                package.Title = manifest.Title;
+                package.Description = manifest.Description;
+            }
+            catch (Exception error) when (PackageManifest.IsInvalid(error) || error is IOException or Azure.RequestFailedException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(error, "Could not read the manifest for stored package {Id}.", package.Id);
+            }
+        }
+        if (db.ChangeTracker.HasChanges()) await db.SaveChangesAsync(ct);
+        return Results.Ok(packages.Select(item => new
+        {
+            item.Id, item.PackageId, item.Version, item.Sha512, item.SourceFeed,
+            Title = item.Title ?? PackageManifest.TitleFromId(item.PackageId), item.Description
+        }));
     }
 
     internal static async Task<IResult> ImportAsync(FeedPackage request, HttpContext http, PortalDb db,
@@ -128,26 +149,22 @@ public static partial class BuildEndpoints
         string packageId;
         string version;
         string digest;
+        PackageManifest? manifest;
         try
         {
             file.Position = 0;
             digest = Convert.ToBase64String(await SHA512.HashDataAsync(file, ct));
             file.Position = 0;
-            using var archive = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);
-            var nuspec = archive.Entries.SingleOrDefault(x =>
-                !x.FullName.Contains('/') && x.Name.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
-            if (nuspec is null || nuspec.Length > 256 * 1024)
+            manifest = PackageManifest.Read(file);
+            if (manifest is null)
                 return Results.BadRequest(new { error = "The package requires one valid NuGet manifest." });
-            using var reader = new PackageArchiveReader(archive);
-            var identity = await reader.GetIdentityAsync(ct);
-            packageId = identity.Id.ToLowerInvariant();
-            version = identity.Version.ToNormalizedString().ToLowerInvariant();
+            packageId = manifest.Identity.Id.ToLowerInvariant();
+            version = manifest.Identity.Version.ToNormalizedString().ToLowerInvariant();
             if (!PackageIdPattern().IsMatch(packageId) || version.Length > 100 ||
                 (expected is { } identityFromFeed && identityFromFeed != (packageId, version)))
                 return Results.BadRequest(new { error = "The package identity is invalid or differs from the requested version." });
         }
-        catch (Exception error) when (error is InvalidDataException or ArgumentException or InvalidOperationException or
-            System.Xml.XmlException or NuGet.Packaging.Core.PackagingException)
+        catch (Exception error) when (PackageManifest.IsInvalid(error))
         {
             return Results.BadRequest(new { error = "The archive is not a valid NuGet package." });
         }
@@ -157,7 +174,7 @@ public static partial class BuildEndpoints
         var package = new PackageVersion
         {
             Id = id, OrganizationId = project.OrganizationId, ProjectId = project.Id, PackageId = packageId,
-            Version = version, Sha512 = digest, SourceFeed = sourceFeed
+            Version = version, Sha512 = digest, SourceFeed = sourceFeed, Title = manifest.Title, Description = manifest.Description
         };
         var committed = false;
         try

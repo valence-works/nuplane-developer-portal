@@ -4,6 +4,10 @@
 
 Supply Depot and Workbench share the profile editor. Search authorized sources, select exact package versions, enable features per shell, and review one immutable plan. The project keeps its reviewed profile across one-off package builds. The runner hashes every direct archive and exports the resolved inputs for offline builds. [Profile editor](../../src/Web/src/builds/ProfileEditor.tsx) · [Plan inputs](../../src/Runner/ImageOperations.cs) · [Authenticated browser scenario](../../tests/profile-composition.mjs)
 
+## Workbench package library · 2 December 2026
+
+Each stored version shows its NuGet title and description in [PR #62](https://github.com/valence-works/packboat/pull/62), integrated with `7079166`. Expand **Technical details** for the exact package ID, source and SHA-512 checksum. Previously registered versions recover display metadata from their stored archive on first library access. A signed-in local browser exercised uploaded and feed packages, title fallback, metadata recovery and plan selection on SQLite and SQL Server. [Package library screenshot](../reviews/handcrafted-portal/package-library.png) · [Browser regression](../../tests/slice.mjs)
+
 ## Business map and service configuration · implementation review
 
 - **Baseline and scope.** [Identity API #57](https://github.com/valence-works/packboat/pull/57) is on `main`. [Map and owner configuration #58](https://github.com/valence-works/packboat/pull/58) implements [#45](https://github.com/valence-works/packboat/issues/45).

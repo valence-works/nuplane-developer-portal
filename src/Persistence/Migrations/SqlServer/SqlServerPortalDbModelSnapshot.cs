@@ -478,6 +478,9 @@ namespace Persistence.Migrations.SqlServer
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("Description")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("PackageId")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -490,6 +493,9 @@ namespace Persistence.Migrations.SqlServer
                     b.Property<string>("SourceFeed")
                         .HasMaxLength(512)
                         .HasColumnType("nvarchar(512)");
+
+                    b.Property<string>("Title")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("Version")
                         .IsRequired()

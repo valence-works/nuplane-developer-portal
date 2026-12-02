@@ -18,7 +18,10 @@ export interface Project {
   id: string; organizationId: string; organization: string; name: string; revision: number
   latestBuild: (Pick<Operation, 'id' | 'status' | 'stage'> & { createdUtc: string }) | null
 }
-export interface StoredPackage { id: string; packageId: string; version: string; sha512: string; sourceFeed?: string }
+export interface StoredPackage {
+  id: string; packageId: string; version: string; sha512: string; sourceFeed: string | null
+  title: string; description: string | null
+}
 export type OperationKind = 'Plan' | 'Build' | 'Publish'
 export type OperationStage = 'ResolvingPackages' | 'BuildingImage' | 'VerifyingImage' | 'SavingImage' | 'PublishingImage'
 export interface Operation {

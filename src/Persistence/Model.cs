@@ -120,6 +120,8 @@ public sealed class PackageVersion
     public required string Version { get; init; }
     public required string Sha512 { get; init; }
     public string? SourceFeed { get; init; }
+    public string? Title { get; set; }
+    public string? Description { get; set; }
 }
 
 public enum OperationKind { Plan, Build, Publish }
