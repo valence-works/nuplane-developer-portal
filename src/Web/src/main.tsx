@@ -13,6 +13,7 @@ import { EmptyState } from './design/Primitives'
 import './styles.css'
 import './design/shell.css'
 
+const PublicationBlueprint = lazy(() => import('./blueprint/PublicationBlueprint'))
 const World = lazy(() => import('./workspace/World').then(module => ({ default: module.World })))
 const OrganizationBerth = lazy(() => import('./runtime/OrganizationBerth'))
 const IngredientCatalog = lazy(() => import('./workspace/IngredientCatalog'))
@@ -97,7 +98,7 @@ function App() {
   const organization = organizations.find(item => item.id === (locationState.organization ?? requestedProject?.organizationId)) ?? organizations[0]
   const organizationProjects = projects.filter(item => item.organizationId === organization?.id)
     .sort((left, right) => left.name.localeCompare(right.name))
-  const projectContext = isProjectView(locationState.view) || locationState.view === 'harbor-review' || locationState.view === 'packages' || locationState.view === 'workshop' || locationState.view === 'releases'
+  const projectContext = isProjectView(locationState.view) || locationState.view === 'blueprint' || locationState.view === 'harbor-review' || locationState.view === 'packages' || locationState.view === 'workshop' || locationState.view === 'releases'
   const unavailableOrganization = locationState.organization && !organizations.some(item => item.id === locationState.organization)
   const project = unavailableOrganization && projectContext ? undefined : requestedProject && requestedProject.organizationId === organization?.id ? requestedProject
     : !locationState.project || !projectContext ? organizationProjects[0] : undefined
@@ -109,7 +110,7 @@ function App() {
   const route: WorkspaceLocation = {
     view, organization: organization?.id, project: project?.id,
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
-    environment: locationState.environment, catalog: locationState.catalog, template: locationState.template,
+    environment: locationState.environment, deployment: view === 'blueprint' ? locationState.deployment : undefined, catalog: locationState.catalog, template: locationState.template,
     harbor: view === 'harbor-review' || view === 'deployments' ? locationState.harbor : undefined,
   }
 
@@ -124,7 +125,9 @@ function App() {
     : organization && view === 'deployments' ? <Suspense fallback={<p role="status">Opening organization deployments…</p>}>
       <OrganizationBerth key={organization.id + session.subject} organization={organization} subject={session.subject} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><IngredientCatalog route={route} navigate={navigate}/></Suspense>
-    : organization && project && view === 'harbor-review' ? <Suspense fallback={<p role="status">Opening Harbor…</p>}>
+    : project && view === 'blueprint' ? <Suspense fallback={<p role="status">Opening Blueprint…</p>}>
+      <PublicationBlueprint key={[project.id,route.operation,route.deployment].join('/')} project={project} route={route} navigate={navigate}/>
+    </Suspense> : organization && project && view === 'harbor-review' ? <Suspense fallback={<p role="status">Opening Harbor…</p>}>
       <ProjectHarborReview organization={organization} key={project.id} project={project} projects={organizationProjects} subject={session.subject} token={session.csrfToken}
         route={route} navigate={navigate}/>
     </Suspense> : view === 'access' ? <div className="grid max-w-3xl gap-5">

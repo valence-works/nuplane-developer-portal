@@ -59,6 +59,7 @@ public sealed class PortalFeature : IWebShellFeature
         project.MapGet("/operations/{id:guid}", BuildEndpoints.GetAsync);
         project.MapGet("/operations/{id:guid}/logs", BuildEndpoints.LogsAsync);
         project.MapGet("/operations/{id:guid}/inputs", BuildEndpoints.InputsAsync);
+        project.MapGet("/publications/{id:guid}/blueprint", BlueprintEndpoint.ReadAsync);
         project.MapReleases();
         project.MapDeployments();
         project.MapBerth();

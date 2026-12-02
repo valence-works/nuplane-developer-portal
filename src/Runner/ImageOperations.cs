@@ -93,7 +93,8 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
                 AutomaticReviewReason: changes.Length != 0
                     ? "This version changes the pinned dependency graph. Review an explicit build."
                     : usedFeed ? "The update could not be verified using only the pinned archives. Review an explicit build." : null,
-                DependencyChanges: changes.Length == 0 ? null : changes);
+                DependencyChanges: changes.Length == 0 ? null : changes,
+                DeclaredRoutes: PackageRoutes.Read(Path.Combine(feed.FullName, ArchiveName(input.NuGetId, input.Version))));
         }
         finally
         {

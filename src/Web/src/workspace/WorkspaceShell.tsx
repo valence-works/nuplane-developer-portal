@@ -39,7 +39,7 @@ export function WorkspaceShell({ session, organization, organizations, projects,
 }) {
   const inProject = isProjectView(route.view) || route.view === 'workshop' || route.view === 'releases'
   const activeSection = inProject ? 'projects' : route.view
-  const sceneLabels: Partial<Record<WorkspaceView, string>> = { world: 'World', marketplace: route.catalog === 'applications' ? 'Applications' : 'Ingredient catalog', 'harbor-review': 'Artisan Harbor', access: 'Organization access' }
+  const sceneLabels: Partial<Record<WorkspaceView, string>> = { world: 'World', blueprint: 'Blueprint', marketplace: route.catalog === 'applications' ? 'Applications' : 'Ingredient catalog', 'harbor-review': 'Artisan Harbor', access: 'Organization access' }
   const label = sceneLabels[route.view]
     ?? projectNavigation.find(item => item.view === route.view)?.label ?? sections.find(item => item.view === route.view)?.label ?? 'Projects'
   const canManageAccess = session.canProvisionOrganizations || organization?.role === 'Owner'
@@ -78,7 +78,7 @@ export function WorkspaceShell({ session, organization, organizations, projects,
       <main className="pb-main" id="workspace-main" tabIndex={-1}>
         <div className="pb-crumb" aria-label="Current location">
           <span>Workspaces</span>{organization && <><i>/</i><WorkspaceLink route={navigateTo('world')} navigate={navigate}>{organization.name}</WorkspaceLink></>}
-          {(inProject || route.view === 'harbor-review') && project && <><i>/</i><span>{project.name}</span></>}
+          {(inProject || route.view === 'harbor-review' || route.view === 'blueprint') && project && <><i>/</i><span>{project.name}</span></>}
           <i>/</i><strong>{label}</strong>
         </div>
         {inProject && project && <nav aria-label="Project workspace" className="pb-project-tabs">
