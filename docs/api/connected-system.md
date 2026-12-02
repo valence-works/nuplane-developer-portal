@@ -42,7 +42,8 @@ All paths below are relative to `/api/orgs/{organizationId}/system/monitoring`. 
 | `GET /options?application={placement}` | Current local engine, running launch, qualified release and declared HTTP routes. |
 | `PUT /placements/{placement}/binding` | Bind the selected launch and target with expected placement and environment revisions. |
 | `POST /reviews` | Resolve the selected environment, application, target, launch, release and path. Persist an immutable plan and return its ID, SHA-256 fingerprint and expiring review ticket. |
-| `GET /executions/{id}` | Read the exact plan, action receipts, dependencies, execution state and separately timestamped endpoint health. |
+| `GET /executions/open` | Read approved, unfinished executions in the organization. The result includes the application, environment, route and execution ID from each approved plan. This read uses the journal even when the runner is offline. |
+| `GET /executions/{id}` | Read the exact plan, action receipts, dependencies, execution state and separately timestamped endpoint health. The response includes `canResume` for the approving owner when the execution is failed or uncertain. |
 | `POST /executions/{id}/approve` | Confirm a current fingerprint and owner ticket. A duplicate confirmation of an accepted plan returns the same ID. |
 | `POST /executions/{id}/resume` | Ask the worker to reconcile a failed or uncertain execution. It rechecks owner permission, reviewed source revisions and scoped provider identities before writing. |
 
