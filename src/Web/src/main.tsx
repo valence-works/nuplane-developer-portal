@@ -115,7 +115,7 @@ function App() {
     : project && view === 'releases' ? <ProjectReleases key={project.id} project={project} token={session.csrfToken}
       owner={owner} selectedId={route.operation} onSelect={operation => navigate({ ...route, view: 'releases', operation })}
       back={<WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink>} />
-    : project && (isProjectView(view) || view === 'workshop' || view === 'packages') ? <BuildProject key={project.id} project={project} token={session.csrfToken}
+    : project && (isProjectView(view) || view === 'workshop' || view === 'packages') ? <BuildProject key={project.id} subject={session.subject} project={project} token={session.csrfToken}
       canBuild={organization.canBuild} canPublish={organization.canPublish}
       view={view} operationId={route.operation ?? null}
       onSelect={(kind, operation, replace) => navigate({ ...route, view: view === 'workshop' ? view : viewForOperation(kind), operation }, replace)}

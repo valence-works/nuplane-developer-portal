@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
-import type { Operation } from '../api'
+import { useWorkshopSelection } from './workshopSelection'
+import type { Operation, Project } from '../api'
 import { stageLabels, type Connection } from './LiveWork'
-import { berthLabel, BerthInspector, CargoYard, useLocalBerth } from './WorkshopCargo'
+import { berthLabel, BerthInspector, CargoYard, imageDragType, useLocalBerth, type CargoReviewTarget } from './WorkshopCargo'
 import './release-workshop.css'
 
 const packageDragType = 'application/x-nuplane-workshop-package'
@@ -29,9 +30,10 @@ function isPackageDrag(event: DragEvent) {
   return event.dataTransfer.types.includes('Files') || event.dataTransfer.types.includes(packageDragType)
 }
 
-export function ReleaseWorkshop({ projectName, base, token, releaseAction, busy, submitting, observing, operation, operationKind, operationUnavailable,
+export function ReleaseWorkshop({ project, subject, base, token, releaseAction, busy, submitting, observing, operation, operationKind, operationUnavailable,
   connection, packageLabel, requestError, onReview, onBuild, stalePlan, onPublish, onInspect, onReconnect, children }: {
-  projectName: string
+  project: Project
+  subject: string | null
   base: string
   token: string
   releaseAction: (id: string) => ReactNode
@@ -56,7 +58,12 @@ export function ReleaseWorkshop({ projectName, base, token, releaseAction, busy,
   const [delivered, setDelivered] = useState<string>()
   const [target, setTarget] = useState<DropTarget>()
   const [fileError, setFileError] = useState('')
-  const [inspector, setInspector] = useState<'cargo' | 'berth'>()
+  const projectName = project.name
+  const { selection, update } = useWorkshopSelection('packboat.workshop.' + subject + base)
+  const inspector = selection.inspector
+  const setInspector = (inspector: 'cargo' | 'berth') => update({ inspector })
+  const reviewTarget = useRef<CargoReviewTarget>(null)
+  const [compatibleTarget, setCompatibleTarget] = useState(false)
   const inspectorPanel = useRef<HTMLDivElement>(null)
   const revealInspector = useRef(false)
   const picker = useRef<HTMLInputElement>(null)
@@ -242,7 +249,19 @@ export function ReleaseWorkshop({ projectName, base, token, releaseAction, busy,
           <button type="button" className="workshop-map-link" onClick={() => openInspector('cargo')}>View images</button>
         </div>
       </div>
-      <div className="workshop-station workshop-berth" data-occupied={Boolean(berthOccupied)}>
+      <div className="workshop-station workshop-berth" data-occupied={Boolean(berthOccupied)}
+        data-compatible={inspector === 'cargo' && compatibleTarget}
+        onDragOver={event => {
+          if (reviewTarget.current && event.dataTransfer.types.includes(imageDragType)) {
+            event.preventDefault()
+            event.dataTransfer.dropEffect = 'copy'
+          }
+        }}
+        onDrop={event => {
+          if (!event.dataTransfer.types.includes(imageDragType)) return
+          event.preventDefault()
+          if (reviewTarget.current?.digest === event.dataTransfer.getData(imageDragType)) reviewTarget.current.open()
+        }}>
         <div className="workshop-berth-art" aria-hidden="true">
           <span className="workshop-sprite workshop-sprite-image" />
           <i /><i />
@@ -279,7 +298,8 @@ export function ReleaseWorkshop({ projectName, base, token, releaseAction, busy,
     </footer>
     {inspector && <div ref={inspectorPanel} className="workshop-drawer" tabIndex={-1}>
       {runtime.actionError && <p role="alert" className="notice workshop-runtime-error">{runtime.actionError}</p>}
-      {inspector === 'cargo' ? <CargoYard base={base} releaseAction={releaseAction}
+      {inspector === 'cargo' ? <CargoYard project={project} selection={selection} update={update}
+        targetRef={reviewTarget} onTargetReady={setCompatibleTarget} base={base} releaseAction={releaseAction}
         newestPublication={operation?.kind === 'Publish' && operation.status === 'Succeeded' ? operation.id : undefined}
         canLaunch={Boolean(runtime.state?.enabled && runtime.state.canManage)} berthOccupied={Boolean(berthOccupied)}
         launchBusy={runtime.busy} onLaunch={async draft => {

@@ -1,5 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { request } from '../api'
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
+import { request, type Project } from '../api'
+import { workspaceHref } from '../workspace/navigation'
+import type { WorkshopSelection } from './workshopSelection'
+
+export const imageDragType = 'application/x-packboat-image-digest'
+export type CargoReviewTarget = { digest: string; open: () => void }
 
 export type BerthRun = {
   launch: { id: string; publicationId: string; containerPort: number; appPath: string }
@@ -79,7 +84,9 @@ export function useLocalBerth(base: string, token: string) {
   }
 }
 
-export function CargoYard({ base, newestPublication, canLaunch, berthOccupied, launchBusy, onLaunch, releaseAction }: {
+export function CargoYard({ base, project, selection, update, targetRef, onTargetReady, newestPublication, canLaunch, berthOccupied, launchBusy, onLaunch, releaseAction }: {
+  project: Project; selection: WorkshopSelection; update: (patch: Partial<WorkshopSelection>) => void
+  targetRef: Ref<CargoReviewTarget | null>; onTargetReady: (ready: boolean) => void
   base: string; newestPublication?: string; canLaunch: boolean; berthOccupied: boolean; launchBusy: boolean
   onLaunch: (request: BerthRun['launch']) => Promise<boolean>; releaseAction: (id: string) => ReactNode
 }) {
@@ -87,8 +94,9 @@ export function CargoYard({ base, newestPublication, canLaunch, berthOccupied, l
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('')
   const [page, setPage] = useState(0)
-  const [selection, setSelection] = useState<string>()
-  const [review, setReview] = useState<BerthRun['launch']>()
+  const reviewHeading = useRef<HTMLHeadingElement>(null)
+  const { review } = selection
+  const setReview = (review?: BerthRun['launch']) => update({ review })
   const [availability, setAvailability] = useState<{ id: string; status: Availability }>()
   const [revision, setRevision] = useState(0)
   const releases = base + '/releases'
@@ -109,7 +117,7 @@ export function CargoYard({ base, newestPublication, canLaunch, berthOccupied, l
     if (!byDigest.has(candidate.digest)) byDigest.set(candidate.digest, candidate)
   }
   const images = [...byDigest.values()]
-  const selected = images.find(image => image.digest === selection) ?? images.find(image => image.id === newestPublication) ?? images[0]
+  const selected = images.find(image => image.digest === selection.digest) ?? images.find(image => image.id === newestPublication) ?? images[0]
   const candidateId = selected?.id
 
   useEffect(() => {
@@ -123,13 +131,24 @@ export function CargoYard({ base, newestPublication, canLaunch, berthOccupied, l
     return () => abort.abort()
   }, [candidateId, releases, revision])
 
-  const filtered = images.filter(image => `${image.packageId} ${image.version} ${image.digest} ${image.digest === cargo?.stableDigest ? 'stable' : ''}`
+  const tag = (image: Candidate) => 'candidate-' + image.buildId.replaceAll('-', '')
+  const filtered = images.filter(image => `${image.packageId} ${image.version} ${tag(image)} ${image.digest} ${image.digest === cargo?.stableDigest ? 'stable' : ''}`
     .toLowerCase().includes(filter.trim().toLowerCase()))
   const pageSize = 12
   const activePage = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1))
   const availabilityStatus = candidateId && availability?.id === candidateId ? availability.status : undefined
   const image = selected && cargo?.destination ? `${cargo.destination}@${selected.digest}` : undefined
   const currentReview = review?.publicationId === candidateId ? review : undefined
+
+  const ready = Boolean(canLaunch && !error && !berthOccupied && !launchBusy && availabilityStatus === 'Available')
+  function openReview() {
+    if (!selected || !ready) return
+    update({ digest: selected.digest, review: currentReview ?? { id: crypto.randomUUID(), publicationId: selected.id,
+      containerPort: 8080, appPath: selected.packageId.toLowerCase() === 'acme.hello' ? '/demo/hello' : '/' } })
+    requestAnimationFrame(() => reviewHeading.current?.focus())
+  }
+  useImperativeHandle<CargoReviewTarget | null, CargoReviewTarget | null>(targetRef, () => ready && selected ? { digest: selected.digest, open: openReview } : null)
+  useEffect(() => { onTargetReady(ready); return () => onTargetReady(false) }, [ready, onTargetReady])
 
   return <section className="workshop-inspector grid min-w-0 gap-4" aria-label="Cargo Yard">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -145,7 +164,13 @@ export function CargoYard({ base, newestPublication, canLaunch, berthOccupied, l
       {filtered.length ? <ul className="workshop-cargo-list">
         {filtered.slice(activePage * pageSize, (activePage + 1) * pageSize).map(candidate => <li key={candidate.digest}>
           <button type="button" className="workshop-crate" aria-pressed={candidate.digest === selected?.digest}
-            onClick={() => { setSelection(candidate.digest); setReview(undefined) }}>
+            draggable={ready && selected?.digest === candidate.digest}
+            onDragStart={event => {
+              if (!ready || selected?.digest !== candidate.digest) return event.preventDefault()
+              event.dataTransfer.setData(imageDragType, candidate.digest)
+              event.dataTransfer.effectAllowed = 'copy'
+            }}
+            onClick={() => { if (candidate.digest !== selection.digest) update({ digest: candidate.digest, review: undefined }) }}>
             <span className="workshop-sprite workshop-sprite-image" aria-hidden="true" />
             <span className="min-w-0">
               <strong className="block wrap-anywhere">{candidate.packageId} {candidate.version}</strong>
@@ -168,20 +193,23 @@ export function CargoYard({ base, newestPublication, canLaunch, berthOccupied, l
               availabilityStatus === 'Unavailable' ? 'Registry availability unknown' : 'Checking registry…'}</p>
         </div>
         <p className="text-sm text-muted">Verified build · Published {new Date(selected.publishedUtc).toLocaleString()}</p>
+        <a className="project-text-link justify-self-start" href={workspaceHref({ view: 'builds', project: project.id,
+          organization: project.organizationId, operation: selected.buildId })}>View verified build</a>
+        <span className="text-sm wrap-anywhere">Published tag · <code>{tag(selected)}</code></span>
         <code className="text-sm wrap-anywhere">docker pull {image}</code>
         <div className="flex flex-wrap gap-2">
           {releaseAction(selected.id)}
           {canLaunch && availabilityStatus === 'Available' && !currentReview && <button type="button" className="primary"
-            disabled={berthOccupied || launchBusy} onClick={() => setReview({ id: crypto.randomUUID(), publicationId: selected.id,
-              containerPort: 8080, appPath: selected.packageId.toLowerCase() === 'acme.hello' ? '/demo/hello' : '/' })}>Launch container</button>}
+            disabled={!ready} onClick={openReview}>Launch container</button>}
         </div>
-        {berthOccupied && canLaunch && <p className="text-sm text-muted">The berth is occupied. Stop its container before launching another.</p>}
+        {berthOccupied && canLaunch && <p className="text-sm text-muted">The berth is occupied. Inspect the berth before launching another container.</p>}
         {currentReview && <form className="grid gap-3 border-t border-line pt-3" onSubmit={async event => {
           event.preventDefault()
-          if (availabilityStatus === 'Available' && !berthOccupied && await onLaunch(currentReview)) setReview(undefined)
+          if (ready && await onLaunch(currentReview)) setReview(undefined)
         }}>
-          <h3 className="font-bold">Review launch</h3>
+          <h3 className="font-bold" ref={reviewHeading} tabIndex={-1}>Review launch</h3>
           <p className="text-sm">Local Docker · Host port assigned on 127.0.0.1</p>
+          <p className="text-sm wrap-anywhere">Container name · <code>{'packboat-' + [project.organizationId, project.id, currentReview.id].map(value => value.replaceAll('-', '')).join('-')}</code></p>
           <code className="text-sm wrap-anywhere">{image}</code>
           <div className="flex flex-wrap gap-3">
             <label className="grid gap-1">Container port
@@ -194,7 +222,7 @@ export function CargoYard({ base, newestPublication, canLaunch, berthOccupied, l
             </label>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="submit" className="primary" disabled={launchBusy || berthOccupied || availabilityStatus !== 'Available'}>Launch</button>
+            <button type="submit" className="primary" disabled={!ready}>Launch</button>
             <button type="button" className="secondary" disabled={launchBusy} onClick={() => setReview(undefined)}>Cancel</button>
           </div>
         </form>}
