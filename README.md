@@ -1,6 +1,6 @@
 # Packboat
 
-Packboat helps teams compose, build, deploy and operate software across environments. Bring a compatible OCI image from an authorized registry, or build one from reviewed NuGet packages and CShells settings. Follow the same service through the illustrated Artisan Harbor, the conventional business map and Workbench. Each view shares the same permissions, resource identities and operation history.
+Packboat helps teams compose, build, deploy and operate software across environments. Bring a compatible OCI image from an authorized registry, or build one from reviewed NuGet packages and CShells settings. Operate a deployment in the illustrated Artisan Harbor, trace a service’s dependencies in the business map, or review its project’s builds and releases in Workbench. All three views use the same permissions, resource identities and operation history.
 
 [Run locally](#run-locally) · [See the running application](docs/reviews/handcrafted-portal/README.md) · [Product and architecture reviews](docs/product/README.md) · [Roadmap](docs/product/roadmap.md) · [Azure deployment guide](deploy/azure/README.md)
 

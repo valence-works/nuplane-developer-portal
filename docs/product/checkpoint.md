@@ -1,5 +1,15 @@
 # Implementation checkpoint
 
+## Staging release and next review · 2 December 2026
+
+**Running revision.** Staging serves [`d7a8f85`](https://github.com/valence-works/packboat/commit/d7a8f85f1558b1969edfab4f05a86adde83c52dc), including the environment and service map, resource registration, package library and profile composer, and [the Berth completion fix](https://github.com/valence-works/packboat/pull/70). The portal and worker reached Healthy, and the portal received all staging traffic.
+
+**Verification.** Both full database suites passed in separate clean checkouts of the staged commit. They exercised a populated database upgrade, real Docker and standalone builds, owner and developer access, hosted recovery, multi-package composition, registration and read-only map navigation. The [real Docker lifecycle regression](../../tests/berth-lifecycle.mjs) checked the transition from in-progress pull to immediately controllable container. The independent [native AMD64 capability job](https://github.com/valence-works/packboat/actions/runs/46939805625) verified Aster in two images.
+
+**What survived the release.** A signed-in owner reopened the same Hello service across Harbor staging and Release rehearsal. The saved service, environments, placements, registration receipt and hosted operation all retained their IDs from the earlier P0 release. The rehearsal placement still had no deployment. The hosted application's declared route returned HTTP 200 on the same Azure revision. [Business map and registration screenshots from the controlled browser journey](../reviews/handcrafted-portal/README.md#connected-harbor-business-map)
+
+**Next review.** [#50](https://github.com/valence-works/packboat/issues/50) is ready for the first reviewed multi-resource change set. [#51](https://github.com/valence-works/packboat/issues/51) carries the connected deployment and recovery acceptance criteria. The [cross-host evidence](../cross-host-capability.md) establishes the compatibility boundary for #54. [Start a repository-based architecture review](README.md#start-the-next-architecture-review)
+
 ## Local Berth completion · 2 December 2026
 
 A [first-slice run on e857220](https://github.com/valence-works/packboat/actions/runs/46937459655/job/143662702250) saw HTTP 409 when stopping a protected fixture after observing it running. A separate controlled check on `d857adb` showed that a queued reader could see completion before the runner released its placement lock. The runner now commits the outcome and releases the placement together. The Docker regression holds a protected pull open, checks that early stop is rejected, then stops the container on its first recorded running state. The original CI log omitted the container's exit state. [Lifecycle regression](../../tests/berth-lifecycle.mjs) · [Runner](../../src/Runner/LocalBerths.cs)
