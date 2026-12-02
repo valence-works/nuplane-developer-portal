@@ -153,6 +153,9 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<ImageProject> Projects => Set<ImageProject>();
     public DbSet<ProjectMaintainer> ProjectMaintainers => Set<ProjectMaintainer>();
     public DbSet<ProjectPackageWatch> PackageWatches => Set<ProjectPackageWatch>();
+    public DbSet<LogicalService> LogicalServices => Set<LogicalService>();
+    public DbSet<ServiceEnvironment> ServiceEnvironments => Set<ServiceEnvironment>();
+    public DbSet<ServicePlacement> ServicePlacements => Set<ServicePlacement>();
     public DbSet<CloudOperation> CloudOperations => Set<CloudOperation>();
     public DbSet<StablePromotion> StablePromotions => Set<StablePromotion>();
     public DbSet<WorkspaceResource> Resources => Set<WorkspaceResource>();
@@ -161,6 +164,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
 
     protected override void OnModelCreating(ModelBuilder model)
     {
+        ConnectedSystemModel.Configure(model, Database.IsSqlServer());
         model.Entity<Organization>(entity =>
         {
             entity.HasKey(x => x.Id);
