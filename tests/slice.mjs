@@ -14,6 +14,7 @@ import { proveOrchardMarketplace } from './orchard-marketplace.mjs'
 import { createRegistryFixture, proveRegistryFacilities } from './registry-facilities.mjs'
 import { proveExternalImage } from './external-image.mjs'
 import { proveHostedBerth } from './hosted-berth.mjs'
+import { proveConnectedSystem } from './connected-system.mjs'
 import { proveHarborContext } from './harbor-context.mjs'
 import { proveBlueprintReturn } from './blueprint-discovery.mjs'
 import { proveDistrictDiscovery } from './district-discovery.mjs'
@@ -157,6 +158,11 @@ qualification: try {
     await until(() => sqlQuery('select 1').includes('(1 rows affected)'), 'SQL Server did not start')
     connection = `Server=127.0.0.1,${publishedPort(sql, 1433)};Database=NuplanePortal;User Id=sa;Password=${sqlSecret};TrustServerCertificate=true`
   }
+  const upgrade = spawnSync('dotnet', [resolve(root, 'tests/RegistryFixture/bin/Debug/net10.0/Nuplane.Portal.RegistryFixture.dll'), '--verify-system-upgrade'], {
+    cwd: root, encoding: 'utf8', env: { ...process.env, Portal__Database: provider, ConnectionStrings__Portal: connection },
+  })
+  assert.equal(upgrade.status, 0, upgrade.stderr || upgrade.stdout)
+  console.log(upgrade.stdout.trim())
   async function expireInvitation(invitationId) {
     if (sql) {
       assert.match(invitationId, /^[0-9a-f-]{36}$/)
@@ -1329,8 +1335,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await stop(portal, 'SIGTERM')
   start('RegistryFixture', portalPort, { ...portalEnvironment, Fixture__Host: 'Portal' }, 'HostedPortal', 'tests')
   await checkHttp(portalUrl + '/health')
-  await proveHostedBerth({ owner, developer, outsider: contoso, portalUrl, baseImage, fixture, until, directory, waitStatus,
+  const hosted = await proveHostedBerth({ owner, developer, outsider: contoso, portalUrl, baseImage, fixture, until, directory, waitStatus,
     docker, container, publishedPort, initialImage: managedImage, initialContainer: managedSample, initialPublication: managedPublish, initialProjectApi: managed.api, localImages })
+  await proveConnectedSystem({ owner, developer, outsider: contoso, portalUrl, directory, hosted })
   await stop(registryWorker, 'SIGTERM')
   console.log(`${provider}: Harbor registry draft, approved preview, provider failures, stale scope, tenant isolation and assigned projects passed against the controlled provider.`)
   await member.getByRole('button', { name: 'Edit access' }).click()

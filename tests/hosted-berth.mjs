@@ -304,6 +304,7 @@ export async function proveHostedBerth(args) {
     assert.equal((await target.readEndpoint(appUrl)).revision, recovered.revision)
     assert.equal(target.calls.length, 3)
     console.log('Hosted Berth: signed target review, rejected changed revision, owner-only apply, exact served digest over TLS, drift, provider error and read-only recovery passed.')
+    return { project, receipt: recovered, failedId: failed.id }
   } finally {
     await page.close()
     await memberPage.close()

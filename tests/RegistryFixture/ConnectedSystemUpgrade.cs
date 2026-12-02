@@ -1,0 +1,58 @@
+using System.Net;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Nuplane.Portal.Persistence;
+
+internal static class ConnectedSystemUpgrade
+{
+    public static async Task RunAsync()
+    {
+        var config = new ConfigurationBuilder().AddEnvironmentVariables().Build();
+        var directory = Directory.CreateTempSubdirectory("packboat-system-upgrade-");
+        try
+        {
+            await using PortalDb db = Create();
+            try
+            {
+                var old = db.Database.GetMigrations().Single(id => id.EndsWith("_InvitationEmail", StringComparison.Ordinal));
+                await db.GetService<IMigrator>().MigrateAsync(old);
+                var org = Guid.NewGuid();
+                var project = Guid.NewGuid();
+                var completed = Guid.NewGuid();
+                var input = PortalJson.Encode(new DeploymentInput(project, Guid.NewGuid(), Guid.NewGuid(), "registry/image@digest", "digest"));
+                var result = PortalJson.Encode(new DeploymentResult("existing-revision", "registry/image@digest"));
+                db.Organizations.Add(new() { Id = org, Name = "Existing", Slug = "existing" });
+                db.Projects.Add(new() { OrganizationId = org, Id = project, Name = "Existing project", BaseImage = "existing", ShellSettings = "{}" });
+                db.CloudOperations.Add(new() { Id = completed, OrganizationId = org, ConnectionId = Guid.NewGuid(), ScopeHash = "existing",
+                    Kind = CloudOperationKind.Deployment, Status = CloudOperationStatus.Succeeded, Target = "existing", Actor = "existing",
+                    Input = input, Result = result, RequestedUtc = DateTime.UtcNow, CompletedUtc = DateTime.UtcNow });
+                await db.SaveChangesAsync();
+                db.ChangeTracker.Clear();
+                await db.Database.MigrateAsync();
+                var receipt = await db.CloudOperations.AsNoTracking().SingleAsync();
+                if (receipt.Id != completed || receipt.OrganizationId != org || receipt.Input != input || receipt.Result != result ||
+                    receipt.Status != CloudOperationStatus.Succeeded || !await db.Projects.AnyAsync(row => row.OrganizationId == org && row.Id == project) ||
+                    await db.ServiceEnvironments.AnyAsync() || await db.LogicalServices.AnyAsync() || await db.ServicePlacements.AnyAsync())
+                    throw new InvalidDataException("A legacy record changed or an unconfigured identity appeared during upgrade.");
+                Console.WriteLine("Populated database upgrade preserved its project and completed deployment; zero declared identities and placements.");
+            }
+            finally { await db.Database.EnsureDeletedAsync(); }
+        }
+        finally { directory.Delete(recursive: true); }
+
+        PortalDb Create()
+        {
+            if (config["Portal:Database"] == "Sqlite")
+                return new SqlitePortalDb(new DbContextOptionsBuilder<SqlitePortalDb>().UseSqlite($"Data Source={Path.Combine(directory.FullName, "upgrade.db")}").Options);
+            if (config["Portal:Database"] != "SqlServer") throw new InvalidOperationException("Select the integration database provider.");
+            var server = new SqlConnectionStringBuilder(config.GetConnectionString("Portal"));
+            var host = server.DataSource.Split(',')[0];
+            if (!IPAddress.TryParse(host, out var address) || !IPAddress.IsLoopback(address))
+                throw new InvalidOperationException("Use a loopback SQL Server fixture.");
+            server.InitialCatalog = "PackboatUpgrade_" + Guid.NewGuid().ToString("N");
+            return new SqlServerPortalDb(new DbContextOptionsBuilder<SqlServerPortalDb>().UseSqlServer(server.ConnectionString).Options);
+        }
+    }
+}

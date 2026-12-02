@@ -2,6 +2,12 @@ using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 using Nuplane.Portal.Worker;
 
+if (args is ["--verify-system-upgrade"])
+{
+    await ConnectedSystemUpgrade.RunAsync();
+    return;
+}
+
 if (Environment.GetEnvironmentVariable("Fixture__Host") == "Portal")
 {
     await HostedPortal.RunAsync();
