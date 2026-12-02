@@ -11,6 +11,7 @@ import { EntryShell, WorkspaceLink, WorkspaceShell } from './workspace/Workspace
 import { isConnectedView, isPreviewView, isProjectView, readWorkspaceLocation, resourceSections, sections, viewForOperation, workspaceHref,
   type WorkspaceLocation, type ResourceView } from './workspace/navigation'
 import { EmptyState } from './design/Primitives'
+import { RecordConnectedRun } from './connected-services/RecordConnectedRun'
 import './styles.css'
 import './design/shell.css'
 
@@ -130,7 +131,9 @@ function App() {
       <World key={organization.id + session.subject} organization={organization} projects={organizationProjects} subject={session.subject} route={route} navigate={navigate}/>
     </Suspense> : unavailableOrganization && (isConnectedView(view) || isPreviewView(view) || view === 'deployments' || view === 'marketplace' || view === 'business-map' || view === 'system-configuration') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access to inspect its deployments.</EmptyState>
     : organization && isConnectedView(view) ? <Suspense fallback={<p role="status">Opening connected services…</p>}>
-      <ConnectedServices key={organization.id + session.subject} route={route} navigate={navigate} organization={organization}/>
+      <ConnectedServices key={organization.id + session.subject} route={route} navigate={navigate} organization={organization}
+        recordAction={<RecordConnectedRun organizationId={organization.id} organizationName={organization.name} token={session.csrfToken}
+          onRecorded={observation => navigate({ ...route, observation, service: 'orchard' })}/>}/>
     </Suspense> : organization && isPreviewView(view) ? <Suspense fallback={<p role="status">Opening change preview…</p>}>
       <DeploymentChangePreview token={session.csrfToken} key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'system-configuration' ? owner ? <Suspense fallback={<p role="status">Opening configuration…</p>}>

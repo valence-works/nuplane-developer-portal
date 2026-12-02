@@ -481,6 +481,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.deepEqual(memberships, [{ id: developer.project.organizationId, name: orgBody.name, slug: 'pilot-eng', role: 'Developer', canBuild: true, canPublish: true }])
   console.log(`${provider}: operator, owner and developer onboarding passed, with expired, reused, wrong-account, and unverified links covered.`)
   const observation = await proveConnectedServiceRuns({owner, developer, outsider:contoso, portalUrl})
+  await (await import('./connected-service-views.mjs')).proveConnectedServiceViews({page:developer.page,portalUrl,
+    organization:developer.project.organizationId,project:developer.project.id,observation,directory})
   if (process.argv.includes('--connected-services')) break qualification
   await provePortalWorld(developer.context, developer.project, portalUrl)
   const opId = page => new URL(page.url()).searchParams.get('operation')

@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "runId": "7a730bc8-71df-4f32-9f57-5595343fcdeb",
+  "startedUtc": "2026-12-02T21:15:31.967Z",
+  "completedUtc": "2026-12-02T21:16:26.521Z",
+  "platform": "linux/arm64",
+  "services": {
+    "orchard": {
+      "image": "orchardproject/orchardcore-cms-linux@sha256:e07ef83b08db727bcfb024b9ed5a1f3650c0146835498a29206fa5a0c89756d2",
+      "before": "843fae83454d22520f8b7dce0eae8f8156aa732d00da4bd1cfce782ef213d9c3",
+      "after": "7eb70ee1006c0035bf6ad57979f36d360ec1db3fcb4f4ef8c5305de641e501fa",
+      "volume": "pb-qualification-7a730bc8-71df-4f32-9f57-5595343fcdeb-app"
+    },
+    "postgres": {
+      "image": "postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9",
+      "before": "c3cd31b079e8a56be1ac038243287c6d86bbbac34c6bc897c1dc8db29848c193",
+      "after": "7175114661e87ece7fb43342ded0c3b0c102886726ecd9b667743c9e78e2fe71",
+      "volume": "pb-qualification-7a730bc8-71df-4f32-9f57-5595343fcdeb-pg"
+    },
+    "kuma": {
+      "image": "louislam/uptime-kuma@sha256:40531fec1d263ba23e07325de2fe32a21a9631e058e2393de9afd5f92a0dacc7",
+      "before": "d673769b8bd68e53646d099007c0b87fa71fbe6b4ce8222fcde3665fcdb94de1",
+      "after": "a5c8bf6e64b5588b57147fd0cf5f6e35b93bb7d23a7a2772fc58f3e4af758a1c",
+      "volume": "pb-qualification-7a730bc8-71df-4f32-9f57-5595343fcdeb-kuma"
+    }
+  },
+  "route": "/health/live",
+  "tablesBefore": 16,
+  "tablesAfter": 16,
+  "heartbeats": [
+    {
+      "phase": "initial",
+      "id": 1,
+      "status": "Up",
+      "observedUtc": "2026-12-02T21:15:44.014Z"
+    },
+    {
+      "phase": "outage",
+      "id": 2,
+      "status": "Down",
+      "observedUtc": "2026-12-02T21:16:04.016Z"
+    },
+    {
+      "phase": "recovered",
+      "id": 3,
+      "status": "Up",
+      "observedUtc": "2026-12-02T21:16:24.015Z"
+    },
+    {
+      "phase": "reopened",
+      "id": 4,
+      "status": "Up",
+      "observedUtc": "2026-12-02T21:16:25.730Z"
+    }
+  ]
+}

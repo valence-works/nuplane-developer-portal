@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { HttpError, request } from '../api'
 
 type ObservationFile = { schemaVersion: number; runId: string; platform: string; completedUtc: string }
@@ -10,7 +10,7 @@ function exactFields(value: unknown, keys: string[]): value is Record<string, un
 }
 
 async function readObservation(file: File): Promise<ObservationFile> {
-  if (file.size > 16384) throw new Error('Choose the observation.json produced by the connected application check.')
+  if (file.size > 8192) throw new Error('Choose the observation.json produced by the connected application check.')
   const record: unknown = JSON.parse(await file.text())
   if (!exactFields(record, fields) || record.schemaVersion !== 1 || typeof record.runId !== 'string'
       || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(record.runId)
@@ -33,6 +33,7 @@ export function RecordConnectedRun({ organizationId, organizationName, token, on
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const selection = useRef(0)
+  useEffect(() => () => { selection.current++ }, [])
   async function choose(file?: File) {
     const current = ++selection.current
     setRecord(undefined)
@@ -49,10 +50,12 @@ export function RecordConnectedRun({ organizationId, organizationName, token, on
     if (!record || busy) return
     setError('')
     setBusy(true)
+    const current = selection.current
     try {
       await request('/api/orgs/' + organizationId + '/system/connected-service-runs', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': token }, body: JSON.stringify(record),
       })
+      if (current !== selection.current) return
       setOpen(false)
       setRecord(undefined)
       onRecorded(record.runId)
