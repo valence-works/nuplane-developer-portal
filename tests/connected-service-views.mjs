@@ -1,8 +1,48 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 
 const names = { orchard:'Orchard Core', postgres:'PostgreSQL', kuma:'Uptime Kuma' }
 const views = { Harbor:'harbor-connected-services', Workbench:'connected-services', 'Business map':'business-connected-services' }
+
+// A second ID exercises first publication from the normal owner UI while the organization already has a run.
+export async function proveOwnerRecordReview({owner, portalUrl, observation}) {
+  const page = owner.page, org = owner.project.organizationId
+  await page.goto(portalUrl + '/?' + new URLSearchParams({view:'connected-services',organization:org,project:owner.project.id}))
+  const candidate = structuredClone(observation)
+  candidate.runId = randomUUID()
+  for (const service of Object.values(candidate.services)) service.volume = service.volume.replace(observation.runId,candidate.runId)
+  const open = page.getByRole('button',{name:'Record a run',exact:true})
+  const review = page.getByRole('region',{name:'Record a qualification run'})
+  const file = (contents) => ({ name:'observation.json', mimeType:'application/json', buffer:Buffer.from(contents) })
+  const writes = []
+  const endpoint = portalUrl + '/api/orgs/' + org + '/system/connected-service-runs'
+  const log = r => { if (r.method()==='POST' && r.url()===endpoint) writes.push(r.url()) }
+  page.on('request',log)
+  try {
+    await open.click()
+    await review.getByLabel('Observation file').setInputFiles(file('{}'))
+    await review.getByRole('alert').waitFor()
+    assert.equal(await review.getByRole('button',{name:'Save observation'}).isDisabled(),true)
+    await review.getByLabel('Observation file').setInputFiles(file(JSON.stringify(candidate)))
+    await review.getByText(candidate.runId,{exact:true}).waitFor()
+    await review.getByRole('button',{name:'Cancel',exact:true}).click()
+    assert.deepEqual(writes,[])
+    for (const expected of [201,200]) {
+      await open.click()
+      await review.getByLabel('Observation file').setInputFiles(file(JSON.stringify(candidate)))
+      await review.getByText(candidate.runId,{exact:true}).waitFor()
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.url()===endpoint && r.request().method()==='POST'),
+        review.getByRole('button',{name:'Save observation',exact:true}).click(),
+      ])
+      assert.equal(response.status(),expected)
+      assert.deepEqual(await response.json(),candidate)
+      await page.getByRole('region',{name:'Recorded target'}).getByText(candidate.runId,{exact:true}).waitFor()
+    }
+    assert.equal(writes.length,2)
+  } finally { page.off('request',log) }
+}
 
 // Exercise the ordinary signed-in entry points and compare the selected provider record to the producer's evidence.
 export async function proveConnectedServiceViews({ page, portalUrl, organization, project, observation, directory }) {
