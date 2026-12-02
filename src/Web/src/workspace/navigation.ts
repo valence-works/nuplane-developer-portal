@@ -6,6 +6,7 @@ export const sections = [
   { view: 'packages', label: 'Packages' },
   { view: 'feeds', label: 'Package feeds' },
   { view: 'registries', label: 'Container registries' },
+  { view: 'deployments', label: 'Deployments' },
 ] as const
 
 export const projectViews = [

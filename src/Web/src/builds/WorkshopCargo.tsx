@@ -2,7 +2,8 @@ import { useEffect, useImperativeHandle, useRef, useState, type DragEvent, type 
 import { request, type Project } from '../api'
 import { EmptyState, EntityIcon, StatusBadge } from '../design/Primitives'
 import { workspaceHref } from '../workspace/navigation'
-import type { WorkshopSelection } from './workshopSelection'
+import type { ExternalImage, ExternalLaunch } from '../runtime/registryImage'
+import type { LaunchDraft, WorkshopSelection } from './workshopSelection'
 
 export const imageDragType = 'application/x-packboat-image-digest'
 export function dragCargoImage(event: DragEvent, digest?: string) {
@@ -14,7 +15,7 @@ export function dragCargoImage(event: DragEvent, digest?: string) {
 export type CargoReviewTarget = { digest: string; open: () => void }
 
 export type BerthRun = {
-  launch: { id: string; publicationId: string; containerPort: number; appPath: string }
+  launch: { id: string; publicationId: string | null; containerPort: number | null; appPath: string | null; name?: string; source?: ExternalImage | null }
   image: string
   status: 'Pulling' | 'Creating' | 'Created' | 'Starting' | 'Running' | 'Stopping' | 'Stopped' | 'Exited' | 'Failed'
     | 'Removing' | 'Removed' | 'Dead' | 'Paused' | 'Restarting' | 'Unknown'
@@ -70,7 +71,7 @@ export function useLocalBerth(base: string, token: string) {
     return () => { abort.abort(); clearTimeout(timer) }
   }, [busy, url])
 
-  async function send(path: string, body?: BerthRun['launch']) {
+  async function send(path: string, body?: LaunchDraft | ExternalLaunch) {
     if (pending.current) return false
     pending.current = true
     setBusy(true)
@@ -93,7 +94,7 @@ export function useLocalBerth(base: string, token: string) {
   }
 
   return {
-    state, error, actionError, busy, launch: (draft: BerthRun['launch']) => send('', draft),
+    state, error, actionError, busy, launch: (draft: LaunchDraft | ExternalLaunch) => send('', draft),
     stop: (id: string) => send(`/${id}/stop`),
     restart: (id: string) => send(`/${id}/restart`),
     remove: (id: string) => send(`/${id}/remove`),
@@ -104,7 +105,7 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
   project: Project; selection: WorkshopSelection; update: (patch: Partial<WorkshopSelection>) => void
   targetRef: Ref<CargoReviewTarget | null>; onTargetReady: (digest?: string) => void
   base: string; newestPublication?: string; canLaunch: boolean; berthOccupied: boolean; launchBusy: boolean
-  onLaunch: (request: BerthRun['launch']) => Promise<boolean>; releaseAction: (id: string) => ReactNode
+  onLaunch: (request: LaunchDraft) => Promise<boolean>; releaseAction: (id: string) => ReactNode
 }) {
   const [cargo, setCargo] = useState<Cargo>()
   const [error, setError] = useState('')
@@ -112,7 +113,7 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
   const [page, setPage] = useState(0)
   const reviewHeading = useRef<HTMLHeadingElement>(null)
   const { review } = selection
-  const setReview = (review?: BerthRun['launch']) => update({ review })
+  const setReview = (review?: LaunchDraft) => update({ review })
   const [availability, setAvailability] = useState<{ id: string; status: Availability }>()
   const [revision, setRevision] = useState(0)
   const releases = base + '/releases'

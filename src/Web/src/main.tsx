@@ -14,6 +14,7 @@ import './styles.css'
 import './design/shell.css'
 
 const World = lazy(() => import('./workspace/World').then(module => ({ default: module.World })))
+const OrganizationBerth = lazy(() => import('./runtime/OrganizationBerth'))
 const IngredientCatalog = lazy(() => import('./workspace/IngredientCatalog'))
 const ProjectHarborReview = lazy(() => import('./harbor/ProjectHarborReview'))
 
@@ -116,6 +117,8 @@ function App() {
     project={project} route={route} navigate={navigate}>
     {organization && view === 'world' ? <Suspense fallback={<p role="status">Opening World…</p>}>
       <World key={organization.id + session.subject} organization={organization} projects={organizationProjects} subject={session.subject} route={route} navigate={navigate}/>
+    </Suspense> : organization && view === 'deployments' ? <Suspense fallback={<p role="status">Opening organization deployments…</p>}>
+      <OrganizationBerth key={organization.id} organization={organization} token={session.csrfToken}/>
     </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><IngredientCatalog/></Suspense>
     : organization && project && view === 'harbor-review' ? <Suspense fallback={<p role="status">Opening Harbor…</p>}>
       <ProjectHarborReview key={project.id} project={project} projects={organizationProjects} subject={session.subject} token={session.csrfToken}
