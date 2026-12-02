@@ -22,7 +22,7 @@ async function signIn(page, url, password, setup = false) {
 }
 
 async function loseKumaAcknowledgement(page, address) {
-  let upgraded = false, attempts = 0, acknowledgedId
+  let upgraded = false, dropping = false, attempts = 0, acknowledgedId
   await page.routeWebSocket(url => url.host === new URL(address).host && url.pathname === '/socket.io/', client => {
     const upstream = client.connectToServer()
     let pending
@@ -30,7 +30,7 @@ async function loseKumaAcknowledgement(page, address) {
       if (message === '5') upgraded = true
       if (typeof message === 'string') {
         const add = /^42(\d+)\["add",/.exec(message)
-        if (add) {
+        if (add && dropping) {
           attempts++
           pending = add[1]
         }
@@ -48,7 +48,7 @@ async function loseKumaAcknowledgement(page, address) {
       client.send(message)
     })
   })
-  return { upgraded: () => upgraded, receipt: () => acknowledgedId && { checkId:acknowledgedId, attempts } }
+  return { upgraded: () => upgraded, dropNextAdd: () => { dropping = true }, receipt: () => acknowledgedId && { checkId:acknowledgedId, attempts } }
 }
 
 export async function proveKumaRecovery({owner,developer,portalUrl,externalDraft,project,signInOwner,restartWorker,docker,directory,until}) {
@@ -87,6 +87,8 @@ export async function proveKumaRecovery({owner,developer,portalUrl,externalDraft
     await page.getByLabel('HTTP endpoint',{exact:true}).selectOption(draft.appPath)
     await page.getByRole('button',{name:'Review deployment',exact:true}).click()
     await page.getByText('Uptime Kuma · 2.5.13',{exact:true}).waitFor()
+    await page.getByText('Reviewed Kuma check settings',{exact:true}).click()
+    await page.getByText('http://127.0.0.1:9081/probe',{exact:true}).waitFor()
     const execution = new URL(page.url()).searchParams.get('execution')
     assert.ok(execution)
     const endpoint = system + '/monitoring/executions/' + execution
@@ -109,6 +111,9 @@ export async function proveKumaRecovery({owner,developer,portalUrl,externalDraft
     const history = waiting.steps.find(step => step.id === 'history').providerId
     await setup.getByText('node tools/kuma-dashboard.mjs ' + monitor,{exact:true}).waitFor()
     await page.screenshot({path:resolve(directory,'monitoring-kuma-dashboard-setup.png'),animations:'disabled'})
+    await page.setViewportSize({width:390,height:844})
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),'Kuma setup overflows at phone width')
+    await page.setViewportSize({width:1400,height:960})
     assert.equal((await developer.context.request.get(endpoint)).status(),200)
     assert.equal((await (await developer.context.request.get(endpoint)).json()).canResume,false)
     assert.equal(docker('inspect','--format','{{.HostConfig.NetworkMode}}',monitor),'none')
@@ -128,15 +133,37 @@ export async function proveKumaRecovery({owner,developer,portalUrl,externalDraft
     await until(fault.upgraded,'Kuma did not upgrade its dashboard connection')
     assert.deepEqual(readDatabase('SELECT id FROM monitor'),[])
     const check = waiting.plan.dashboardCheck
-    await kumaPage.getByRole('link',{name:/add new monitor/i}).click()
-    await kumaPage.locator('#name').fill(check.name)
-    await kumaPage.locator('#description').fill(check.description)
-    await kumaPage.locator('#url').fill(check.url)
-    await kumaPage.locator('#interval').fill(String(check.intervalSeconds))
-    await kumaPage.locator('#maxRetries').fill(String(check.retries))
-    await kumaPage.locator('#maxRedirects').fill(String(check.redirects))
-    await kumaPage.getByTestId('save-button').click()
+    async function saveCheck(description) {
+      await kumaPage.getByRole('link',{name:/add new monitor/i}).click()
+      await kumaPage.locator('#name').fill(check.name)
+      await kumaPage.locator('#description').fill(description)
+      await kumaPage.locator('#url').fill(check.url)
+      await kumaPage.locator('#interval').fill(String(check.intervalSeconds))
+      await kumaPage.locator('#maxRetries').fill(String(check.retries))
+      await kumaPage.locator('#maxRedirects').fill(String(check.redirects))
+      await kumaPage.getByTestId('save-button').click()
+    }
+
+    // A check with the same friendly name and route but a different deployment marker
+    // must not be adopted. Remove that disposable check through Kuma's dashboard.
+    await saveCheck('Separate operator check')
+    await kumaPage.waitForURL(/dashboard\/\d+$/)
+    const foreignId = Number(new URL(kumaPage.url()).pathname.split('/').at(-1))
+    await page.getByRole('button',{name:'Verify Kuma check',exact:true}).click()
+    const refused = await until(async () => {
+      const result = await get(endpoint)
+      return result.status === 'NeedsReview' && result
+    },'Packboat did not refuse the same-name check')
+    assert.equal(refused.steps.find(step => step.id === 'check').providerId,null)
+    assert.equal(refused.canResume,true)
+    await kumaPage.getByRole('button',{name:'Delete',exact:true}).click()
+    await kumaPage.getByRole('button',{name:'Yes',exact:true}).click()
+    await until(() => readDatabase('SELECT id FROM monitor').length === 0,'Kuma did not remove the test check')
+
+    fault.dropNextAdd()
+    await saveCheck(check.description)
     const lost = await until(fault.receipt,'Kuma did not acknowledge a committed dashboard save')
+    assert.notEqual(lost.checkId,foreignId)
     assert.equal(lost.attempts,1)
     assert.ok(new URL(kumaPage.url()).pathname.includes('/add'), 'Dashboard received the suppressed acknowledgement')
     assert.deepEqual(readDatabase('SELECT id FROM monitor'),[{id:lost.checkId}])
@@ -177,7 +204,7 @@ export async function proveKumaRecovery({owner,developer,portalUrl,externalDraft
     await freshOwner.page.screenshot({path:resolve(directory,'monitoring-kuma-recovered.png'),animations:'disabled'})
     await writeFile(resolve(directory,'monitoring-kuma-recovery.json'),JSON.stringify({
       component:reviewed.plan.template,platform:reviewed.plan.target.platform,execution,fingerprint,dashboardCheck:check,
-      dashboardCreateRequests:lost.attempts,droppedProviderCheckId:lost.checkId,recoveredProviderCheckId:lost.checkId,
+      refusedSameNameCheckId:foreignId,dashboardCreateRequests:lost.attempts,droppedProviderCheckId:lost.checkId,recoveredProviderCheckId:lost.checkId,
       monitor,retainedVolume:history,retainedHeartbeat:first,subsequentHeartbeat:next,providerCheckCount:1,
       before:waiting.steps,after:recovered.steps
     },null,2))
