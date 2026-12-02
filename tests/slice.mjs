@@ -873,19 +873,6 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   }
   assert.equal(docker('ps', '-aq', '--filter', 'id=' + secondRun.containerId), '')
 
-  await proveHarborLaunchHistory({ developer, outsider: contoso, portalUrl, reviewedLaunch, image, docker, containers, until,
-    evidenceDirectory: directory,
-    stopRunner: async () => {
-      const stopped = new Promise(done => runner.once('exit', done))
-      runner.kill('SIGTERM')
-      await stopped
-    },
-    startRunner: async () => {
-      runner = start('Runner', runnerPort, runnerEnv)
-      await checkHttp(runnerUrl + '/health')
-    },
-  })
-
   await proveWorkshopBuild(contoso, resolve(directory, 'Acme.Hello.0.1.0.nupkg'), waitNewOperation, waitStatus, localImages)
 
   const lockedArchive = resolve(jobs, id(queuedId), 'feed', 'acme.hello.0.1.0.nupkg')
@@ -1007,6 +994,20 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const managed = { ...developer, api: `${portalUrl}/api/orgs/${owner.project.organizationId}/projects/${configured.id}` }
   assert.deepEqual(await readLaunchJson(developer, managed.api + '/berth/launches'), [])
   assert.equal((await developer.context.request.get(`${managed.api}/berth/launches/${reviewedLaunch.id}`)).status(), 404)
+
+  await proveHarborLaunchHistory({ developer, outsider: contoso, portalUrl, reviewedLaunch, image, docker, containers, until,
+    evidenceDirectory: directory,
+    stopRunner: async () => {
+      const stopped = new Promise(done => runner.once('exit', done))
+      runner.kill('SIGTERM')
+      await stopped
+    },
+    startRunner: async () => {
+      runner = start('Runner', runnerPort, runnerEnv)
+      await checkHttp(runnerUrl + '/health')
+    },
+  })
+
   await managed.page.goto(portalUrl + '?project=' + configured.id)
   await managed.page.getByRole('heading', { name: 'managed-host' }).waitFor()
   const electedNav = managed.page.getByRole('navigation', { name: 'Workspace', exact: true })
