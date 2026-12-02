@@ -1,10 +1,13 @@
-import { useEffect, useId, useState } from 'react'
+import { lazy, Suspense, useEffect, useId, useState } from 'react'
 import { districts, sites, type SiteId } from './harborArt'
 import { HarborMap, type HarborScale } from './HarborMap'
 import type { HarborWorkshopLayout } from './harborOccupancy'
 import { BerthArtwork, type BerthObservation, phaseLabels, stateStudies } from './BerthArtwork'
 import './harbor-review.css'
 import './world-shell.css'
+
+const ConstructionStudy = lazy(() => import('./district/ConstructionStudy'))
+type ReviewView = 'scene' | 'studies' | 'construction'
 
 type HarborProject = { id: string; name: string }
 type District = typeof districts[number]['id']
@@ -13,6 +16,7 @@ export interface HarborArtReviewProps {
   project: HarborProject
   workshopLayout: HarborWorkshopLayout
   publishedDigests?: readonly string[]
+  layoutScope: string
   organizationName: string
   berth?: BerthObservation
   image?: string
@@ -41,8 +45,11 @@ function initialCamera(workshopLayout: HarborWorkshopLayout) {
   return { site: site?.id, district, scale }
 }
 
-export function HarborArtReview({ project, workshopLayout, organizationName, berth, image, registry, published, publishedDigests, onOpenWorkbench, onOpenResource }: HarborArtReviewProps) {
-  const [view, setView] = useState<'scene' | 'studies'>('scene')
+export function HarborArtReview({ project, workshopLayout, layoutScope, organizationName, berth, image, registry, published, publishedDigests, onOpenWorkbench, onOpenResource }: HarborArtReviewProps) {
+  const [view, setView] = useState<ReviewView>(() => {
+    const study = new URLSearchParams(location.search).get('study')
+    return study === 'construction' || study === 'studies' ? study : 'scene'
+  })
   const [initial] = useState(() => initialCamera(workshopLayout))
   const [selection, select] = useState<SiteId | undefined>(initial.site)
   const [district, setDistrict] = useState<District | undefined>(initial.district)
@@ -85,6 +92,8 @@ export function HarborArtReview({ project, workshopLayout, organizationName, ber
   useEffect(() => {
     const url = new URL(location.href)
     if (url.searchParams.get('view') !== 'harbor-review') return
+    if (view === 'scene') url.searchParams.delete('study')
+    else url.searchParams.set('study', view)
     if (linkedProject) url.searchParams.set('resource', linkedProject.id)
     else url.searchParams.delete('resource')
     if (site) url.searchParams.set('facility', site.id)
@@ -94,7 +103,7 @@ export function HarborArtReview({ project, workshopLayout, organizationName, ber
     if (scale === 'harbor') url.searchParams.delete('scale')
     else url.searchParams.set('scale', scale)
     if (url.href !== location.href) history.replaceState(history.state, '', url)
-  }, [site, linkedProject?.id, district, scale])
+  }, [site, linkedProject?.id, district, scale, view])
 
   const selectedBerth = site?.id === 'berth'
   const selectedYard = site?.id === 'yard'
@@ -111,6 +120,7 @@ export function HarborArtReview({ project, workshopLayout, organizationName, ber
       <div className="world-brand">Packboat <span>{organizationName}</span></div>
       <nav className="world-nav" aria-label="World navigation">
         <button type="button" aria-pressed={view === 'scene'} onClick={() => setView('scene')}>Harbor</button>
+        <button type="button" aria-pressed={view === 'construction'} onClick={() => setView('construction')}>Construction study</button>
         <button type="button" aria-pressed={view === 'studies'} onClick={() => setView('studies')}>Berth studies</button>
         <button type="button" onClick={() => onOpenWorkbench(project.id)}>Workbench ↗</button>
       </nav>
@@ -163,7 +173,10 @@ export function HarborArtReview({ project, workshopLayout, organizationName, ber
             <button key={entry.id} onClick={() => onOpenWorkbench(entry.id)}>{entry.name}</button>)}</div>
         </details>}
       </section>
-    </> : <section className="ahr-studies" aria-label="Illustrated Berth state comparison">
+    </> : view === 'construction' ? <Suspense fallback={<p role="status">Loading district…</p>}>
+      <ConstructionStudy project={project} layoutScope={layoutScope} berth={berth} image={image} registry={registry} published={published}
+        onWorkbench={() => onOpenWorkbench(project.id)} onRegistry={() => onOpenResource('releases')} onRuntime={() => onOpenResource('workshop')}/>
+    </Suspense> : <section className="ahr-studies" aria-label="Illustrated Berth state comparison">
       <h1>Berth studies</h1><p>One permanent station, shown with nine sample observations.</p>
       <ul>{stateStudies.map(({ observation, caption }) => <li key={observation.phase}>
         <BerthArtwork {...observation} /><h4>{phaseLabels[observation.phase]}</h4><p>{caption}</p>

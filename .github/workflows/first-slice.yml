@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: '22'
       - run: dotnet build Nuplane.Portal.slnx
-      - run: node --experimental-strip-types tests/berth-observation.mjs
+      - run: node --experimental-strip-types --test tests/berth-observation.mjs tests/harbor-occupancy.mjs tests/district-scene.mjs
       - run: node tests/berth-lifecycle.mjs
         if: matrix.database == 'Sqlite'
       - run: npm ci && npm run build

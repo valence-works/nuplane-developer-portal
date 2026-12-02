@@ -1,0 +1,30 @@
+.district-tools, .district-bottom { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.district-tools label { display: grid; gap: 2px; color: #4a6053; font: 600 .72rem/1.2 system-ui,sans-serif; }
+.district-tools select { height: 36px; border: 1px solid #b5b4a1; border-radius: 4px; background: #fffdf6; color: #25423b; font-size: .85rem; padding: 3px 20px 3px 8px; }
+.district-camera { width: 100%; height: clamp(360px,55vw,72svh); overflow: hidden; background: #347d89; border-block: 1px solid #2e676b; }
+.district-render { display: block; width: 100%; height: 100%; overflow: hidden; }
+.district-render g[data-terrain] { pointer-events: none; }
+.district-facility { display: block; border: 0; padding: 0; width: 100%; height: 100%; background: transparent; color: inherit; outline-offset: -3px; border-radius: 30%; }
+.district-facility > img, .district-facility .ahr-berth { display: block; width: 100%; height: auto; filter: drop-shadow(2px 3px 1.2px #4c3b294d); }
+.district-facility:is(:hover,:focus-visible) > :is(img,.ahr-berth) { filter: drop-shadow(0 0 2px #fff3ae) drop-shadow(2px 3px 1px #58462480); }
+.district-berth .ahr-power-lead { border-width: 2px; }
+.district-berth .ahr-alert { font-size: 13px; }
+.district-render image { user-select: none; }
+.district-survey text { font: 600 16px Georgia,serif; fill: #fff8df; stroke: #387985; stroke-width: 2px; paint-order: stroke; letter-spacing: 2px; }
+.district-bottom { justify-content: space-between; align-items: flex-start; padding: 16px clamp(16px,3.2vw,56px) 25px; }
+.district-bottom section { min-width: 0; }
+.district-bottom h2 { font: 500 1.45rem/1.14 Georgia,serif; margin: 3px 0; }
+.district-bottom p:not(.ahr-eyebrow) { color: #4b5c53; font-size: .83rem; }
+.district-bottom code { display: block; overflow-wrap: anywhere; max-width: 70ch; font-size: .76rem; margin-block: 5px; }
+.district-bottom .world-actions { margin-top: 7px; }
+.district-bottom .district-extend { background: #264c40; color: #fff9e9; border-color: #264c40; }
+.district-bottom .district-extend:is(:hover,:focus-visible) { background: #33604e; }
+@media (max-width:640px) {
+  .district-toolbar { align-items:flex-start; }
+  .district-camera { height: clamp(275px,85vw,51svh); }
+  .district-tools select { max-width: 44vw; }
+  .district-bottom { display: grid; }
+}
+.district-survey-pin { display: grid; place-content: center; margin: auto; min-height: 34px; padding: 3px 11px; border: 2px solid #fff3cc; border-radius: 6px; background: #204e46; color: #fff8df; box-shadow: 0 2px 3px #334e4859; }
+.district-survey-pin span { font: 600 14px/1.1 system-ui,sans-serif; }
+.district-survey-pin small { font: 11px/1.1 system-ui,sans-serif; }

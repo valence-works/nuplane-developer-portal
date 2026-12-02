@@ -41,7 +41,7 @@ export default function ProjectHarborReview({ project, projects, subject, organi
   const currentInventory = inventory?.base === base ? inventory.value : undefined
   const publishedDigests = publishedImageDigests(currentInventory)
   const occupancy = { workshopLayout, registry: currentInventory?.destination, published: publishedDigests?.length, publishedDigests }
-  return <HarborArtReview project={project} organizationName={organizationName} {...occupancy}
+  return <HarborArtReview layoutScope={JSON.stringify([subject, project.organizationId, project.id])} project={project} organizationName={organizationName} {...occupancy}
     berth={observeBerth(runtime.state, Boolean(runtime.error))} image={runtime.state?.run?.image}
     onOpenWorkbench={id => {
       if (visible.some(item => item.id === id)) navigate({ organization: project.organizationId, project: id, view: 'project' })
