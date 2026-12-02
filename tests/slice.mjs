@@ -682,7 +682,11 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(await appLink.getAttribute('href'), appHref)
   await berthInspector.getByText('View container logs', { exact: true }).click()
   await berthInspector.getByLabel('Container logs').getByText('Now listening', { exact: false }).waitFor()
-  await berthInspector.getByText('Application readiness unknown').waitFor()
+  await until(async () => {
+    const health = docker('inspect', '--format', '{{if .State.Health}}{{.State.Health.Status}}{{end}}', berthContainer)
+    const label = health ? `Docker health check: ${health}` : 'Application readiness unknown'
+    return berthInspector.getByText(label, { exact: true }).isVisible()
+  }, 'Berth did not reflect the observed Docker health check')
   await releaseWorkshop.screenshot({ path: resolve(directory, 'berth-running.png'), animations: 'disabled' })
   const runtimeId = docker('inspect', '--format', '{{.Id}}', berthContainer)
   await berthInspector.getByRole('button', { name: 'Stop container', exact: true }).click()
