@@ -33,6 +33,7 @@ var calls = new List<string>();
 var token = new TestCredential();
 var etag = new EntityTagHeaderValue("\"initial\"");
 var missing = false;
+var forbidden = "";
 using var http = new HttpClient(new RoutingHandler(request =>
 {
     Check(request.Method == HttpMethod.Get && request.Content is null);
@@ -40,6 +41,7 @@ using var http = new HttpClient(new RoutingHandler(request =>
     Check(request.Headers.Authorization?.Scheme == "Bearer" && request.Headers.Authorization.Parameter == "fixture-only");
     var resource = request.RequestUri.AbsolutePath;
     calls.Add(resource);
+    if (resource == forbidden) return new(HttpStatusCode.Forbidden);
     if (resource == path) return new(HttpStatusCode.OK) { Content = JsonContent.Create(app), Headers = { ETag = etag } };
     if (resource == path + "/revisions/hosted--rolling") return new(HttpStatusCode.OK)
         { Content = JsonContent.Create(new JsonObject { ["id"] = resource, ["properties"] = latestRevision.DeepClone() }) };
@@ -60,7 +62,17 @@ calls.Clear();
 var initial = await Read();
 Check(initial is { State: "Serving", Revision: ready, Image: image, Health: "Healthy", Endpoint: "https://hosted.env.example/", Version.Length: 64 });
 Check(calls.SequenceEqual([path, path + "/revisions/" + ready]));
+forbidden = path + "/revisions/" + ready;
+var restricted = await Read();
+Check(restricted is { State: "Unavailable", Endpoint: null, Revision: null, Version: null, ResourceVersion.Length: 64 } &&
+    restricted.ResourceVersion == initial.ResourceVersion);
+forbidden = path;
+bool appDenied = false;
+try { await Read(); } catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.Forbidden) { appDenied = true; }
+Check(appDenied);
+forbidden = "";
 Check((await Read()).Version == initial.Version);
+Check(initial.ResourceVersion?.Length == 64 && (await Read()).ResourceVersion == initial.ResourceVersion);
 foreach (var field in new[] { "secrets", "registries", "identitySettings" })
 {
     var values = config[field]!.AsArray();
@@ -124,8 +136,13 @@ Check((await Read()).State == "NotReady");
 missing = false;
 properties["runningStatus"] = "Stopped";
 calls.Clear();
-Check(await Read() is { State: "NotReady", Revision: null, Image: null, Endpoint: null });
+var stopped = await Read();
+Check(stopped is { State: "NotReady", Revision: null, Image: null, Endpoint: null, Version: null, ResourceVersion.Length: 64 });
+Check(stopped.ResourceVersion != initial.ResourceVersion);
 Check(calls.SequenceEqual([path]));
+properties["provisioningState"] = "Updating";
+Check((await Read()).ResourceVersion is null);
+properties["provisioningState"] = "Succeeded";
 properties["runningStatus"] = "Running";
 properties["configuration"]!["activeRevisionsMode"] = "Multiple";
 await Reject(Read);

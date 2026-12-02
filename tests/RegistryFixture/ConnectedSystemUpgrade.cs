@@ -34,7 +34,7 @@ internal static class ConnectedSystemUpgrade
                 var receipt = await db.CloudOperations.AsNoTracking().SingleAsync();
                 if (receipt.Id != completed || receipt.OrganizationId != org || receipt.Input != input || receipt.Result != result ||
                     receipt.Status != CloudOperationStatus.Succeeded || !await db.Projects.AnyAsync(row => row.OrganizationId == org && row.Id == project) ||
-                    await db.ServiceEnvironments.AnyAsync() || await db.LogicalServices.AnyAsync() || await db.ServicePlacements.AnyAsync())
+                    await db.HostedResourceRegistrations.AnyAsync() || await db.ServiceEnvironments.AnyAsync() || await db.LogicalServices.AnyAsync() || await db.ServicePlacements.AnyAsync())
                     throw new InvalidDataException("A legacy record changed or an unconfigured identity appeared during upgrade.");
                 Console.WriteLine("Populated database upgrade preserved its project and completed deployment; zero declared identities and placements.");
             }

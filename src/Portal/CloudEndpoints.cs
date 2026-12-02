@@ -22,6 +22,8 @@ internal static partial class CloudEndpoints
         deployments.MapGet("", ReadDeploymentsAsync);
         deployments.MapPost("/review", ReviewDeploymentAsync);
         deployments.MapPost("", RequestDeploymentAsync);
+        deployments.MapPost("/registration/review", ReviewRegistrationAsync);
+        deployments.MapPost("/registration", ConfirmRegistrationAsync);
     }
 
     private static async Task<IResult> ReadRegistriesAsync(Guid org, Guid? resource, PortalDb db, CloudConnections connections, CancellationToken ct)

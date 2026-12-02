@@ -157,6 +157,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<LogicalService> LogicalServices => Set<LogicalService>();
     public DbSet<ServiceEnvironment> ServiceEnvironments => Set<ServiceEnvironment>();
     public DbSet<ServicePlacement> ServicePlacements => Set<ServicePlacement>();
+    public DbSet<HostedResourceRegistration> HostedResourceRegistrations => Set<HostedResourceRegistration>();
     public DbSet<CloudOperation> CloudOperations => Set<CloudOperation>();
     public DbSet<StablePromotion> StablePromotions => Set<StablePromotion>();
     public DbSet<WorkspaceResource> Resources => Set<WorkspaceResource>();
@@ -272,6 +273,19 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
                 .OnDelete(DeleteBehavior.Cascade);
             entity.HasOne<Membership>().WithMany().HasForeignKey(x => new { x.OrganizationId, Id = x.MemberId })
                 .HasPrincipalKey(x => new { x.OrganizationId, x.Id }).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<HostedResourceRegistration>(entity =>
+        {
+            entity.HasKey(x => new { x.OrganizationId, x.Id });
+            entity.HasIndex(x => new { x.OrganizationId, x.Provider, x.ConnectionId, x.ResourceId }).IsUnique();
+            entity.Property(x => x.Provider).HasMaxLength(40).IsUnicode(false);
+            entity.Property(x => x.ResourceId).HasMaxLength(320).IsUnicode(false)
+                .UseCollation(Database.IsSqlServer() ? "Latin1_General_100_CI_AS" : "NOCASE");
+            entity.Property(x => x.ObservedVersion).HasMaxLength(128).IsUnicode(false);
+            entity.Property(x => x.ScopeHash).HasMaxLength(64).IsUnicode(false);
+            entity.Property(x => x.Actor).HasMaxLength(254);
+            entity.HasOne<ImageProject>().WithMany().HasForeignKey(x => new { x.OrganizationId, Id = x.FromProjectId })
+                .OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<CloudOperation>(entity =>
         {
