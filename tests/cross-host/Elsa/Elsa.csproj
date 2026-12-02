@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup><AssemblyName>WorkflowHost</AssemblyName></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Aster.Elsa" Version="[$(AsterVersion)]" />
+    <PackageReference Include="Elsa" Version="[3.9.0]" />
+  </ItemGroup>
+</Project>

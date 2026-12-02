@@ -1,0 +1,15 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <AsterVersion>0.1.0-packboat.6e26c7f</AsterVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)Host.cs" Link="Host.cs" />
+    <PackageReference Include="Aster.Core" Version="[$(AsterVersion)]" />
+    <PackageReference Include="Aster.Persistence.SqliteJson" Version="[$(AsterVersion)]" />
+    <PackageReference Include="CShells.AspNetCore" Version="[0.0.31]" />
+  </ItemGroup>
+</Project>

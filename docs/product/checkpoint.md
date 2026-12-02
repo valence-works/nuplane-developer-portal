@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Independent host capability · 2 December 2026
+
+[The first P1 host proof #68](https://github.com/valence-works/packboat/pull/68) built two separate images through Packboat and compared the package hashes in both plans with the assemblies serving requests. A custom CShells host and an Elsa 3.9 workflow host activated separate versions of the same logical resource ID under two tenants. Both retained their active data after container replacement. This qualifies the shared Aster.Core prototype for these two host configurations. The two-business-portal pilot remains open. [Source, image IDs and runtime receipt](../cross-host-capability.md) · [Host decision](decisions/0001-independent-hosts.md) · [Pilot #54](https://github.com/valence-works/packboat/issues/54)
+
 ## Image profile composition · 2 December 2026
 
 Supply Depot and Workbench share the profile editor. Search authorized sources, select exact package versions, enable features per shell, and review one immutable plan. The project keeps its reviewed profile across one-off package builds. The runner hashes every direct archive and exports the resolved inputs for offline builds. [Editor screenshot](../reviews/handcrafted-portal/profile-composer.png) · [Profile editor](../../src/Web/src/builds/ProfileEditor.tsx) · [Plan inputs](../../src/Runner/ImageOperations.cs) · [Authenticated browser scenario](../../tests/profile-composition.mjs)
