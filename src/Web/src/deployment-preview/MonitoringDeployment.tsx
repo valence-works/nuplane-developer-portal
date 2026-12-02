@@ -125,6 +125,7 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
         <dt>Monitoring history</dt><dd>{plan.retention}</dd>
         <dt>Monitoring template</dt><dd>HTTP availability monitor · {plan.template.version}</dd></dl>
       {harbor && <HarborConstruction preview={{ application: { name: plan.applicationName }, environment: { name: plan.environmentName }, monitor: null }}
+        receipts={status === 'Reviewed' ? undefined : steps}
         selectedStep={selected === 'history' ? 'data' : selected === 'connect' ? 'binding' : selected}
         onSelectStep={key => select(key === 'data' ? 'history' : key === 'binding' ? 'connect' : key)}/>}
       <h3>{status === 'Reviewed' ? 'Planned changes' : 'Action receipts'}</h3>
