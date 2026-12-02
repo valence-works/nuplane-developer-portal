@@ -1,10 +1,16 @@
-# Nuplane Developer Portal
+# Packboat
 
-**Turn a versioned NuGet package and CShells settings into a verified container image.** Review the image plan, follow the build in real time, and publish a candidate you can pull by digest.
+Packboat helps development teams build, verify, and run container images from NuGet packages and CShells configuration. Review the exact inputs before building, follow verification live, then publish an image you can run or promote by its immutable digest.
 
-![Hand-drawn assembly line carrying a NuGet package through a blueprint, a verification machine, and a registry shelf](docs/images/nuplane-workflow.jpg)
+[Run the sample locally](#run-locally) · [Explore the Harbor preview](https://github.com/valence-works/packboat/pull/30) · [Product roadmap](https://github.com/valence-works/packboat/issues/15) · [Azure deployment guide](deploy/azure/README.md)
 
-[Run locally](#run-locally) · [Manage organization access](#manage-organization-access) · [Azure staging](deploy/azure/README.md)
+![Packboat project workspace showing a verified Acme.Hello candidate, its source build, digest-pinned Docker commands and release history](docs/images/portal-candidate.png)
+
+## The Artisan Harbor
+
+We're building a spatial view of the same projects and infrastructure you operate in the workspace. A **Workshop** represents a project, the **Cargo Yard** holds its published images, and a powered **Berth** shows a container on an execution target. Stopping a container leaves it on the pad. Its source image stays in the registry.
+
+The first Harbor preview reads a real project's local Docker state. Select the Berth to inspect it, or open a Workshop to return to its project. The proposed feed depot, database archive and runner house are marked as design studies. The scene and its modular artwork are under visual review. [Preview and screenshots](https://github.com/valence-works/packboat/pull/30) · [First milestone](https://github.com/valence-works/packboat/milestone/1)
 
 ## From package to running image
 
@@ -15,9 +21,9 @@
 | **Build and verify** | Start the build after reviewing the plan. **Live work** shows queued and executing operations, the current stage, and streaming logs. |
 | **Publish and run** | Publish the verified candidate to the registry, then copy its digest-pinned Docker commands. The sample HTTP feature serves `/demo/hello`. |
 
-![Nuplane portal in dark mode showing the published Acme.Hello candidate, its digest-pinned Docker commands, and live work history](docs/images/portal-candidate.png)
+![Illustrated build workflow from a NuGet package through a reviewed plan and verification to the registry](docs/images/nuplane-workflow.jpg)
 
-The local preview runs the complete workflow with two sample organizations and a local registry. The Azure pilot uses private Blob Storage and Azure Container Registry, with an isolated Linux runner per Batch job.
+The local preview runs this workflow with two sample organizations and a local registry. The Azure pilot uses private Blob Storage and Azure Container Registry, with an isolated Linux runner per Batch job. With an authorized cloud connection, organization owners can preview and approve a new Azure Container Registry and deploy a verified image digest to a connected Azure Container App.
 
 ## Run locally
 
@@ -31,7 +37,7 @@ dotnet run --project src/AppHost
 
 Open `http://localhost:5315` and sign in as `acme-dev` or `contoso-dev` with password `nuplane-local-only`. These are local development fixtures. Each account sees its own organization's `hello-host` project. Use **Appearance** to choose Light, Dark, or follow your system setting. The realm disables public registration.
 
-Upload `.artifacts/packages/Acme.Hello.0.1.0.nupkg`, review the plan, choose **Build image**, then choose **Publish candidate**. Copy the Docker run command from the published candidate, then open `http://127.0.0.1:8080/demo/hello`.
+Open **Build a new version** in the project, upload `.artifacts/packages/Acme.Hello.0.1.0.nupkg`, and review the plan. Choose **Build image**, then choose **Publish candidate**. Copy the Docker run command from the published candidate, then open `http://127.0.0.1:8080/demo/hello`.
 
 ## Configure a project workspace
 

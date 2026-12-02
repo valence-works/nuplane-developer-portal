@@ -48,10 +48,10 @@ internal sealed class InvitationEmail(IConfiguration configuration, IHttpClientF
             else
             {
                 var link = new Uri(portal, "/#invite=" + token);
-                using var message = new MailMessage(new MailAddress(Required("Sender"), "Nuplane"), new MailAddress(invitation.Email))
+                using var message = new MailMessage(new MailAddress(Required("Sender"), "Packboat"), new MailAddress(invitation.Email))
                 {
-                    Subject = "Your invitation to Nuplane",
-                    Body = $"You were invited to join {organization} in Nuplane as {invitation.Role}.\n\n"
+                    Subject = "Your invitation to Packboat",
+                    Body = $"You were invited to join {organization} in Packboat as {invitation.Role}.\n\n"
                         + $"Sign in with the email address that received this invitation.\n\n{link}\n\n"
                         + $"This invitation expires on {invitation.ExpiresUtc:yyyy-MM-dd} (UTC)."
                 };
