@@ -106,14 +106,19 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
     else select(pkg)
   }
   function removedSettings(pkg: StoredPackage) {
-    if (!groups || !draft || groups.some(g => g.error)) return { settings: draft?.shellSettings ?? '', affected: [] }
+    if (!groups || !draft || groups.some(g => g.error)) return { settings: draft?.shellSettings ?? '', affected: [], retired: [] as string[] }
     const others = new Set(groups.filter(g => g.name !== pkg.packageId).flatMap(g => g.features.map(f => f.id.toLowerCase())))
     const retired = groups.find(g => g.name === pkg.packageId)?.features.map(f => f.id).filter(id => !others.has(id.toLowerCase())) ?? []
-    return removeFeatures(draft.shellSettings, retired)
+    return { ...removeFeatures(draft.shellSettings, retired), retired: retired.map(id => id.toLowerCase()) }
   }
   function remove(pkg: StoredPackage) {
     if (!draft) return
-    update({ ...draft, packageIds: draft.packageIds.filter(id => id !== pkg.id), shellSettings: removedSettings(pkg).settings }); setRemoving(undefined)
+    const { settings, retired } = removedSettings(pkg)
+    const keep = ([key]: [string, unknown]) => !retired.includes(String(JSON.parse(key)[1]).toLowerCase())
+    update({ ...draft, packageIds: draft.packageIds.filter(id => id !== pkg.id), shellSettings: settings,
+      remembered: Object.fromEntries(Object.entries(draft.remembered ?? {}).filter(keep)),
+      fieldEdits: Object.fromEntries(Object.entries(draft.fieldEdits ?? {}).filter(keep)) })
+    setRemoving(undefined)
     setMessage((pkg.title || pkg.packageId) + ' removed from the draft.')
   }
   async function upload() {
@@ -179,7 +184,7 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
         {!selected.length && <p>Choose your first package to start this plan.</p>}
         {selected.map(pkg => <article className="plan-package" key={pkg.id}><div><h3>{pkg.title || pkg.packageId}</h3>
           {pkg.description && <p>{pkg.description}</p>}<small>{pkg.packageId} · {sourceName(pkg)}</small></div>
-          <div><small>Selected</small><strong>{pkg.version}</strong></div><div><small>Latest eligible</small>
+          <div><small>Selected</small><strong>{pkg.version}</strong></div><div className="plan-availability"><small>Latest eligible</small>
             <PackageAvailability key={pkg.id + context.discovery.prerelease} base={base} pkg={pkg} prerelease={context.discovery.prerelease}/></div>
           <div className="plan-actions">{(pkg.feedId || library.some(p => p.packageId === pkg.packageId && p.id !== pkg.id)) &&
               <button className="secondary" onClick={() => openVersions(pkg)}>Change version</button>}

@@ -22,7 +22,7 @@ export function PackageAvailability({ base, pkg, prerelease }: { base: string; p
       if (abort.signal.aborted) return
       const group = groups.find(g => g.feedId === pkg.feedId)
       setHit(group?.packages.find(p => p.id.toLowerCase() === pkg.packageId.toLowerCase()))
-      setState(group?.error ?? 'Latest unavailable')
+      setState(group?.error ?? (prerelease ? 'No listed match' : 'No stable match'))
     }, () => { if (!abort.signal.aborted) setState('Feed unavailable') })
     const refresh = () => { if (!document.hidden) retry(v => v + 1) }
     const timer = window.setInterval(refresh, 60000)

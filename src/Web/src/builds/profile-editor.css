@@ -32,3 +32,4 @@
 .plan-title span {background:var(--pb-selected);color:var(--pb-ink);padding:.12rem .6rem;border-radius:1rem;font-size:.8rem}
 .plan-inspector h3,.plan-source h3 {font-weight:650}
 .plan-source>button {justify-self:start}
+.plan-availability {display:grid;justify-items:start;gap:.12rem}
