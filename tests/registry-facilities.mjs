@@ -152,6 +152,7 @@ export async function proveRegistryFacilities({ owner, developer, outsider, port
     await consumerLink.waitFor()
     assert.equal(new URL(await consumerLink.getAttribute('href'), portalUrl).searchParams.get('project'), consumer.id)
     assert.equal(await memberPage.getByRole('heading', { name: 'Provider history' }).count(), 0)
+    await memberPage.screenshot({ path: resolve(directory, 'harbor-registry-consumer.png') })
     await memberPage.goto(harbor + '&registry=new')
     await memberPage.getByRole('heading', { name: 'Registry unavailable' }).waitFor()
     assert.equal(await memberPage.getByRole('button', { name: 'Preview with Pulumi' }).count(), 0)
