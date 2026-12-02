@@ -82,9 +82,11 @@ export async function proveHarborLaunchHistory({ developer, outsider, portalUrl,
       await cold.getByText('The runner journal is unavailable.').waitFor()
       assert.equal(await cold.getByText(denied.error, { exact: true }).count(), 0)
     } finally { await cold.close() }
+    const retry = page.waitForResponse(response => response.url() === base + '/launches/' + launch.id && response.status() === 503)
+    await history.getByRole('button', { name: 'Check journal again' }).click()
+    await retry
     await startRunner()
     interrupted = false
-    await history.getByRole('button', { name: 'Check journal again' }).click()
     await history.getByText(/Showing the last journal read/).waitFor({ state: 'detached' })
     await history.getByText(denied.error, { exact: true }).waitFor()
     await history.getByRole('link', { name: 'All launches' }).click()

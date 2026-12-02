@@ -17,8 +17,9 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
   const run = runtime.state?.run
   const [tab, setTab] = useState<Tab>('Overview')
   const [localLaunch, setLocalLaunch] = useState<string>()
-  const [removing, setRemoving] = useState(false)
-  const [log, setLog] = useState<{ text: string; failed?: boolean }>()
+  const [removingId, setRemovingId] = useState<string>()
+  const removing = Boolean(run && removingId === run.launch.id)
+  const [log, setLog] = useState<{ url: string; text: string; failed?: boolean }>()
   const live = Boolean(runtime.state?.enabled && !runtime.error)
   const phase = observed?.phase
   const status = phase ? phaseLabels[phase] : 'Connecting'
@@ -45,6 +46,8 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
   }
   const logUrl = run && `${base}/berth/${run.launch.id}/logs`
 
+  const displayedLog = log?.url === logUrl ? log : undefined
+
   useEffect(() => {
     if (showTab !== 'Logs' || !logUrl) return
     const abort = new AbortController()
@@ -53,9 +56,9 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
     async function read() {
       try {
         const value = await request<{ text: string }>(logUrl!, { signal: abort.signal })
-        if (!abort.signal.aborted) setLog({ text: value.text || 'No container output yet.' })
+        if (!abort.signal.aborted) setLog({ url: logUrl!, text: value.text || 'No container output yet.' })
       } catch (reason) {
-        if (!abort.signal.aborted) setLog({ text: reason instanceof Error ? reason.message : 'Container logs could not be read.', failed: true })
+        if (!abort.signal.aborted) setLog({ url: logUrl!, text: reason instanceof Error ? reason.message : 'Container logs could not be read.', failed: true })
       }
       if (!abort.signal.aborted && running) timer = setTimeout(read, 2000)
     }
@@ -66,6 +69,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
   return <Inspector title="Service Berth" eyebrow="Container runtime" className="harbor-inspector">
     <p className="harbor-project-name"><EntityIcon kind="project" size={22}/>{projectName}</p>
     <div className="harbor-badges">
+      {showHistory && <span>Current Berth</span>}
       <StatusBadge tone={phase === 'running' ? 'success' : phase === 'failed' || phase === 'dead' ? 'error' : phase === 'unavailable' || phase === 'unknown' ? 'warning' : 'neutral'}>{status}</StatusBadge>
       {running && <StatusBadge tone={readiness === 'healthy' ? 'success' : readiness === 'unhealthy' ? 'error' : 'neutral'}>
         {readiness ? `Health: ${readiness}` : 'Readiness unknown'}
@@ -82,7 +86,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
       href={historyHref} onOpen={id => onHistory ? onHistory(id, true) : setLocalLaunch(id)}
       observation={JSON.stringify([run?.launch.id, run?.status, run?.containerId, Boolean(runtime.error)])}/> :
       showTab === 'Logs' ? <div className="harbor-log"><h3>Container output</h3>
-      <pre aria-label="Container logs" role={log?.failed ? 'alert' : undefined}>{log?.text ?? 'Loading logs…'}</pre></div> :
+      <pre aria-label="Container logs" role={displayedLog?.failed ? 'alert' : undefined}>{displayedLog?.text ?? 'Loading logs…'}</pre></div> :
       showTab === 'Config' ? <dl className="harbor-facts">
         <dt>Execution target</dt><dd>Local Docker</dd>
         {run && <><dt>{phase === 'empty' ? 'Last launch ID' : 'Launch ID'}</dt><dd><code>{run.launch.id}</code></dd>
@@ -108,10 +112,10 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
       {!showHistory && live && run && runtime.state?.canManage && <>
         {running && <button type="button" disabled={!canAct} onClick={() => void runtime.stop(run.launch.id)}>Stop container</button>}
         {restartable && <button type="button" disabled={!canAct} onClick={() => void runtime.restart(run.launch.id)}>{run.status === 'Created' ? 'Start container' : 'Restart container'}</button>}
-        {removable && !removing && <button type="button" disabled={!canAct} onClick={() => setRemoving(true)}>Remove container</button>}
+        {removable && !removing && <button type="button" disabled={!canAct} onClick={() => setRemovingId(run.launch.id)}>Remove container</button>}
         {removable && removing && <div className="harbor-confirm"><p>Remove this container and its writable data? The published image stays in the Cargo Yard.</p>
-          <button type="button" disabled={!canAct} onClick={async () => { if (await runtime.remove(run.launch.id)) setRemoving(false) }}>Confirm removal</button>
-          <button type="button" onClick={() => setRemoving(false)}>Cancel</button></div>}
+          <button type="button" disabled={!canAct} onClick={async () => { if (await runtime.remove(run.launch.id)) setRemovingId(undefined) }}>Confirm removal</button>
+          <button type="button" onClick={() => setRemovingId(undefined)}>Cancel</button></div>}
       </>}
       <button className="harbor-workbench-link" type="button" onClick={onWorkshop}>Open Release Workshop <span aria-hidden="true">↗</span></button>
     </div>
