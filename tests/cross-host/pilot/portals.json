@@ -1,0 +1,58 @@
+{
+  "beacon": {
+    "host": "Custom",
+    "slug": "dispatch",
+    "tenant": "beacon-dispatch",
+    "channel": "driver-handover",
+    "initialRecord": "North route uses loading bay 4. Collect the signed manifest before departure.",
+    "updatedRecord": "North route has moved to loading bay 2. Bring the revised manifest to dispatch.",
+    "releases": [
+      {
+        "title": "Beacon Dispatch",
+        "section": "Transport operations",
+        "heading": "Driver handover",
+        "guidance": "Check the latest route note before loading.",
+        "desk": "North dispatch desk",
+        "activation": "Direct Aster activation",
+        "theme": "beacon"
+      },
+      {
+        "title": "Beacon Dispatch",
+        "section": "Transport operations",
+        "heading": "Driver handover",
+        "guidance": "Check the route note and confirm your loading bay before leaving.",
+        "desk": "Regional dispatch desk",
+        "activation": "Direct Aster activation",
+        "theme": "beacon"
+      }
+    ]
+  },
+  "linden": {
+    "host": "Elsa",
+    "slug": "suppliers",
+    "tenant": "linden-suppliers",
+    "channel": "onboarding-approved",
+    "initialRecord": "Submit proof of insurance to the supplier desk before your first delivery.",
+    "updatedRecord": "Include the signed delivery checklist with the insurance certificate.",
+    "releases": [
+      {
+        "title": "Linden Suppliers",
+        "section": "Supplier operations",
+        "heading": "Supplier onboarding",
+        "guidance": "Review the approved checklist before scheduling your first delivery.",
+        "desk": "Supplier onboarding desk",
+        "activation": "Elsa workflow activation",
+        "theme": "linden"
+      },
+      {
+        "title": "Linden Suppliers",
+        "section": "Supplier operations",
+        "heading": "Supplier onboarding",
+        "guidance": "Review the approved documents before requesting a delivery slot.",
+        "desk": "Partner readiness desk",
+        "activation": "Elsa workflow activation",
+        "theme": "linden"
+      }
+    ]
+  }
+}

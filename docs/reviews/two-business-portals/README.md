@@ -1,0 +1,7 @@
+# Two independently configured business portals
+
+**Beacon Dispatch** publishes a driver handover with the standalone CShells host and direct Aster activation. **Linden Suppliers** publishes an onboarding checklist through the Elsa 3.9 activation activity. Both use the same prototype Aster.Core archive. The pilot leaves each application's release settings and activation integration with the corresponding sample. [Architecture review](../../product/decisions/0007-two-business-portals.md)
+
+Run `python3 tests/cross-host/qualify-portals.py` from the repository root with .NET 10, Python, Docker Buildx and the feeds required by [the cross-host qualification](../../cross-host-capability.md). The script builds two versions of each portal using Packboat's isolated runner and checks that every plan contains the same Aster.Core archive. It compares the package ID and version pairs each host would load, reopens each portal on its own database, and checks its old record under the new configuration while the other stays on its current release. The script removes its temporary containers and images at the end. Use `--export <directory>` to retain the verified image archives and the build receipt.
+
+The synthetic read-only pages show the active handover or checklist. The qualification's protected content API submits updates. Local runs use two SQLite files. Staging uses two Azure SQL databases with separate users and the same pinned upstream Aster.Core source. [Per-release settings](../../../tests/cross-host/pilot/portals.json)
