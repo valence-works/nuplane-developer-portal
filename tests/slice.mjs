@@ -13,6 +13,7 @@ import { proveAzureProvisioning } from './azure-provisioning.mjs'
 import { proveOrchardMarketplace } from './orchard-marketplace.mjs'
 import { createRegistryFixture, proveRegistryFacilities } from './registry-facilities.mjs'
 import { proveExternalImage } from './external-image.mjs'
+import { proveHostedBerth } from './hosted-berth.mjs'
 import { proveHarborContext } from './harbor-context.mjs'
 import { proveBlueprintReturn } from './blueprint-discovery.mjs'
 import { proveDistrictDiscovery } from './district-discovery.mjs'
@@ -254,14 +255,15 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await checkHttp(runnerUrl + '/health')
   const workspaceKey = randomBytes(32).toString('base64')
   const fixture = cloud ? null : await createRegistryFixture(directory, resolve(root, 'src/Portal/appsettings.json'))
-  start('Portal', portalPort, {
+  const portalEnvironment = {
     ...common, ...(fixture && { ASPNETCORE_CONTENTROOT: fixture.contentRoot }),
     Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development', AutomaticBuilds__PollSeconds: '1',
     Feed__ServiceIndex: feedOrigin + '/v3/index.json', Feed__ReadToken: feedToken, Feed__AllowLoopback: 'true',
     Workspace__CredentialKey: workspaceKey, Workspace__DevelopmentRegistry: repositoryHost,
     Berth__Endpoint: runnerUrl + '/', Berth__Token: token,
     Portal__Seed: 'true', Identity__OperatorSubjects__0: '33333333-3333-4333-8333-333333333333', ASPNETCORE_WEBROOT: resolve(root, 'src/Web/dist'),
-  })
+  }
+  const portal = start('Portal', portalPort, portalEnvironment)
   await checkHttp(portalUrl + '/health')
   const marker = resolve(directory, 'accepted-before-crash.txt')
   const workerEnv = { ...common, Runner__Endpoint: runnerUrl + '/', Runner__PortalEndpoint: portalUrl + '/',
@@ -1320,9 +1322,15 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(await managed.page.getByRole('link', { name: 'Build a new version' }).count(), 0)
   const fixturePort = await reservePort()
   const registryWorker = start('RegistryFixture', fixturePort, { ...common, ASPNETCORE_CONTENTROOT: fixture.contentRoot,
+    Workspace__DevelopmentRegistry: repositoryHost, Workspace__CredentialKey: workspaceKey,
     Fixture__Calls: fixture.callsFile }, 'RegistryFixture', 'tests')
   await checkHttp(`http://127.0.0.1:${fixturePort}/health`)
   await proveRegistryFacilities({ owner, developer, outsider: contoso, portalUrl, baseImage, fixture, until, directory })
+  await stop(portal, 'SIGTERM')
+  start('RegistryFixture', portalPort, { ...portalEnvironment, Fixture__Host: 'Portal' }, 'HostedPortal', 'tests')
+  await checkHttp(portalUrl + '/health')
+  await proveHostedBerth({ owner, developer, outsider: contoso, portalUrl, baseImage, fixture, until, directory, waitStatus,
+    docker, container, publishedPort, initialImage: managedImage, initialContainer: managedSample, initialPublication: managedPublish, initialProjectApi: managed.api, localImages })
   await stop(registryWorker, 'SIGTERM')
   console.log(`${provider}: Harbor registry draft, approved preview, provider failures, stale scope, tenant isolation and assigned projects passed against the controlled provider.`)
   await member.getByRole('button', { name: 'Edit access' }).click()

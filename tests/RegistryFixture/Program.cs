@@ -2,6 +2,12 @@ using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 using Nuplane.Portal.Worker;
 
+if (Environment.GetEnvironmentVariable("Fixture__Host") == "Portal")
+{
+    await HostedPortal.RunAsync();
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 var connection = builder.Configuration.GetConnectionString("Portal") ?? throw new InvalidOperationException("Set the fixture database.");
 switch (builder.Configuration["Portal:Database"])
@@ -17,6 +23,11 @@ switch (builder.Configuration["Portal:Database"])
 }
 builder.Services.AddSingleton<CloudConnectionDefinition, AzureCloudConnectionDefinition>();
 builder.Services.AddSingleton<CloudConnections>();
+builder.Services.AddSingleton<WorkspaceCredentials>();
+builder.Services.AddSingleton<AzureCloudAuthentication>();
+builder.Services.AddHttpClient<ContainerRegistryReleases>();
+builder.Services.AddHttpClient<FixtureHostedTarget>();
+builder.Services.AddSingleton<IHostedBerthObserver>(services => services.GetRequiredService<FixtureHostedTarget>());
 builder.Services.AddSingleton<ICloudProvider, FixtureRegistryProvider>();
 builder.Services.AddHostedService<CloudOperationService>();
 var app = builder.Build();

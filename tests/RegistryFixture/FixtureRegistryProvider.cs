@@ -2,7 +2,7 @@ using Nuplane.Portal.Persistence;
 using Nuplane.Portal.Worker;
 
 // This test executable links the real job worker but contains no Pulumi or Azure provisioning implementation.
-internal sealed class FixtureRegistryProvider(IConfiguration configuration) : ICloudProvider
+internal sealed class FixtureRegistryProvider(IConfiguration configuration, FixtureHostedTarget hosted) : ICloudProvider
 {
     private readonly string calls = configuration["Fixture:Calls"] ?? throw new InvalidOperationException("Set the fixture call journal.");
     public string Name => "azure";
@@ -21,11 +21,12 @@ internal sealed class FixtureRegistryProvider(IConfiguration configuration) : IC
         if (plan != Plan(connection, input)) throw new CloudOperationException("The saved fixture plan does not match the reviewed registry.");
         if (input.RegistryName == "pbapplyfailure") throw new CloudOperationException("Fixture rejected registry creation.");
         var target = connection.Scope.RegistryTarget(input.RegistryName) ?? throw new InvalidOperationException("Invalid fixture target.");
-        return new(target.Host, target.Id);
+        var host = input.RegistryName == "pbhostedregistry" ? configuration["Workspace:DevelopmentRegistry"] : target.Host;
+        return new(host ?? throw new InvalidOperationException("Set the fixture development registry."), target.Id);
     }
 
     public Task<DeploymentResult> DeployAsync(CloudConnection connection, DeploymentInput input, Guid operation, CancellationToken ct) =>
-        throw new NotSupportedException("The fixture only supports registries.");
+        hosted.DeployAsync(connection, input, operation, ct);
 
     private static string Plan(CloudConnection connection, RegistryProvisionInput input) => PortalJson.Encode(new { connection.Id, connection.ScopeHash, input });
     private Task RecordAsync(string action, string registry, CancellationToken ct) =>

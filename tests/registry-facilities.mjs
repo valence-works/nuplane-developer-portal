@@ -14,10 +14,13 @@ export async function createRegistryFixture(directory, portalSettings) {
   await writeFile(callsFile, '')
   const connectionId = randomUUID()
   const identity = { SubscriptionId: randomUUID(), TenantId: randomUUID(), PublisherPrincipalId: randomUUID() }
-  async function configure(organization, location) {
+  async function configure(organization, location, hosted) {
     const row = { OrganizationId: organization, Name: 'Controlled registry connection', Provider: 'azure',
-      Azure: { ...identity, ResourceGroup: 'packboat-test', Location: location } }
-    await writeFile(settings + '.new', JSON.stringify({ Cloud: { Connections: { [connectionId]: row } } }))
+      Azure: { ...identity, ResourceGroup: 'packboat-test', Location: location,
+        ...(hosted && { ContainerApp: 'fixture-berth', Container: 'application', ContainerAppResourceGroup: 'packboat-test',
+          PullPrincipalId: identity.PublisherPrincipalId }) } }
+    await writeFile(settings + '.new', JSON.stringify({ Cloud: { Connections: { [connectionId]: row } },
+      ...(hosted && { Fixture: { HostedEndpoint: hosted.controlOrigin, HostedToken: hosted.token, ConnectionId: connectionId } }) }), { mode: 0o600 })
     await rename(settings + '.new', settings)
   }
   return { contentRoot, callsFile, connectionId, configure }
