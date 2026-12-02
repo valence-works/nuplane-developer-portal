@@ -172,6 +172,8 @@ internal static class MonitoringEndpoints
         var savedCheck = record.Steps.SingleOrDefault(step => step.ActionId == "check");
         if (savedCheck is { State: "Succeeded" } && health?.ProviderId is { } reportedCheck && reportedCheck != savedCheck.ProviderId)
             health = new("Unknown", null, null, "CheckChanged");
+        if (savedCheck?.State != "Succeeded" && health?.Connection == "CheckChanged")
+            health = health with { Connection = null };
         var currentPlacement = await MonitoringContract.CurrentPlacement(db, plan).AnyAsync(ct);
         if (!currentPlacement && health != null && health.Connection != "ApplicationChanged")
             health = health with { Connection = "PlacementChanged" };

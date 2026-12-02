@@ -1,9 +1,16 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import http from 'node:http'
 import net from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const manifest = JSON.parse(await readFile(new URL('../src/Persistence/Templates/monitoring/uptime-kuma-v1.json',import.meta.url)))
+
+function listen(server, options) {
+  return new Promise((resolve,reject) => server.once('error',reject).listen(options,resolve))
+}
 
 export async function openKumaDashboard(container) {
   if (!/^[a-f0-9]{64}$/.test(container)) throw Error('Use the full Kuma container ID from the action receipt.')
@@ -14,48 +21,78 @@ export async function openKumaDashboard(container) {
       !Object.values(manifest.images).some(digest => image === manifest.artifact + '@' + digest))
     throw Error('The receipt must identify a running Packboat Kuma container on this Docker host.')
 
+  // Keep the unparsed transport inside a private directory. The loopback HTTP listener validates
+  // every request and WebSocket upgrade, including requests on reused browser connections.
+  const directory = await mkdtemp(join(tmpdir(),'pb-kuma-'))
+  const socketPath = join(directory,'kuma.sock')
   const sockets = new Set()
-  const server = net.createServer(socket => {
+  const backhaul = net.createServer(socket => {
+    const child = spawn('docker',['exec','-i',container,'node','-e',
+      "const s=require('node:net').connect(3001,'127.0.0.1');process.stdin.pipe(s);s.pipe(process.stdout);s.on('error',()=>process.exit(1));s.on('close',()=>process.exit())"],
+      {stdio:['pipe','pipe','ignore']})
+    child.stdin.on('error', () => socket.destroy())
+    child.on('error', () => socket.destroy())
+    child.on('exit', () => socket.destroy())
+    socket.once('close', () => child.kill())
+    socket.pipe(child.stdin)
+    child.stdout.pipe(socket)
+  })
+  let address
+  const allowed = request => {
+    const { host = [], origin = [] } = request.headersDistinct
+    return host.length === 1 && host[0] === address && origin.length <= 1 &&
+      (origin.length === 0 || origin[0] === 'http://' + address)
+  }
+  const server = http.createServer((request,response) => {
+    if (!allowed(request)) {
+      response.writeHead(403,{Connection:'close'}).end()
+      return
+    }
+    const upstream = http.request({socketPath,path:request.url,method:request.method,headers:{...request.headers,connection:'close'}}, reply => {
+      response.writeHead(reply.statusCode,reply.headers)
+      reply.pipe(response)
+    })
+    upstream.on('error', () => {
+      if (response.headersSent) response.destroy()
+      else response.writeHead(502).end()
+    })
+    response.on('close', () => upstream.destroy())
+    request.pipe(upstream)
+  })
+  server.on('upgrade',(request,socket,head) => {
+    if (!allowed(request) || request.headers.upgrade?.toLowerCase() !== 'websocket') {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+      return
+    }
+    const upstream = net.createConnection(socketPath)
+    upstream.on('error', () => socket.destroy())
+    upstream.on('close', () => socket.destroy())
+    socket.on('close', () => upstream.destroy())
+    let headers = request.method + ' ' + request.url + ' HTTP/1.1\r\n'
+    for (let i=0; i<request.rawHeaders.length; i+=2) headers += request.rawHeaders[i] + ': ' + request.rawHeaders[i+1] + '\r\n'
+    upstream.write(headers + '\r\n')
+    upstream.write(head)
+    socket.pipe(upstream).pipe(socket)
+  })
+  for (const listener of [server,backhaul]) listener.on('connection',socket => {
     sockets.add(socket)
-    socket.setTimeout(8000, () => socket.destroy())
     socket.on('error', () => socket.destroy())
     socket.once('close', () => sockets.delete(socket))
-    let input = Buffer.alloc(0)
-    function authorize(chunk) {
-      input = Buffer.concat([input,chunk])
-      const end = input.indexOf('\r\n\r\n')
-      if (end < 0 && input.length <= 16384) return
-      socket.off('data',authorize)
-      const headers = input.subarray(0,end).toString('latin1').split('\r\n').slice(1)
-      const host = headers.filter(line => /^host:/i.test(line))
-      const origin = headers.filter(line => /^origin:/i.test(line))
-      const address = '127.0.0.1:' + server.address().port
-      if (end < 0 || end > 16384 || host.length !== 1 || host[0].slice(5).trim() !== address ||
-          origin.length > 1 || (origin.length === 1 && origin[0].slice(7).trim() !== 'http://' + address)) {
-        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
-        return
-      }
-      socket.setTimeout(0)
-      const child = spawn('docker',['exec','-i',container,'node','-e',
-        "const s=require('node:net').connect(3001,'127.0.0.1');process.stdin.pipe(s);s.pipe(process.stdout);s.on('error',()=>process.exit(1));s.on('close',()=>process.exit())"],
-        {stdio:['pipe','pipe','ignore']})
-      child.stdin.on('error', () => socket.destroy())
-      child.on('error', () => socket.destroy())
-      child.on('exit', () => socket.destroy())
-      socket.once('close', () => child.kill())
-      child.stdin.write(input)
-      socket.pipe(child.stdin)
-      child.stdout.pipe(socket)
-    }
-    socket.on('data',authorize)
   })
-  await new Promise((resolve,reject) => server.once('error',reject).listen(0,'127.0.0.1',resolve))
-  return {
-    url:'http://127.0.0.1:' + server.address().port,
-    close() {
-      for (const socket of sockets) socket.destroy()
-      return new Promise(resolve => server.close(resolve))
-    },
+  async function close() {
+    for (const socket of sockets) socket.destroy()
+    await Promise.all([server,backhaul].filter(listener => listener.listening)
+      .map(listener => new Promise(resolve => listener.close(resolve))))
+    await rm(directory,{force:true,recursive:true})
+  }
+  try {
+    await listen(backhaul,{path:socketPath})
+    await listen(server,{host:'127.0.0.1',port:0})
+    address = '127.0.0.1:' + server.address().port
+    return {url:'http://' + address,close}
+  } catch (error) {
+    await close()
+    throw error
   }
 }
 

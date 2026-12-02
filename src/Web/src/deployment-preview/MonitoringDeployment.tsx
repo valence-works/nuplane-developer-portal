@@ -155,6 +155,9 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
         <dt>Monitoring history</dt><dd>{plan.retention}</dd>
         <dt>Monitoring template</dt><dd>{monitorName(plan.template.id)} · {plan.template.version}</dd>
         {plan.dashboardCheck && <><dt>Check setup</dt><dd>Create one HTTP check in Kuma’s dashboard. Packboat verifies it and records the check ID.</dd></>}</dl>
+      {status === 'Reviewed' && plan.dashboardCheck && <details className="dp-evidence">
+        <summary>Reviewed Kuma check settings</summary><KumaCheckSettings check={plan.dashboardCheck}/>
+      </details>}
       {harbor && <HarborConstruction preview={{ application: { name: plan.applicationName }, environment: { name: plan.environmentName }, monitor: null }}
         receipts={status === 'Reviewed' ? undefined : steps}
         selectedStep={selected === 'history' ? 'data' : selected === 'connect' ? 'binding' : selected}
@@ -202,9 +205,14 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
 function KumaDashboardSetup({ check, container }: { check: DashboardCheck; container: string }) {
   return <section aria-label="Kuma dashboard setup">
     <p>On the Docker host, run this from the Packboat repository. Open the printed local URL and finish the dashboard’s first-time setup.</p>
-    <p className="bm-record"><code>node tools/kuma-dashboard.mjs {container}</code></p>
+    <p className="dp-command"><code>node tools/kuma-dashboard.mjs {container}</code></p>
     <p>In Kuma, add one HTTP(s) monitor with these settings. If it already appears in the dashboard, inspect it and verify it below.</p>
-    <dl className="dp-facts">
+    <KumaCheckSettings check={check}/>
+  </section>
+}
+
+function KumaCheckSettings({ check }: { check: DashboardCheck }) {
+  return <dl className="dp-facts">
       <dt>Friendly name</dt><dd><code>{check.name}</code></dd>
       <dt>Description</dt><dd><code>{check.description}</code></dd>
       <dt>URL</dt><dd><code>{check.url}</code></dd>
@@ -213,6 +221,5 @@ function KumaDashboardSetup({ check, container }: { check: DashboardCheck; conta
       <dt>Retries</dt><dd>{check.retries}</dd>
       <dt>Max redirects</dt><dd>{check.redirects}</dd>
       <dt>Accepted status codes</dt><dd>{check.statusCodes}</dd>
-    </dl>
-  </section>
+  </dl>
 }
