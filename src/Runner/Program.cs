@@ -59,7 +59,8 @@ var berths = app.MapGroup("/berths/{org:guid}/{project:guid}").AddEndpointFilter
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
     });
-berths.MapGet("/platform", async (CancellationToken ct) => Results.Ok(new BerthPlatform(await LocalBerths.PlatformAsync(ct))));
+berths.MapGet("/platform", async (Guid org, IConfiguration config, CancellationToken ct) =>
+    Results.Ok(new BerthPlatform(await LocalBerths.PlatformAsync(ct), OciSources.For(org, registry, config).ToArray())));
 berths.MapGet("/", async (Guid org, Guid project, LocalBerths service, CancellationToken ct) =>
     Results.Ok(new BerthState(true, true, await service.ReadAsync(org, project, ct))));
 berths.MapGet("/launches", async (Guid org, Guid project, LocalBerths service, CancellationToken ct) =>

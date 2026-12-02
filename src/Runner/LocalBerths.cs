@@ -26,8 +26,22 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
             ContainerRegistryReleases.IsDigest(image[(separator + 1)..]);
     }
 
-    public static async Task<string> PlatformAsync(CancellationToken ct) =>
-        (await RequireAsync(["version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"], "Could not inspect the Docker platform.", ct)).Out.Trim();
+    public static async Task<string> PlatformAsync(CancellationToken ct)
+    {
+        await LocalEndpointAsync(ct);
+        return (await RequireAsync(["version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"], "Could not inspect the Docker platform.", ct)).Out.Trim();
+    }
+
+    private static async Task<string> LocalEndpointAsync(CancellationToken ct)
+    {
+        var host = Environment.GetEnvironmentVariable("DOCKER_HOST");
+        if (string.IsNullOrEmpty(host) || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DOCKER_CONTEXT")))
+            host = (await RequireAsync(["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], "Could not inspect the Docker context.", ct)).Out.Trim();
+        if (!(host.StartsWith("unix:///", StringComparison.Ordinal) || host.StartsWith("npipe:////./pipe/", StringComparison.Ordinal) ||
+            Uri.TryCreate(host, UriKind.Absolute, out var address) && address.Scheme == "tcp" && address.IsLoopback))
+            throw new InvalidOperationException("External workloads require a local Docker endpoint.");
+        return host;
+    }
 
     public async Task<BerthRun?> ReadAsync(Guid org, Guid project, CancellationToken ct)
     {
@@ -251,13 +265,15 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
     // The owner-only directory and token live for one pull, outside all journals and logs.
     private static async Task PullExternalAsync(string image, string registry, string? bearer, CancellationToken ct)
     {
+        var endpoint = await LocalEndpointAsync(ct);
         var directory = Directory.CreateTempSubdirectory("packboat-oci-");
         try
         {
-            var auths = new Dictionary<string, object> { [registry] = bearer is null ? new { } : new { registrytoken = bearer } };
+            var key = registry == "docker.io" ? "https://index.docker.io/v1/" : registry;
+            var auths = new Dictionary<string, object> { [key] = bearer is null ? new { } : new { registrytoken = bearer } };
             var file = Path.Combine(directory.FullName, "config.json");
             await File.WriteAllTextAsync(file, JsonSerializer.Serialize(new { auths }), ct);
-            await RequireAsync(["--config", directory.FullName, "image", "pull", image], "Could not pull the reviewed digest from the registry.", ct);
+            await RequireAsync(["--config", directory.FullName, "--host", endpoint, "image", "pull", image], "Could not pull the reviewed digest from the registry.", ct);
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -272,6 +288,11 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
     {
         var startInfo = new ProcessStartInfo("docker")
             { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        if (args[0] == "--config")
+        {
+            startInfo.Environment.Remove("DOCKER_AUTH_CONFIG");
+            startInfo.Environment.Remove("DOCKER_CONTEXT");
+        }
         foreach (var arg in args) startInfo.ArgumentList.Add(arg);
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start Docker.");
         using var cancellation = ct.Register(() =>

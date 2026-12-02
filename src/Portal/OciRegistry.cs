@@ -12,6 +12,7 @@ internal sealed partial class OciRegistry(IHttpClientFactory clients, ContainerR
 
     public async Task<ContainerRegistryReleases.Connection> OpenAsync(Guid org, OciSource source, string repository, string reference, CancellationToken ct)
     {
+        if (!source.Contains(repository) || !OciSources.Reference(reference)) throw new InvalidDataException("Invalid repository or image reference for this source.");
         if (source.RegistryId is not null || OciSources.Local(source.Registry))
             return await registries.ConnectAsync(org, new(source.RegistryId, source.Registry, repository), false, ct);
 

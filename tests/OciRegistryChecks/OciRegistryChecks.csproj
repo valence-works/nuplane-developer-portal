@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup><AssemblyName>Packboat.OciRegistryChecks</AssemblyName></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../src/Portal/Portal.csproj" /></ItemGroup>
+</Project>

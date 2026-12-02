@@ -73,7 +73,10 @@ internal static class OciRuntimeEndpoints
         if (source is null) return Results.NotFound();
         if (draft.Repository is null || !source.Contains(draft.Repository) || !OciSources.Reference(draft.Reference))
             return Results.BadRequest(new { error = "Select a repository inside the authorized namespace and enter a valid tag or SHA-256 digest." });
-        var platform = (await runner.ReadAsync<BerthPlatform>(org, Slot, "platform", ct))?.Platform;
+        var target = await runner.ReadAsync<BerthPlatform>(org, Slot, "platform", ct);
+        if (target is null || !target.Sources.Any(s => s.Id == source.Id && s.Registry == source.Registry && s.Contains(draft.Repository)))
+            return Results.Conflict(new { error = "The local runner does not trust this registry namespace." });
+        var platform = target.Platform;
         if (platform is not ("linux/amd64" or "linux/arm64")) return Results.Conflict(new { error = "A supported local Linux Docker target is required." });
         var artifact = await registries.ReviewAsync(org, source, draft.Repository, draft.Reference, platform, ct);
         if (artifact is null) return Results.NotFound(new { error = "The registry has no manifest at this reference." });
