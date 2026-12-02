@@ -2,7 +2,13 @@
 
 ## Recover a Kuma dashboard save
 
-**Uptime Kuma · 2.5.13** is a second versioned monitoring component for controlled Docker. Review the route in Packboat, create the specified check in Kuma’s dashboard, and verify it to record the provider ID. Reopen the execution to verify an already-saved check after losing the dashboard response. [Owner decision and setup](decisions/0004-connected-monitoring.md#uptime-kuma-dashboard-setup) · [Signed-in Docker proof](../../tests/monitoring-kuma.mjs)
+**Uptime Kuma · 2.5.13** is a second versioned monitoring component for controlled Docker. Review the route in Packboat, create the specified check in Kuma’s dashboard, and verify it to record the provider ID. Reopen the execution to verify an already-saved check after losing the dashboard response. [Owner decision and setup](decisions/0004-connected-monitoring.md#uptime-kuma-dashboard-setup) · [Signed-in Docker proof](../../tests/monitoring-kuma.mjs) · [Implementation PR #93](https://github.com/valence-works/packboat/pull/93)
+
+## Independent releases with a shared Aster capability
+
+Beacon Dispatch and Linden Suppliers shared **29 package IDs and versions**. The four application builds carried the same Aster.Core archive and loaded the same assembly. Beacon published a driver handover through direct activation. Linden published its checklist through two finished Elsa workflows. [Architecture review](decisions/0007-two-business-portals.md) · [Implementation PR #91](https://github.com/valence-works/packboat/pull/91)
+
+On Azure staging, each portal reopened its own record after an independent upgrade. While Beacon moved to Release 2, Linden continued serving its original revision and data. Its later upgrade left Beacon's revision and active handover intact. The pilot used two dedicated databases and both portals refused each other's write credentials. [Staging screenshots and release evidence](../reviews/two-business-portals/README.md#azure-staging-releases) · [Exact package sets and runtime hashes](../reviews/two-business-portals/staging.json)
 
 ## Owner restoration and relay repair
 

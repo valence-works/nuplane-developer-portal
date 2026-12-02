@@ -22,6 +22,8 @@ Open **Connected services** in Harbor, Workbench Releases or the Business map to
 
 In **Connected services**, select a heartbeat to see what happened at that instant. The incident assessment names the monitored HTTP route, the service expected to run, direct Blog checks when available, and which dependency was affected. Harbor, Workbench and the Business map preserve the selected heartbeat when you switch views. [Review the Orchard outage on staging](docs/reviews/orchard-severity/README.md#signed-in-staging-review) · [Severity and dependency rules](docs/product/decisions/0006-observed-severity-and-impact.md)
 
+Two sample business portals use Packboat's locked image plans and share one Aster.Core capability. Beacon Dispatch publishes a driver handover directly. Linden Suppliers publishes a checklist through Elsa. Both reopened their own stored publication across independent Azure staging upgrades. [See the running portals, screenshots and reuse measure](docs/reviews/two-business-portals/README.md)
+
 When an organization grows beyond the Harbor’s two visible Workshops, open **Layout → More projects** or **Switch project** to reach another project. Larger lists support search by name or ID. [District layout and capacity](docs/discovery/expandable-districts.md)
 
 ## From package to running image
