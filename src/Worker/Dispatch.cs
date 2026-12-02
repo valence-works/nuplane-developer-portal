@@ -9,6 +9,29 @@ public interface IRunnerClient
     Task<RunnerReply> GetAsync(Operation operation, CancellationToken ct);
 }
 
+internal sealed class MonitoringRunnerClient(HttpClient client)
+{
+    public async Task<RelayConnectionObservation> ConnectionAsync(MonitoringPlan plan, bool apply, CancellationToken ct)
+    {
+        var path = $"berths/{plan.Organization}/{plan.Endpoint.Slot}/monitoring/connections/relay/{(apply ? "advance" : "inspect")}";
+        using var response = await client.PostAsJsonAsync(path, plan, PortalJson.Options, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<RelayConnectionObservation>(PortalJson.Options, ct)
+            ?? throw new InvalidDataException("The runner returned no connection observation.");
+    }
+
+    public async Task<ActionObservation> MonitoringAsync(MonitoringPlan plan, string action, bool apply, CancellationToken ct, string? recordReceipt = null)
+    {
+        var route = $"berths/{plan.Organization}/{plan.Endpoint.Slot}/monitoring/{action}/{(apply ? "apply" : "inspect")}";
+        if (recordReceipt != null) route += "?recordReceipt=" + Uri.EscapeDataString(recordReceipt);
+        using var response = await client.PostAsJsonAsync(route, plan, PortalJson.Options, ct);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<ActionObservation>(PortalJson.Options, ct)
+            ?? throw new InvalidDataException("The runner returned no action observation.");
+    }
+
+}
+
 public sealed class RunnerClient(HttpClient client, PlanFeedGrants grants) : IRunnerClient
 {
     private static string Job(Guid org, Guid project, Guid op) => $"jobs/{org}/{project}/{op}";

@@ -11,6 +11,12 @@ Start here for a discovery conversation or architecture review. [Vision](vision.
 
 ## Start the next architecture review
 
-> Open the [implementation checkpoint](checkpoint.md) at the reviewed commit and follow the two views of the HTTP monitoring change. Compare its [versioned preview contract](decisions/0003-deployment-change-preview.md) with the [existing single-action approval and recovery tests](../../tests/hosted-berth.mjs). Which inputs must an owner approve, and which must Packboat revalidate at execution time? If the monitor starts and binding the endpoint fails, what evidence would let Packboat retry just the binding?
+> Open the [Orchard incident staging checkpoint](../reviews/orchard-severity/README.md#signed-in-staging-review) at this revision. Compare heartbeat #6 with heartbeat #7 on the three surfaces. Which measurements justify the change from Critical to Recovered? Which dependency would need an independent observation before its health could be stated? Trace the answers through [decision 0006](decisions/0006-observed-severity-and-impact.md) and the [original run](../reviews/orchard-severity/observation.json).
 
-Record the revision, the affected step and your evidence in [#50](https://github.com/valence-works/packboat/issues/50). A reviewer can trace where placement visibility is enforced in the [connected-system API](../api/connected-system.md) and how a versioned application qualifies its artifact and storage in the [Orchard contract](../deployment-template-contract.md). A product owner can carry a read-only review back to the issue.
+## Approval and recovery review
+
+Open the [connected monitoring review packet](../reviews/connected-monitoring/architecture-review.md) for the exact revision, rendered execution, retained receipts, compatibility evidence and questions about reconnection.
+
+> Open the [implementation checkpoint](checkpoint.md) at the reviewed revision. Trace the HTTP binding from its [approved inputs](decisions/0004-connected-monitoring.md) through the [worker](../../src/Worker/MonitoringExecutionService.cs) and its [signed-in recovery proof](../../tests/connected-monitoring.mjs). Which evidence distinguishes a stopped application, a connection whose acknowledgement was lost, and a replaced provider object? Identify which states the original owner can retry and which require a new review.
+
+Compare the [#50 recovery timeline and screenshots](../reviews/connected-monitoring/recovery/README.md) with the operator’s [action receipts](../reviews/connected-monitoring/recovery/receipt.json). The stage and Docker checks each identify the environment they exercised. Connected-service qualification and its impact on other workloads belong to [#51](https://github.com/valence-works/packboat/issues/51) and [#52](https://github.com/valence-works/packboat/issues/52).

@@ -11,12 +11,12 @@ internal static class ConnectedSystemEndpoints
     [JsonConverter(typeof(JsonStringEnumConverter<NodeKind>))]
     private enum NodeKind { Environment, Service, Placement, Project, Feed, Registry }
     [JsonConverter(typeof(JsonStringEnumConverter<RelationshipKind>))]
-    private enum RelationshipKind { HasPlacement, AssignedToEnvironment, UsesImageProject, UsesPackageFeed, PublishesToRegistry }
+    private enum RelationshipKind { HasPlacement, AssignedToEnvironment, Observes, UsesImageProject, UsesPackageFeed, PublishesToRegistry }
     private sealed record NodeRef(NodeKind Kind, Guid Id);
     private sealed record Relationship(RelationshipKind Kind, NodeRef Source, NodeRef Target);
     private sealed record NameInput(string? Name, int? ExpectedRevision);
-    private sealed record PlacementInput(Guid ServiceId, Guid EnvironmentId, Guid ProjectId,
-        [property: JsonRequired] Guid? HostedDeploymentId, int? ExpectedRevision);
+    private sealed record PlacementInput(Guid ServiceId, Guid EnvironmentId, [property: JsonRequired] Guid? ProjectId,
+        [property: JsonRequired] Guid? HostedDeploymentId, int? ExpectedRevision, Guid? LocalLaunchId = null, string? Target = null);
     private sealed record DeploymentView(Guid Id, string Image, string Digest, string Revision, Guid PublicationId, DateTime CompletedUtc);
 
     public static void MapConnectedSystem(this RouteGroupBuilder api)
@@ -35,6 +35,15 @@ internal static class ConnectedSystemEndpoints
             return await OnboardingEndpoints.ValidateRequestAsync(context, next);
         });
         system.MapGet("", ReadAsync);
+        system.MapGet("/direct-source", async (Guid org, LocalBerthClient client, CancellationToken ct) =>
+        {
+            if (!client.Enabled) return Results.Ok(new { Available = false });
+            var local = await client.ReadAsync<LocalApplication>(org, Guid.Empty, "monitoring/target", ct);
+            if (local?.Run is not { Status: "Running", Launch.Source: not null } run) return Results.Ok(new { Available = false });
+            return Results.Ok(new { Available = true, Target = local.Target.Id, Launch = run.Launch.Id, Name = run.Launch.Source.Image });
+        });
+        system.MapMonitoring();
+        system.MapConnectedServiceRuns();
         system.MapGet("/deployment-previews/http-monitor/v1", HttpMonitoringPreviewV1.ReadAsync);
         system.MapPut("/environments/{id:guid}", PutIdentityAsync<ServiceEnvironment>);
         system.MapPut("/services/{id:guid}", PutIdentityAsync<LogicalService>);
@@ -53,7 +62,7 @@ internal static class ConnectedSystemEndpoints
                  resource.Kind == ResourceKind.Registry && visible.Any(project => project.RegistryId == resource.Id)))
             .OrderBy(row => row.Name).ThenBy(row => row.Id).Select(row => new { row.Id, row.Name, Kind = row.Kind.ToString() }).ToListAsync(ct);
         var placements = await db.ServicePlacements.AsNoTracking().Where(row => row.OrganizationId == org && !row.Detached &&
-                visible.Any(project => project.Id == row.ProjectId)).OrderBy(row => row.Id).ToListAsync(ct);
+                (row.ProjectId == null || visible.Any(project => project.Id == row.ProjectId))).OrderBy(row => row.Id).ToListAsync(ct);
         var operations = new Dictionary<Guid, CloudOperation>();
         if (canManage)
         {
@@ -85,9 +94,16 @@ internal static class ConnectedSystemEndpoints
                 relationships.Add(new(RelationshipKind.HasPlacement, new(NodeKind.Service, placement.ServiceId), location));
             if (environmentIds.Contains(placement.EnvironmentId))
                 relationships.Add(new(RelationshipKind.AssignedToEnvironment, location, new(NodeKind.Environment, placement.EnvironmentId)));
-            if (projectIds.Contains(placement.ProjectId))
-                relationships.Add(new(RelationshipKind.UsesImageProject, location, new(NodeKind.Project, placement.ProjectId)));
+            if (placement.ProjectId is { } sourceProject && projectIds.Contains(sourceProject))
+                relationships.Add(new(RelationshipKind.UsesImageProject, location, new(NodeKind.Project, sourceProject)));
         }
+        var placementIds = placements.Select(p => p.Id).ToHashSet();
+        var monitors = placements.Where(p => p.MonitoringExecutionId.HasValue).ToDictionary(p => p.MonitoringExecutionId!.Value);
+        var executionIds = monitors.Keys.ToArray();
+        foreach (var e in await db.MonitoringExecutions.Where(e => e.OrganizationId == org && executionIds.Contains(e.Id))
+            .Select(e => new { e.Id, e.ApplicationId }).ToListAsync(ct))
+            if (placementIds.Contains(e.ApplicationId))
+                relationships.Add(new(RelationshipKind.Observes, new(NodeKind.Placement, monitors[e.Id].Id), new(NodeKind.Placement, e.ApplicationId)));
         return Results.Ok(new { OrganizationId = org, Relationships = relationships, CanManage = canManage, Environments = environments.Select(Identity), Services = services.Select(Identity),
             Projects = projects, Resources = resources, Placements = placements.Select(row => Placement(row,
                 row.HostedDeploymentId is { } id && operations.TryGetValue(id, out var operation) ? Evidence(operation, row.ProjectId) : null)) });
@@ -98,7 +114,7 @@ internal static class ConnectedSystemEndpoints
 
     private static object Identity(ISystemIdentity row) => new { row.Id, row.Name, row.Revision, UpdatedUtc = Utc(row.UpdatedUtc) };
     private static object Placement(ServicePlacement row, DeploymentView? evidence) =>
-        new { row.Id, row.ServiceId, row.EnvironmentId, row.ProjectId, row.Revision, UpdatedUtc = Utc(row.UpdatedUtc), Deployment = evidence };
+        new { row.Id, row.ServiceId, row.EnvironmentId, row.ProjectId, row.LocalLaunchId, row.MonitoringExecutionId, row.Revision, UpdatedUtc = Utc(row.UpdatedUtc), Deployment = evidence };
     private static DateTime Utc(DateTime instant) => DateTime.SpecifyKind(instant, DateTimeKind.Utc);
 
     private static IQueryable<CloudOperation> RecordedDeployments(PortalDb db, Guid org) => db.CloudOperations.AsNoTracking()
@@ -106,7 +122,7 @@ internal static class ConnectedSystemEndpoints
             row.Status == CloudOperationStatus.Succeeded && row.CompletedUtc != null && row.Result != null);
 
     // This is the immutable worker receipt for one project. Reading a receipt does not query any live provider.
-    private static DeploymentView? Evidence(CloudOperation operation, Guid project)
+    private static DeploymentView? Evidence(CloudOperation operation, Guid? project)
     {
         var input = PortalJson.Decode<DeploymentInput>(operation.Input);
         if (input.ProjectId != project || input.PublicationId == Guid.Empty || !ContainerRegistryReleases.IsDigest(input.Digest) ||
@@ -146,14 +162,26 @@ internal static class ConnectedSystemEndpoints
     }
 
     private static async Task<IResult> PutPlacementAsync(Guid org, Guid id, PlacementInput input, HttpContext http, PortalDb db,
-        TimeProvider clock, CancellationToken ct)
+        TimeProvider clock, LocalBerthClient client, CancellationToken ct)
     {
         if (id == Guid.Empty || input.ServiceId == Guid.Empty || input.EnvironmentId == Guid.Empty || input.ProjectId == Guid.Empty ||
             input.HostedDeploymentId == Guid.Empty || input.ExpectedRevision is not >= 0)
             return Bad("Select a service, environment, source project and reviewed revision.");
         if (!await db.LogicalServices.AnyAsync(row => row.OrganizationId == org && row.Id == input.ServiceId, ct) ||
             !await db.ServiceEnvironments.AnyAsync(row => row.OrganizationId == org && row.Id == input.EnvironmentId, ct) ||
-            !await PortalFeature.VisibleProjects(db, http.User).AnyAsync(row => row.OrganizationId == org && row.Id == input.ProjectId, ct)) return Results.NotFound();
+            (input.ProjectId.HasValue && !await PortalFeature.VisibleProjects(db, http.User).AnyAsync(row => row.OrganizationId == org && row.Id == input.ProjectId, ct))) return Results.NotFound();
+        if (input.ProjectId == null)
+        {
+            if (!client.Enabled || input.LocalLaunchId == null || input.Target == null || input.HostedDeploymentId != null)
+                return Bad("Select a running organization Berth deployment and its target.");
+            var direct = await client.ReadAsync<LocalApplication>(org, Guid.Empty, "monitoring/target", ct);
+            if (direct?.Run is not { Status: "Running", Launch.Source: not null } running || running.Launch.Id != input.LocalLaunchId || direct.Target.Id != input.Target)
+                return Conflict("The selected organization deployment or target changed.");
+            var environment = await db.ServiceEnvironments.SingleAsync(e => e.OrganizationId == org && e.Id == input.EnvironmentId, ct);
+            if (environment.ExecutionTargetId != null && environment.ExecutionTargetId != input.Target) return Conflict("This environment uses a different execution target.");
+            if (environment.ExecutionTargetId == null) { environment.ExecutionTargetId = input.Target; environment.Revision++; environment.UpdatedUtc = clock.GetUtcNow().UtcDateTime; }
+        }
+        else if (input.LocalLaunchId.HasValue || input.Target != null) return Bad("Use the project's running application binding.");
         DeploymentView? evidence = null;
         if (input.HostedDeploymentId is { } receipt)
         {
@@ -175,7 +203,11 @@ internal static class ConnectedSystemEndpoints
             row = new() { OrganizationId = org, Id = id, ServiceId = input.ServiceId, EnvironmentId = input.EnvironmentId };
             db.ServicePlacements.Add(row);
         }
+        if (!creating && row.MonitoringExecutionId.HasValue) return Conflict("This monitor has its own deployment receipt.");
+        if (row.ProjectId != input.ProjectId) row.LocalLaunchId = null;
         row.ProjectId = input.ProjectId;
+        if (input.ProjectId == null) row.LocalLaunchId = input.LocalLaunchId;
+        if (input.HostedDeploymentId != null) row.LocalLaunchId = null;
         row.HostedDeploymentId = input.HostedDeploymentId;
         row.UpdatedUtc = clock.GetUtcNow().UtcDateTime;
         row.Revision++;
@@ -190,7 +222,7 @@ internal static class ConnectedSystemEndpoints
     }
 
     private static bool Matches(ServicePlacement row, PlacementInput input) => !row.Detached && row.ServiceId == input.ServiceId &&
-        row.EnvironmentId == input.EnvironmentId && row.ProjectId == input.ProjectId && row.HostedDeploymentId == input.HostedDeploymentId;
+        row.EnvironmentId == input.EnvironmentId && row.ProjectId == input.ProjectId && (row.ProjectId.HasValue || row.LocalLaunchId == input.LocalLaunchId) && row.HostedDeploymentId == input.HostedDeploymentId;
 
     private static async Task<IResult> DetachAsync(Guid org, Guid id, int? expectedRevision, PortalDb db, TimeProvider clock, CancellationToken ct)
     {

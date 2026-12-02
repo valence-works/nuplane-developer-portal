@@ -43,7 +43,7 @@ function PlacementEditor({ org, data, save }: { org: string; data: SystemInvento
   const current = data.placements.find(p => p.serviceId === service && p.environmentId === environment)
   return <section className="panel grid gap-3" aria-label="Configure service placement">
     <h2 className="flex items-center gap-2"><EntityIcon kind="deployment"/>Service placements</h2>
-    <p>Associate a service and environment with the image project that supplies them. Saving this record does not deploy software.</p>
+    <p>Choose the image project or running organization deployment for this service and environment.</p>
     <div className="grid gap-3 sm:grid-cols-2"><label className="grid min-w-0 gap-1">Logical service<select className="w-full min-w-0" value={service} onChange={e => setService(e.target.value)}>
       <option value="">Choose a service</option><Options rows={data.services}/></select></label>
     <label className="grid min-w-0 gap-1">Environment<select className="w-full min-w-0" value={environment} onChange={e => setEnvironment(e.target.value)}>
@@ -56,7 +56,17 @@ function PlacementEditor({ org, data, save }: { org: string; data: SystemInvento
 function PlacementForm({ org, projects, serviceId, environmentId, current, save }: {
   org: string; projects: Choice[]; serviceId: string; environmentId: string; current?: Placement; save: Save
 }) {
-  const [project, setProject] = useState(current?.projectId ?? '')
+  const [project, setProject] = useState(current?.projectId ?? (current?.localLaunchId ? 'direct' : ''))
+  const [direct, setDirect] = useState<{available:boolean; target?:string; launch?:string; name?:string}>()
+  const [directLookup, retryDirect] = useState(0), [directError, setDirectError] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    setDirect(undefined)
+    setDirectError(false)
+    request<NonNullable<typeof direct>>('/api/orgs/' + org + '/system/direct-source', {signal:controller.signal})
+      .then(value => { if (!controller.signal.aborted) setDirect(value) }).catch(() => { if (!controller.signal.aborted) setDirectError(true) })
+    return () => controller.abort()
+  }, [org, directLookup])
   const [deployment, setDeployment] = useState(current?.deployment?.id ?? '')
   const [history, setHistory] = useState<{ project: string; operations: HostedOperation[] }>()
   const [lookup, setLookup] = useState(0), [historyError, setHistoryError] = useState('')
@@ -73,18 +83,20 @@ function PlacementForm({ org, projects, serviceId, environmentId, current, save 
   function changeProject(next: string) { setProject(next); setDeployment(''); setLookup(0); setHistory(undefined); setHistoryError('') }
   const options = history?.project === project ? history.operations : []
   return <form className="grid gap-3" aria-label="Placement details" onSubmit={event => { event.preventDefault(); void save(`placements/${id.current}`,
-    { serviceId, environmentId, projectId: project, hostedDeploymentId: deployment || null, expectedRevision: current?.revision ?? 0 }, 'Placement saved.') }}>
+    { serviceId, environmentId, projectId: project === 'direct' ? null : project, ...(project === 'direct' && { localLaunchId:direct?.launch, target:direct?.target }), hostedDeploymentId: deployment || null, expectedRevision: current?.revision ?? 0 }, 'Placement saved.') }}>
     <label className="grid min-w-0 gap-1">Image project<select className="w-full min-w-0" required value={project} onChange={e => changeProject(e.target.value)}>
-      <option value="">Choose a project</option><Options rows={projects}/></select></label>
+      <option value="">Choose a project</option><Options rows={projects}/>{(direct?.available || project === 'direct') && <option value="direct">Organization Berth · {direct?.name || 'previous deployment'}</option>}</select></label>
+    {directError && <p role="alert">Could not read the running application in the organization Berth.{' '}
+      <button type="button" className="pb-link" onClick={() => retryDirect(n => n + 1)}>Check again</button></p>}
     <label className="grid min-w-0 gap-1">Recorded hosted deployment<select className="w-full min-w-0" value={deployment} onChange={e => setDeployment(e.target.value)}>
       <option value="">No deployment linked</option>
       {current?.deployment && project === current.projectId && !options.some(op => op.id === current.deployment?.id) && <option value={current.deployment.id}>{current.deployment.revision}</option>}
       {options.map(op => <option key={op.id} value={op.id}>{op.revision} · {op.digest}</option>)}
     </select></label>
-    {project && <button className="project-text-link justify-self-start" type="button" onClick={() => {setHistoryError(''); setLookup(n => n + 1)}}>Load recent successful deployments</button>}
+    {project && project !== 'direct' && <button className="project-text-link justify-self-start" type="button" onClick={() => {setHistoryError(''); setLookup(n => n + 1)}}>Load recent successful deployments</button>}
     {historyError && <p className="notice" role="alert">{historyError}</p>}
     {history?.project === project && !options.length && <p role="status">No successful deployment in recent project history.</p>}
-    <div className="flex flex-wrap gap-2"><button className="primary" disabled={!project}>Save placement</button>
+    <div className="flex flex-wrap gap-2"><button className="primary" disabled={!project || project === 'direct' && !direct?.available || !!current?.monitoringExecutionId}>Save placement</button>
       {current && <button className="secondary" type="button" onClick={() => setConfirmDetach(true)}>Detach placement</button>}</div>
     {current && confirmDetach && <div className="notice grid gap-2"><p>Detach this service from this environment? Its project, deployment and data are retained.</p>
       <div className="flex gap-2"><button type="button" className="secondary" onClick={() => setConfirmDetach(false)}>Cancel</button>

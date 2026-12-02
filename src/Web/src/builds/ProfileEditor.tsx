@@ -180,7 +180,7 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
       {originChoice && section === 'discover' && <div role="alert" className="notice grid gap-2"><p>This exact archive is already stored from {sourceName(originChoice)}. Use that stored copy in this plan?</p>
         <div className="plan-actions"><button className="secondary" onClick={() => select(originChoice)}>Use stored copy</button><button className="secondary" onClick={() => setOriginChoice(undefined)}>Cancel</button></div></div>}
       {section === 'packages' && <section aria-label="Selected packages"><div className="plan-heading"><h2>Selected packages</h2>
-        <button ref={findButton} className="primary" onClick={() => navigate('discover')}>Find packages</button></div>
+        <button ref={findButton} className="primary" onClick={() => navigate('discover')}>Add packages</button></div>
         {!selected.length && <p>Choose your first package to start this plan.</p>}
         {selected.map(pkg => <article className="plan-package" key={pkg.id}><div><h3>{pkg.title || pkg.packageId}</h3>
           {pkg.description && <p>{pkg.description}</p>}<small>{pkg.packageId} · {sourceName(pkg)}</small></div>

@@ -25,8 +25,8 @@ internal static class HttpMonitoringPreviewV1
     }
 
     private sealed record EnvironmentRef(Guid Id, string Name, int Revision);
-    private sealed record PlacementRef(Guid Id, Guid ServiceId, string Name, Guid ProjectId, string ProjectName, int Revision);
-    private sealed record PlacementInput(EnvironmentRef Environment, PlacementRef Placement, int ServiceRevision, int ProjectRevision);
+    private sealed record PlacementRef(Guid Id, Guid ServiceId, string Name, Guid? ProjectId, string ProjectName, int Revision);
+    private sealed record PlacementInput(EnvironmentRef Environment, PlacementRef Placement, int ServiceRevision, int? ProjectRevision);
     private sealed record Step(string Id, string Action, string Title, string Detail, string[] DependsOn);
     private sealed record Binding(string Kind, string Source, string Target);
     private sealed record Preview(string Blueprint, int Version, EnvironmentRef Environment, PlacementRef Application, PlacementRef? Monitor,
@@ -44,9 +44,11 @@ internal static class HttpMonitoringPreviewV1
                 (placement.Id == application || placement.Id == monitor)
             join env in db.ServiceEnvironments on new { placement.OrganizationId, Id = placement.EnvironmentId } equals new { env.OrganizationId, env.Id }
             join service in db.LogicalServices on new { placement.OrganizationId, Id = placement.ServiceId } equals new { service.OrganizationId, service.Id }
-            join project in visible on new { placement.OrganizationId, Id = placement.ProjectId } equals new { project.OrganizationId, project.Id }
+            join project in visible on new { placement.OrganizationId, Id = placement.ProjectId } equals new { project.OrganizationId, Id = (Guid?)project.Id } into projects
+            from project in projects.DefaultIfEmpty()
+            where placement.ProjectId == null || project != null
             select new PlacementInput(new(env.Id, env.Name, env.Revision),
-                new(placement.Id, service.Id, service.Name, project.Id, project.Name, placement.Revision), service.Revision, project.Revision))
+                new(placement.Id, service.Id, service.Name, placement.ProjectId, project == null ? "Direct deployment" : project.Name, placement.Revision), service.Revision, project == null ? null : project.Revision))
             .ToListAsync(ct);
         var target = selected.SingleOrDefault(input => input.Placement.Id == application);
         var existing = selected.SingleOrDefault(input => input.Placement.Id == monitor);

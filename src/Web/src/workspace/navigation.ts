@@ -18,7 +18,12 @@ export const projectViews = [
 export type ProjectView = typeof projectViews[number]['view']
 export const resourceSections = { 'base-images': 'BaseImage', feeds: 'Feed', registries: 'Registry' } as const
 export type ResourceView = keyof typeof resourceSections
-export type WorkspaceView = typeof sections[number]['view'] | ProjectView | 'profile' | 'releases' | 'workshop' | 'harbor-review' | 'business-map' | 'deployment-preview' | 'harbor-change-preview' | 'system-configuration' | 'blueprint' | 'world' | 'marketplace' | 'access'
+export const connectedViews = { 'connected-services': 'Workbench', 'harbor-connected-services': 'Harbor', 'business-connected-services': 'Business map' } as const
+export type ConnectedView = keyof typeof connectedViews
+export function isConnectedView(view: string | null): view is ConnectedView {
+  return view !== null && Object.hasOwn(connectedViews, view)
+}
+export type WorkspaceView = ConnectedView | typeof sections[number]['view'] | ProjectView | 'profile' | 'releases' | 'workshop' | 'harbor-review' | 'business-map' | 'deployment-preview' | 'harbor-change-preview' | 'system-configuration' | 'blueprint' | 'world' | 'marketplace' | 'access'
 export type HarborLocation = {
   facility?: string; resource?: string; registry?: string; digest?: string; publication?: string
   zoom?: number; study?: 'studies' | 'construction'; launch?: string; berthTab?: 'history'
@@ -26,12 +31,12 @@ export type HarborLocation = {
 export const planSections = ['packages', 'discover', 'features', 'configuration', 'manifest'] as const
 export type PlanSection = typeof planSections[number]
 
-export type PreviewLocation = { environment?: string; application?: string; monitor?: string; fingerprint?: string }
+export type PreviewLocation = { environment?: string; application?: string; monitor?: string; fingerprint?: string; execution?: string }
 export function isPreviewView(view: string | null) {
   return view === 'deployment-preview' || view === 'harbor-change-preview'
 }
 export type WorkspaceLocation = {
-  view: WorkspaceView; planSection?: PlanSection; packageQuery?: string; catalog?: 'applications'; template?: 'orchard-core'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }; preview?: PreviewLocation
+  view: WorkspaceView; planSection?: PlanSection; packageQuery?: string; observation?: string; service?: string; heartbeat?: string; catalog?: 'applications'; template?: 'orchard-core'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }; preview?: PreviewLocation
 }
 
 export function isProjectView(view: WorkspaceView): view is ProjectView {
@@ -47,7 +52,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
   const view = query.get('view')
   const defaultView = !view && !query.has('project') && !query.has('operation') ? 'world' : 'project'
   return {
-    view: isPreviewView(view) || view === 'profile' || view === 'business-map' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'workshop' || view === 'releases' ? view
+    view: isConnectedView(view) || isPreviewView(view) || view === 'profile' || view === 'business-map' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'workshop' || view === 'releases' ? view
       : projectViews.find(item => item.view === view)?.view ?? sections.find(section => section.view === view)?.view ?? defaultView,
     planSection: view === 'profile' ? planSections.find(section => section === query.get('section')) : undefined,
     packageQuery: view === 'profile' ? query.get('q')?.slice(0, 100) : undefined,
@@ -60,8 +65,9 @@ export function readWorkspaceLocation(): WorkspaceLocation {
     ...((query.has('mapEnvironment') || query.has('mapNode')) && { business: { environment: query.get('mapEnvironment') ?? undefined, node: query.get('mapNode') ?? undefined } }),
     ...(isPreviewView(view) && { preview: {
       environment: query.get('previewEnv') ?? undefined, application: query.get('previewApplication') ?? undefined,
-      monitor: query.get('previewMonitor') ?? undefined, fingerprint: query.get('reviewedPlan') ?? undefined,
+      execution: query.get('execution') ?? undefined, monitor: query.get('previewMonitor') ?? undefined, fingerprint: query.get('reviewedPlan') ?? undefined,
     } }),
+    ...(isConnectedView(view) && { observation: query.get('observation') ?? undefined, service: query.get('service') ?? undefined, heartbeat: query.get('heartbeat') ?? undefined }),
     deployment: view === 'blueprint' ? query.get('deployment') ?? undefined : undefined,
     ...(view === 'harbor-review' && { harbor: readHarborLocation(query) }),
     ...(view === 'deployments' && { harbor: { launch: query.get('launch') ?? undefined, berthTab: query.get('berthTab') === 'history' ? 'history' : undefined } }),
@@ -95,8 +101,14 @@ export function workspaceHref(route: WorkspaceLocation) {
   if (isPreviewView(route.view) && route.preview) {
     if (route.preview.environment) query.set('previewEnv', route.preview.environment)
     if (route.preview.application) query.set('previewApplication', route.preview.application)
+    if (route.preview.execution) query.set('execution', route.preview.execution)
     if (route.preview.monitor) query.set('previewMonitor', route.preview.monitor)
     if (route.preview.fingerprint) query.set('reviewedPlan', route.preview.fingerprint)
+  }
+  if (isConnectedView(route.view)) {
+    if (route.observation) query.set('observation', route.observation)
+    if (route.service) query.set('service', route.service)
+    if (route.heartbeat !== undefined) query.set('heartbeat', route.heartbeat)
   }
   if (route.operation) query.set('operation', route.operation)
   if (route.view === 'blueprint' && route.deployment) query.set('deployment', route.deployment)

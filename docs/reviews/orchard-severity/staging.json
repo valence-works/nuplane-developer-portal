@@ -1,0 +1,144 @@
+{
+  "release": "7e6922dfa9d3c65abd77a32387ee448f8b0e8577",
+  "testedTree": "ac4402784eab9465516d0e557ada8878b121964b",
+  "qualification": "https://github.com/valence-works/packboat/actions/runs/46983730596",
+  "portal": "nuplane-staging-portal--packboat-7e6922dfa9d3",
+  "portalImage": "nuplaneregj622q2wsk3ako.azurecr.io/nuplane/system/portal@sha256:f072c1a691e3032416922d14d07c996c86a09bd42ca80f8ff8f39cabe633a5cc",
+  "portalHealth": "Healthy",
+  "portalTrafficPercent": 100,
+  "workerHealth": "Healthy",
+  "unchangedWorkerRevision": "nuplane-staging-worker--packboat-44227a7810a9",
+  "verifiedUtc": "2026-12-02T22:33:02.582Z",
+  "observationSource": "Controlled Docker · linux/arm64",
+  "plannedStopRun": "c6d0bee4-9ae5-4716-8ac1-6797b86aed3b",
+  "processExitRun": "cadd4fc6-9538-4dd7-b4bf-905bf9b62fb4",
+  "ownerSaveStatus": 201,
+  "inspectionWrites": 0,
+  "existingHello": {
+    "status": 200,
+    "revision": "nuplane-proof-connected--np-497936da99754bbe",
+    "state": "Serving"
+  },
+  "events": {
+    "expectedStop": {
+      "heartbeatId": 2,
+      "observedUtc": "2026-12-02T21:23:58.436Z",
+      "checkedUtc": null,
+      "severity": "Expected stop",
+      "services": {
+        "orchard": {
+          "severity": "Expected stop",
+          "detail": "Orchard was deliberately stopped for the qualification. Kuma recorded Down."
+        },
+        "postgres": {
+          "severity": "Unknown",
+          "detail": "PostgreSQL was not checked at this instant. Table counts bracket the replacement."
+        },
+        "kuma": {
+          "severity": "Reporting",
+          "detail": "Kuma wrote this heartbeat to its history."
+        }
+      },
+      "relationships": {
+        "http": {
+          "severity": "Expected stop",
+          "detail": "The planned stop interrupted the HTTP check of /health/live."
+        },
+        "database": {
+          "severity": "Unknown",
+          "detail": "Orchard uses PostgreSQL. This heartbeat contains no observation of that connection."
+        }
+      }
+    },
+    "warning": {
+      "heartbeatId": 5,
+      "observedUtc": "2026-12-02T22:04:34.302Z",
+      "checkedUtc": "2026-12-02T22:04:34.444Z",
+      "severity": "Warning",
+      "services": {
+        "orchard": {
+          "severity": "Warning",
+          "detail": "Kuma recorded Down while Orchard was expected to run. This sample does not establish a sustained outage."
+        },
+        "postgres": {
+          "severity": "Unknown",
+          "detail": "PostgreSQL was not checked at this instant. Table counts bracket the replacement."
+        },
+        "kuma": {
+          "severity": "Reporting",
+          "detail": "Kuma wrote this heartbeat to its history."
+        }
+      },
+      "relationships": {
+        "http": {
+          "severity": "Degraded",
+          "detail": "Kuma's HTTP check of /health/live returned Down."
+        },
+        "database": {
+          "severity": "Unknown",
+          "detail": "Orchard uses PostgreSQL. This heartbeat contains no observation of that connection."
+        }
+      }
+    },
+    "critical": {
+      "heartbeatId": 6,
+      "observedUtc": "2026-12-02T22:04:54.303Z",
+      "checkedUtc": "2026-12-02T22:04:54.586Z",
+      "severity": "Critical",
+      "services": {
+        "orchard": {
+          "severity": "Critical",
+          "detail": "Two consecutive Down heartbeats and fresh checks of the same exited instance corroborated the Orchard outage."
+        },
+        "postgres": {
+          "severity": "Unknown",
+          "detail": "PostgreSQL was not checked at this instant. Table counts bracket the replacement."
+        },
+        "kuma": {
+          "severity": "Reporting",
+          "detail": "Kuma wrote this heartbeat to its history."
+        }
+      },
+      "relationships": {
+        "http": {
+          "severity": "Degraded",
+          "detail": "Kuma's HTTP check of /health/live returned Down."
+        },
+        "database": {
+          "severity": "Unknown",
+          "detail": "Orchard uses PostgreSQL. This heartbeat contains no observation of that connection."
+        }
+      }
+    },
+    "recovered": {
+      "heartbeatId": 7,
+      "observedUtc": "2026-12-02T22:05:14.304Z",
+      "checkedUtc": "2026-12-02T22:05:14.965Z",
+      "severity": "Recovered",
+      "services": {
+        "orchard": {
+          "severity": "Recovered",
+          "detail": "The liveness route responded, and a direct request verified the Blog title on the same running Orchard instance."
+        },
+        "postgres": {
+          "severity": "Unknown",
+          "detail": "PostgreSQL was not checked at this instant. Table counts bracket the replacement."
+        },
+        "kuma": {
+          "severity": "Reporting",
+          "detail": "Kuma wrote this heartbeat to its history."
+        }
+      },
+      "relationships": {
+        "http": {
+          "severity": "Available",
+          "detail": "Kuma's HTTP check of /health/live returned Up."
+        },
+        "database": {
+          "severity": "Unknown",
+          "detail": "Orchard uses PostgreSQL. This heartbeat contains no observation of that connection."
+        }
+      }
+    }
+  }
+}

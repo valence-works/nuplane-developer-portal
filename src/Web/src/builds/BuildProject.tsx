@@ -7,10 +7,10 @@ import { AutomaticBuildWatch } from './AutomaticBuildWatch'
 import { projectViews, viewForOperation, type ProjectView } from '../workspace/navigation'
 import { EmptyState, EntityIcon } from '../design/Primitives'
 
-export function BuildProject({ project, subject, token, view, operationId, onSelect, packageAction, editProfile, releaseAction, operationLink, harborLink, projectPicker, canBuild, canPublish }: {
+export function BuildProject({ project, subject, token, view, operationId, onSelect, packageAction, editBuildPlan, releaseAction, operationLink, harborLink, projectPicker, canBuild, canPublish }: {
   project: Project; subject: string | null; token: string; view: ProjectView | 'packages' | 'workshop'; operationId: string | null;
   onSelect: (kind: OperationKind, id: string, replace?: boolean) => void
-  editProfile: (plan?: string) => ReactNode
+  editBuildPlan: (plan?: string) => ReactNode
   packageAction: (primary: boolean) => ReactNode; releaseAction: (id: string) => ReactNode
   operationLink: (kind: OperationKind, id: string, label: string) => ReactNode
   harborLink: (operation?: Operation) => ReactNode
@@ -137,7 +137,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
   if (view === 'packages') return <div className="grid min-w-0 gap-5">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div><h1>Packages</h1><p className="mt-1 text-sm text-muted wrap-anywhere">{project.name}</p></div>
-      {canBuild && editProfile()}
+      {canBuild && editBuildPlan()}
       {projectPicker}
     </header>
     {canBuild && <div className="workspace-columns">
@@ -288,7 +288,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
               </li>)}
             </ul>}
           </div>}
-          {canBuild && operation?.isProfile && (needsExplicitBuild || operation.status === 'Failed') && editProfile(operation.id)}
+          {canBuild && operation?.isProfile && (needsExplicitBuild || operation.status === 'Failed') && editBuildPlan(operation.id)}
           {canBuild && !operation?.isProfile && needsExplicitBuild &&
             <button type="button" className="primary justify-self-start" disabled={busy}
               onClick={() => void run('Plan', () => post(`/plans/${operation.packageId}`))}>Review explicit build</button>}
@@ -298,7 +298,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
           {plan && id && <>
             {stalePlan && <p className="notice">Project settings changed. Review a new plan before building.</p>}
             <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">Image ingredients</h3>
-              {canBuild && editProfile(id)}</div>
+              {canBuild && editBuildPlan(id)}</div>
             <ul className="project-ingredients">
               <li>
                 <span className="project-resource-icon"><EntityIcon kind="baseImage" size={40}/></span>

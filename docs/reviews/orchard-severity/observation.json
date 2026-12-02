@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 2,
+  "runId": "cadd4fc6-9538-4dd7-b4bf-905bf9b62fb4",
+  "startedUtc": "2026-12-02T22:02:53.048Z",
+  "completedUtc": "2026-12-02T22:05:15.100Z",
+  "platform": "linux/arm64",
+  "services": {
+    "orchard": {
+      "image": "orchardproject/orchardcore-cms-linux@sha256:e07ef83b08db727bcfb024b9ed5a1f3650c0146835498a29206fa5a0c89756d2",
+      "before": "93043c8a43e17045b9f75075b609b74092c19fdbb8b882c79e319e115b31fab3",
+      "after": "21ed813c2ae133b0fdf159804772da3b082ba1e5ab55d34382ba90ed8147f098",
+      "volume": "pb-qualification-cadd4fc6-9538-4dd7-b4bf-905bf9b62fb4-app"
+    },
+    "postgres": {
+      "image": "postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9",
+      "before": "9d578e2cf40f662db5f455598973ae36da9b7a43f0d41ad68950d9636e9bd5e4",
+      "after": "b48865d1fa94ec80f5b3edf1b2727b291458427da1efe66efee3ab2a93d5a142",
+      "volume": "pb-qualification-cadd4fc6-9538-4dd7-b4bf-905bf9b62fb4-pg"
+    },
+    "kuma": {
+      "image": "louislam/uptime-kuma@sha256:40531fec1d263ba23e07325de2fe32a21a9631e058e2393de9afd5f92a0dacc7",
+      "before": "e62b3166fdbb967d52d41aed7b1af85ff4bf3e60ffada50bbd1f8b0843d6875f",
+      "after": "99a7f39e3e9eb4c58bb66a8c1030a963c11b844af9bcc148b2987c22aadc60ec",
+      "volume": "pb-qualification-cadd4fc6-9538-4dd7-b4bf-905bf9b62fb4-kuma"
+    }
+  },
+  "route": "/health/live",
+  "tablesBefore": 16,
+  "tablesAfter": 16,
+  "heartbeats": [
+    {
+      "phase": "initial",
+      "id": 1,
+      "status": "Up",
+      "observedUtc": "2026-12-02T22:03:32.028Z"
+    },
+    {
+      "phase": "outage",
+      "id": 2,
+      "status": "Down",
+      "observedUtc": "2026-12-02T22:03:52.029Z"
+    },
+    {
+      "phase": "recovered",
+      "id": 3,
+      "status": "Up",
+      "observedUtc": "2026-12-02T22:04:12.031Z"
+    },
+    {
+      "phase": "reopened",
+      "id": 4,
+      "status": "Up",
+      "observedUtc": "2026-12-02T22:04:14.301Z"
+    }
+  ],
+  "incident": {
+    "kind": "ProcessExitDrill",
+    "desiredState": "Running",
+    "intervalSeconds": 20,
+    "samples": [
+      {
+        "id": 5,
+        "status": "Down",
+        "observedUtc": "2026-12-02T22:04:34.302Z",
+        "checkedUtc": "2026-12-02T22:04:34.444Z",
+        "containerId": "21ed813c2ae133b0fdf159804772da3b082ba1e5ab55d34382ba90ed8147f098",
+        "containerState": "exited",
+        "blog": "Unreachable"
+      },
+      {
+        "id": 6,
+        "status": "Down",
+        "observedUtc": "2026-12-02T22:04:54.303Z",
+        "checkedUtc": "2026-12-02T22:04:54.586Z",
+        "containerId": "21ed813c2ae133b0fdf159804772da3b082ba1e5ab55d34382ba90ed8147f098",
+        "containerState": "exited",
+        "blog": "Unreachable"
+      },
+      {
+        "id": 7,
+        "status": "Up",
+        "observedUtc": "2026-12-02T22:05:14.304Z",
+        "checkedUtc": "2026-12-02T22:05:14.965Z",
+        "containerId": "21ed813c2ae133b0fdf159804772da3b082ba1e5ab55d34382ba90ed8147f098",
+        "containerState": "running",
+        "blog": "TitleVerified"
+      }
+    ]
+  }
+}

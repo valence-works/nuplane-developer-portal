@@ -77,7 +77,7 @@ export async function composeProfile(page, portalUrl, projectId, evidence, decis
     await button('Remove acme.hello').click()
     await button('Keep package').click()
     await button('Remove acme.decisions').click()
-    await button('Find packages').click()
+    await button('Add packages').click()
     assert.equal(await q.inputValue(),'acme')
     assert.equal(await pre.isChecked(),false)
     await pre.check();await button('Acme.Decisions').click();await button('Add 1.0.0-preview to plan').click()
@@ -119,10 +119,10 @@ export async function composeProfile(page, portalUrl, projectId, evidence, decis
     feedScenario.corruptDependency = true
     await button('Review draft').click()
     await page.waitForURL(url => url.searchParams.has('operation') && !url.searchParams.has('view'))
-    await page.getByRole('link',{name:'Edit profile',exact:true}).waitFor({timeout:120000})
+    await page.getByRole('link',{name:'Edit build plan',exact:true}).waitFor({timeout:120000})
     assert.equal(await button('Build image').count(),0)
     feedScenario.corruptDependency = false
-    await page.getByRole('link',{name:'Edit profile',exact:true}).click()
+    await page.getByRole('link',{name:'Edit build plan',exact:true}).click()
     await selections.getByText('1.0.0-preview',{exact:true}).waitFor()
     await section('Configuration').click()
     assert.equal(await page.getByLabel('Greeting text').inputValue(),'Hello from the composed profile.')

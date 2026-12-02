@@ -5,11 +5,12 @@ import type { Placement, SystemInventory } from '../system/businessGraph'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { ChangeStep, DeploymentPreview } from './contract'
+import { MonitoringSetup, MonitoringReview } from './MonitoringDeployment'
 import { HarborConstruction } from './HarborConstruction'
 import './preview.css'
 
 type Navigate = (next: WorkspaceLocation, replace?: boolean) => void
-type Props = { organization: Organization; route: WorkspaceLocation; navigate: Navigate }
+type Props = { token: string; organization: Organization; route: WorkspaceLocation; navigate: Navigate }
 type Selection = NonNullable<WorkspaceLocation['preview']>
 type Read<T> = { path: string; scope: string; revision: number; value?: T; error?: string }
 
@@ -37,6 +38,28 @@ function useRead<T>(path: string, revision: number, scope: string) {
   return result?.path === path && result.scope === scope && result.revision === revision ? result : undefined
 }
 
+type OpenExecution = {
+  id: string; application: string; environment: string; applicationName: string; environmentName: string;
+  path: string; status: string; approvedUtc: string
+}
+
+function OpenExecutions({ base, route, navigate }: { base: string; route: WorkspaceLocation; navigate: Navigate }) {
+  const title = useId()
+  const [revision, retry] = useState(0)
+  const result = useRead<OpenExecution[]>(base + '/monitoring/executions/open', revision, route.view)
+  if (!result || result.value?.length === 0) return null
+  return <section className="pb-panel dp-recovery dp-open-executions" aria-labelledby={title}>
+    <h2 id={title}>Open monitoring deployments</h2>
+    {result.error ? <><p role="alert">Could not read open monitoring deployments. {result.error}</p>
+      <button type="button" className="dp-text-link" onClick={() => retry(value => value + 1)}>Retry open deployments</button></> :
+      <ul>{result.value?.map(item => <li key={item.id}>
+        <WorkspaceLink route={{ ...route, preview: { application: item.application, environment: item.environment, execution: item.id } }}
+          navigate={navigate} className="dp-text-link">Inspect {item.applicationName} · {item.environmentName} · GET {item.path}</WorkspaceLink>
+        <span>{item.status} · Approved <time dateTime={item.approvedUtc}>{new Date(item.approvedUtc).toLocaleString()}</time></span>
+      </li>)}</ul>}
+  </section>
+}
+
 function previewPath(base: string, selection: Selection) {
   const query = new URLSearchParams({ environment: selection.environment!, application: selection.application! })
   if (selection.monitor) query.set('monitor', selection.monitor)
@@ -48,15 +71,15 @@ function Configure({ route, navigate, environment }: { route: WorkspaceLocation;
     project: route.project, business: environment ? { environment } : undefined }} navigate={navigate}>Configure environments and services</WorkspaceLink>
 }
 
-function Choices({ inventory, route, navigate, base, onReload }: {
-  inventory: SystemInventory; route: WorkspaceLocation; navigate: Navigate; base: string; onReload: () => void
+function Choices({ inventory, route, navigate, base, onReload, deployment }: {
+  inventory: SystemInventory; route: WorkspaceLocation; navigate: Navigate; base: string; onReload: () => void; deployment?: ReactNode
 }) {
   const selection = route.preview ?? {}
   const field = useId()
   const environment = inventory.environments.find(item => item.id === selection.environment)
   const services = new Map(inventory.services.map(item => [item.id, item.name]))
   const projects = new Map(inventory.projects.map(item => [item.id, item.name]))
-  const label = (item: Placement) => (services.get(item.serviceId) ?? 'Unavailable service') + ' · ' + (projects.get(item.projectId) ?? 'Unavailable project')
+  const label = (item: Placement) => (services.get(item.serviceId) ?? 'Unavailable service') + ' · ' + (item.projectId ? projects.get(item.projectId) ?? 'Unavailable project' : 'Direct deployment')
   const placements = inventory.placements.filter(item => item.environmentId === environment?.id)
     .sort((a, b) => label(a).localeCompare(label(b)) || a.id.localeCompare(b.id))
   const application = placements.find(item => item.id === selection.application)
@@ -128,7 +151,8 @@ function Choices({ inventory, route, navigate, base, onReload }: {
     {!environment && !inventory.placements.length && inventory.environments.length > 0 && <div className="dp-help">
       <p>No application placements are available to review in this organization.</p>{configure || 'An organization owner can configure a placement.'}</div>}
     {error && <div className="notice" role="alert">{error} <button type="button" className="dp-text-link" onClick={onReload}>Reload choices</button></div>}
-    <div className="dp-submit"><button className="primary" type="submit" disabled={!valid || busy}>{busy ? 'Reading configuration…' : 'Preview changes'}</button>
+    {deployment}
+    <div className="dp-submit"><button className={deployment ? "secondary" : "primary"} type="submit" disabled={!valid || busy}>{busy ? 'Reading configuration…' : 'Preview changes'}</button>
       <span>Preview only. No resources will be changed.</span></div>
   </form>
 }
@@ -229,7 +253,7 @@ function Review({ base, route, navigate, inventory, onReload }: {
   </Reviewed>
 }
 
-export default function DeploymentChangePreview({ organization, route, navigate }: Props) {
+export default function DeploymentChangePreview({ organization, route, navigate, token }: Props) {
   const [revision, setRevision] = useState(0)
   const base = '/api/orgs/' + encodeURIComponent(organization.id) + '/system'
   const selected = route.preview ?? {}
@@ -243,15 +267,18 @@ export default function DeploymentChangePreview({ organization, route, navigate 
   const unavailable = !inventory?.environments.some(item => item.id === selected.environment) || !savedApplication ||
     Boolean(selected.monitor && (selected.monitor === selected.application || !inventory?.placements.some(item => item.id === selected.monitor && item.environmentId === selected.environment)))
   return <section className={'dp-page' + (harbor ? ' dp-harbor' : '')} aria-label="HTTP monitoring preview">
-    <header className="dp-heading"><div><p className="pb-kicker">{harbor ? 'Harbor construction' : 'Deployment changes'}</p><h1>Preview HTTP monitoring</h1></div>
+    <header className="dp-heading"><div><p className="pb-kicker">{harbor ? 'Harbor construction' : 'Deployment changes'}</p><h1>{selected.execution ? 'Monitoring deployment' : 'Preview HTTP monitoring'}</h1></div>
       <nav className="dp-controls" aria-label="Preview navigation"><WorkspaceLink route={{ ...location, view: harbor ? 'deployment-preview' : 'harbor-change-preview' }}
         navigate={navigate} className="secondary">{harbor ? 'View in Workbench' : 'View in Harbor'}</WorkspaceLink>
         <WorkspaceLink route={{ ...location, view: harbor ? 'harbor-review' : 'deployments', preview: undefined }}
           navigate={navigate} className="dp-text-link">{harbor ? 'Return to Harbor' : 'Return to deployments'}</WorkspaceLink></nav>
     </header>
+    {inventory && !review && !selected.execution && <OpenExecutions base={base} route={location} navigate={navigate}/>}
     {!result ? <p role="status" className="dp-message">Reading environments and services…</p> : result.error || !inventory ?
       <div className="pb-panel dp-recovery"><h2>Configuration unavailable</h2><p role="alert">{result.error}</p>
         <button type="button" className="secondary" onClick={reset}>Try again</button></div> :
+      selected.execution ? <MonitoringReview key={organization.id + selected.execution} base={base} token={token}
+        route={location} navigate={navigate} canManage={inventory.canManage}/> :
       review && unavailable ? <div className="pb-panel dp-recovery"><h2>Reviewed selection unavailable</h2>
         <p role="alert">An environment or service in this review is unavailable. Choose a placement you can access.</p>
         <div className="dp-controls"><WorkspaceLink route={{ ...location, preview: { ...selected, fingerprint: undefined } }} navigate={navigate}
@@ -259,6 +286,8 @@ export default function DeploymentChangePreview({ organization, route, navigate 
           {inventory.canManage && <Configure route={location} navigate={navigate}/>}</div></div> :
       review ? <Review key={[organization.id, selected.environment, selected.application, selected.monitor, selected.fingerprint].join('/')}
         base={base} route={location} navigate={navigate} inventory={inventory} onReload={reset}/> :
-      <Choices inventory={inventory} route={location} navigate={navigate} base={base} onReload={reset}/>}
+      <Choices inventory={inventory} route={location} navigate={navigate} base={base} onReload={reset}
+        deployment={savedApplication && !selected.monitor && <MonitoringSetup key={organization.id + savedApplication.id} base={base} token={token}
+          route={location} navigate={navigate} canManage={inventory.canManage}/>}/>}
   </section>
 }

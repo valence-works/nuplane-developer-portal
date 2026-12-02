@@ -137,6 +137,7 @@ export function HarborArtReview({ organization, token, project, workshopLayout, 
         }}/>
       <div className="harbor-map-tools"><button type="button" aria-expanded={showLayout} aria-controls="harbor-layout" onClick={() => setShowLayout(!showLayout)}>Layout</button>
         <WorkspaceLink route={{view:'harbor-change-preview',organization:organization.id,project:project.id,environment:route.environment}} navigate={navigate}>Preview monitoring</WorkspaceLink>
+        <WorkspaceLink route={{view:'harbor-connected-services', organization:organization.id, project:project.id}} navigate={navigate}>Connected services</WorkspaceLink>
         <button type="button" aria-pressed={labels} onClick={() => setLabels(!labels)}>Labels</button></div>
       {showLayout && <div id="harbor-layout" className="harbor-layout-popover" role="region" aria-label="Harbor layout">
         <label>Facility<select aria-label="Facility" value={selected?.placement.id ?? ''} onChange={event => choose(event.target.value)}>{sites.map(site => <option key={site.placement.id} value={site.placement.id}>{site.title}</option>)}</select></label>

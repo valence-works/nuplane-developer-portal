@@ -8,14 +8,16 @@ import { AcceptInvitation, clearInvitation, OrganizationSetup, readInvitation } 
 import { MemberResources, OrganizationWorkspace } from './workspace/OrganizationWorkspace'
 import { ProjectList } from './workspace/ProjectList'
 import { EntryShell, WorkspaceLink, WorkspaceShell } from './workspace/WorkspaceShell'
-import { isPreviewView, isProjectView, readWorkspaceLocation, resourceSections, sections, viewForOperation, workspaceHref,
+import { isConnectedView, isPreviewView, isProjectView, readWorkspaceLocation, resourceSections, sections, viewForOperation, workspaceHref,
   type WorkspaceLocation, type ResourceView } from './workspace/navigation'
 import { EmptyState } from './design/Primitives'
+import { RecordConnectedRun } from './connected-services/RecordConnectedRun'
 import './styles.css'
 import './design/shell.css'
 
 const SystemManagement = lazy(() => import('./system/SystemManagement').then(module => ({ default: module.SystemManagement })))
 const DeploymentChangePreview = lazy(() => import('./deployment-preview/DeploymentPreview'))
+const ConnectedServices = lazy(() => import('./connected-services/ConnectedServices'))
 const BusinessMap = lazy(() => import('./system/BusinessMap'))
 const PublicationBlueprint = lazy(() => import('./blueprint/PublicationBlueprint'))
 const World = lazy(() => import('./workspace/World').then(module => ({ default: module.World })))
@@ -78,7 +80,9 @@ function App() {
       if (replace) history.replaceState(null, '', href)
       else {
         history.pushState(null, '', href)
-        if (next.view !== 'harbor-review' || locationState.view !== next.view || locationState.project !== next.project) window.scrollTo(0, 0)
+        const inspectingSameRun = isConnectedView(next.view) && next.view === locationState.view &&
+          next.organization === locationState.organization && next.observation === locationState.observation
+        if (!inspectingSameRun && (next.view !== 'harbor-review' || locationState.view !== next.view || locationState.project !== next.project)) window.scrollTo(0, 0)
       }
     }
     setLocationState(next)
@@ -114,6 +118,7 @@ function App() {
   const route: WorkspaceLocation = {
     view, organization: organization?.id, project: project?.id, planSection: view === 'profile' ? locationState.planSection : undefined, packageQuery: view === 'profile' ? locationState.packageQuery : undefined,
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
+    ...(isConnectedView(view) && { observation: locationState.observation, service: locationState.service, heartbeat: locationState.heartbeat }),
     preview: isPreviewView(view) ? locationState.preview : undefined,
     environment: locationState.environment, business: locationState.business, deployment: view === 'blueprint' ? locationState.deployment : undefined, catalog: locationState.catalog, template: locationState.template,
     harbor: view === 'harbor-review' || view === 'deployments' ? locationState.harbor : undefined,
@@ -126,9 +131,13 @@ function App() {
     {projectContext && !project && (locationState.project || unavailableOrganization) && <p className="notice" role="status">This project is unavailable.</p>}
     {organization && view === 'world' ? <Suspense fallback={<p role="status">Opening World…</p>}>
       <World key={organization.id + session.subject} organization={organization} projects={organizationProjects} subject={session.subject} route={route} navigate={navigate}/>
-    </Suspense> : unavailableOrganization && (isPreviewView(view) || view === 'deployments' || view === 'marketplace' || view === 'business-map' || view === 'system-configuration') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access to inspect its deployments.</EmptyState>
-    : organization && isPreviewView(view) ? <Suspense fallback={<p role="status">Opening change preview…</p>}>
-      <DeploymentChangePreview key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
+    </Suspense> : unavailableOrganization && (isConnectedView(view) || isPreviewView(view) || view === 'deployments' || view === 'marketplace' || view === 'business-map' || view === 'system-configuration') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access to inspect its deployments.</EmptyState>
+    : organization && isConnectedView(view) ? <Suspense fallback={<p role="status">Opening connected services…</p>}>
+      <ConnectedServices key={organization.id + session.subject} route={route} navigate={navigate} organization={organization}
+        recordAction={<RecordConnectedRun organizationId={organization.id} organizationName={organization.name} token={session.csrfToken}
+          onRecorded={observation => navigate({ ...route, observation, service: 'orchard', heartbeat: undefined })}/>}/>
+    </Suspense> : organization && isPreviewView(view) ? <Suspense fallback={<p role="status">Opening change preview…</p>}>
+      <DeploymentChangePreview token={session.csrfToken} key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'system-configuration' ? owner ? <Suspense fallback={<p role="status">Opening configuration…</p>}>
       <SystemManagement key={organization.id + session.subject} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : <EmptyState title="Owner access required" icon="organization">Open the business map to inspect configured dependencies.</EmptyState>
@@ -152,6 +161,7 @@ function App() {
         harbor: { facility: 'yard', digest: candidate.digest, publication: candidate.id } }} navigate={navigate} className="project-text-link">Show in Harbor</WorkspaceLink>}
       owner={owner} selectedId={route.operation} onSelect={operation => navigate({ ...route, view: 'releases', operation })}
       back={<div className="flex flex-wrap gap-2"><WorkspaceLink route={{view:'deployment-preview',organization:organization.id,project:project.id}} navigate={navigate} className="secondary">Preview monitoring</WorkspaceLink>
+        <WorkspaceLink route={{view:'connected-services',organization:organization.id,project:project.id}} navigate={navigate} className="secondary">Connected services</WorkspaceLink>
         <WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink></div>} />
     : project && view === 'profile' && organization.canBuild ? <section className="plan-editor">
       <header className="plan-title"><h1>Build plan</h1><span>Draft in this tab</span></header><ProfileEditor key={[project.id, route.operation].join('/')} project={project} subject={session.subject}
@@ -167,9 +177,9 @@ function App() {
         harbor: operation?.kind === 'Publish' && operation.result?.image
           ? { facility: 'yard', publication: operation.id, digest: operation.result.image.split('@')[1] }
           : { facility: 'workshop', resource: project.id } }} navigate={navigate} className="project-text-link">{operation ? `Show ${operation.kind === 'Publish' && operation.result?.image ? 'image' : operation.kind.toLowerCase()} in Harbor` : 'Show project in Harbor'}</WorkspaceLink>}
-      editProfile={plan => <WorkspaceLink route={{ ...route, view: 'profile', operation: plan }} navigate={navigate} className="secondary">Edit profile</WorkspaceLink>}
-      packageAction={primary => <WorkspaceLink route={{ ...route, view: 'profile', operation: undefined }} navigate={navigate}
-        className={primary ? 'primary' : 'secondary'}>Build a new version</WorkspaceLink>}
+      editBuildPlan={plan => <WorkspaceLink route={{ ...route, view: 'profile', operation: plan, planSection: 'packages' }} navigate={navigate} className="secondary">Edit build plan</WorkspaceLink>}
+      packageAction={primary => <WorkspaceLink route={{ ...route, view: 'profile', operation: undefined, planSection: 'discover' }} navigate={navigate}
+        className={primary ? 'primary' : 'secondary'}>Add packages</WorkspaceLink>}
       releaseAction={operation => <WorkspaceLink route={{ ...route, view: 'releases', operation }} navigate={navigate}
         className="secondary inline-block">Compare with stable</WorkspaceLink>}
       operationLink={(kind, operation, label) => <WorkspaceLink route={{ ...route, view: viewForOperation(kind), operation }}

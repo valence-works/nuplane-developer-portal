@@ -15,6 +15,7 @@ public enum MembershipRole { Developer, Owner }
 
 public sealed class Membership
 {
+    public int OwnerGeneration { get; set; }
     public Guid OrganizationId { get; init; }
     public required string Issuer { get; init; }
     public required string Subject { get; init; }
@@ -158,6 +159,8 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<ProjectPackageWatch> PackageWatches => Set<ProjectPackageWatch>();
     public DbSet<LogicalService> LogicalServices => Set<LogicalService>();
     public DbSet<ServiceEnvironment> ServiceEnvironments => Set<ServiceEnvironment>();
+    public DbSet<MonitoringExecution> MonitoringExecutions => Set<MonitoringExecution>();
+    public DbSet<ConnectedServiceRun> ConnectedServiceRuns => Set<ConnectedServiceRun>();
     public DbSet<ServicePlacement> ServicePlacements => Set<ServicePlacement>();
     public DbSet<HostedResourceRegistration> HostedResourceRegistrations => Set<HostedResourceRegistration>();
     public DbSet<CloudOperation> CloudOperations => Set<CloudOperation>();
@@ -168,6 +171,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
 
     protected override void OnModelCreating(ModelBuilder model)
     {
+        MonitoringModel.Configure(model);
         ConnectedSystemModel.Configure(model, Database.IsSqlServer());
         model.Entity<Organization>(entity =>
         {

@@ -1,6 +1,10 @@
 # Packboat application review
 
-These are browser captures of the signed-in local application. The main walkthrough uses Acme Engineering. The stopped Berth and project-growth sequence use the isolated Pilot Engineering end-to-end fixture. The same navigation, entity artwork and project context carry across World, Harbor, Workbench and Marketplace. The owner approved the application-wide visual direction on 2 December 2026. Workspace members enter World after signing in. Operators without an organization open organization setup. [Review pull request](https://github.com/valence-works/packboat/pull/30) · [Visual milestone](https://github.com/valence-works/packboat/issues/17)
+These are browser captures of Packboat. Each review identifies its staging or controlled local environment. The main walkthrough uses Acme Engineering. The stopped Berth and project-growth sequence use the isolated Pilot Engineering end-to-end fixture. The same navigation, entity artwork and project context carry across World, Harbor, Workbench and Marketplace. The owner approved the application-wide visual direction on 2 December 2026. Workspace members enter World after signing in. Operators without an organization open organization setup. [Review pull request](https://github.com/valence-works/packboat/pull/30) · [Visual milestone](https://github.com/valence-works/packboat/issues/17)
+
+## Monitoring change preview
+
+These staging captures show the same proposed change for Hello service. Harbor places the proposed monitor and connection next to the existing application. Workbench lists their dependency order, outstanding requirements and data policy. The [staging review checkpoint](../../product/checkpoint.md#http-monitoring-change-preview--2-december-2026) gives the qualified revision and read-only verification. [Harbor construction](monitoring-preview-harbor.jpg) · [Workbench review](monitoring-preview-workbench.jpg) · [Compact Harbor](monitoring-preview-compact-harbor.jpg)
 
 ## World
 

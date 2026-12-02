@@ -2,15 +2,65 @@
 
 ## Task-first Build Plan · 2 December 2026
 
-The owner approved stable-only discovery for new searches, preservation of existing prerelease pins and four independently navigable composition sections. [#72](https://github.com/valence-works/packboat/issues/72) implements those choices in Workbench and the Supply Depot entry. The broader [#64](https://github.com/valence-works/packboat/issues/64) remains separate.
+The owner approved stable-only discovery for new searches, preservation of existing prerelease pins and four independently navigable composition sections. The Build plan now exposes Add packages directly in its header, opens discovery in one click, and keeps its project tab active during composition. [#72](https://github.com/valence-works/packboat/issues/72) implements those choices in Workbench and the Supply Depot entry. The broader [#64](https://github.com/valence-works/packboat/issues/64) remains separate.
 
 The signed-in browser selected Hello 0.1.0 while its source offered 0.1.3, retained Acme.Decisions 1.0.0-preview after switching back to stable-only, configured the demo shell, recovered from a failed resolution, and reviewed the resolved manifest. The existing runner verified the image offline. A separate local-registry publication was pulled by digest and served the configured greeting at `/demo/hello`. [Before and after, build receipts and qualification scope](../reviews/build-plan/implementation.md) · [Approved design](../reviews/build-plan/README.md)
+
+## Owner restoration and relay repair
+
+The owner approved closing the two monitoring gaps reviewed at `664c557` before adding another component. A restored Owner can review and approve continued monitoring on the original execution. A placement change between relay stop, restart and receipt publication suspends the connection and retains the original history. [Operator decision and behavior](decisions/0004-connected-monitoring.md#renew-approval-and-recheck-placement-during-repair)
+
+The [signed-in Docker scenario](../../tests/monitoring-authority.mjs) holds real provider responses while another owner changes membership or the operator reassigns the placement. Each database lane produces `monitoring-authority-and-placement.json` with the execution and container IDs, completed receipts, retained sample and replacement access counts. The full scenario keeps the previously reviewed project container running while the placement moves to a separately launched HTTP request counter listening on the same port and route. The focused same-slot scenario replaces the container in its original Berth. [Implementation PR](https://github.com/valence-works/packboat/pull/89) · [SQLite and SQL Server qualification](https://github.com/valence-works/packboat/actions/runs/46986003487)
+
+## Orchard outage severity and dependency impact · 2 December 2026
+
+[PR #88](https://github.com/valence-works/packboat/pull/88) shipped as [`7e6922df`](https://github.com/valence-works/packboat/commit/7e6922dfa9d3c65abd77a32387ee448f8b0e8577). A signed-in staging owner selected heartbeat #6 in Harbor and followed it through Workbench and the Business map. All three showed **Orchard Critical**, **Kuma reporting**, **HTTP dependency degraded** and **PostgreSQL unknown** at 22:04:54.303 UTC. The prior planned stop retained its own assessment. Heartbeat #7 and an independent title check verified Blog recovery on the same container. [Architecture review](decisions/0006-observed-severity-and-impact.md) · [Open the selected heartbeat on staging](https://nuplane-staging-portal.wittycoast-135561b3.westeurope.azurecontainerapps.io/?view=harbor-connected-services&organization=69ba51e9-d39d-4fec-97df-5a446edf79bc&project=bb8228fe-cdf8-416d-b42c-5ac81b096ea2&observation=cadd4fc6-9538-4dd7-b4bf-905bf9b62fb4&service=orchard&heartbeat=6)
+
+The outage ran on controlled Docker. Azure staging served the recorded observations. Both Linux database suites passed and inspection generated zero API writes. The portal served all staging traffic. The worker and the existing Hello service retained their revisions. [Staging screenshots for all three views](../reviews/orchard-severity/README.md#signed-in-staging-review) · [Release and event receipt](../reviews/orchard-severity/staging.json) · [Qualification](https://github.com/valence-works/packboat/actions/runs/46983730596)
+
+## Orchard, PostgreSQL and Uptime Kuma in three views · 2 December 2026
+
+A real controlled Docker run installed the Orchard Blog on PostgreSQL. Stopping Orchard produced Kuma’s Down heartbeat. Replacing the application and database reopened the same site and all 16 tables. After replacing Kuma, its SQLite volume still held the earlier heartbeat rows. All three original containers and their replacements were identified individually. [Original observation](../reviews/connected-services/observation.json) · [Upstream Kuma dashboard](../reviews/connected-services/kuma-recovered.jpg) · [Architecture review](decisions/0005-connected-service-observations.md)
+
+[PR #86](https://github.com/valence-works/packboat/pull/86) shipped as [`44227a78`](https://github.com/valence-works/packboat/commit/44227a7810a96b723f5319d2dc5845c40d2f4bff). A staging owner saved this run and opened it from Harbor, Workbench Releases and the Business map. Switching views preserved the run, service and UTC timeline. The endpoint returned the exact recorded identities and rows. Both portal database suites passed and the signed-in check issued zero inspection writes. The recorded Docker services had already been cleaned up. The staging Hello service remained on its prior revision and returned HTTP 200. [Review the three staging screenshots and receipts](../reviews/connected-services/README.md#signed-in-staging-review) · [Qualification](https://github.com/valence-works/packboat/actions/runs/46974092860)
+
+## Reconnect monitoring after an application restart · 2 December 2026
+
+The owner approved automatic reconnection for the original application container and its reviewed HTTP route. On controlled Docker, the worker restored the same relay after a restart. Its original monitor kept running, its stored sample survived, and the five completed deployment receipts kept their identities. Replacing the application suspended the old binding. The operator could review the new container before provisioning anything. Version 1 approvals retain their original scope.
+
+[Implementation and exact revision](../reviews/connected-monitoring/architecture-review.md) · [Rendered review, failure, recovery and replacement](../reviews/connected-monitoring/README.md) · [Real Orchard, PostgreSQL and Kuma](../reviews/connected-monitoring/applications/README.md)
+
+## HTTP binding recovery and staging rollout · 2 December 2026
+
+A signed-in owner reopened a failed monitoring deployment from **Open monitoring deployments** and retried its HTTP binding. Docker recorded **one monitor creation, zero monitor restarts and one relay creation**. The existing monitor kept its first HTTP 503 sample and later reported HTTP 200. The worker also recovered a lost relay acknowledgement without issuing a second create. [Architecture review](decisions/0004-connected-monitoring.md#approval-and-recovery-review) · [Failure and recovery screenshots with receipts](../reviews/connected-monitoring/recovery/README.md)
+
+[PR #84](https://github.com/valence-works/packboat/pull/84) shipped as [`880a3310`](https://github.com/valence-works/packboat/commit/880a331020c89b3213c4f47b4382c5a85d81088d). [SQLite and SQL Server qualification](https://github.com/valence-works/packboat/actions/runs/46965654885) exercised recovery on controlled Docker. On Azure staging, the new portal and worker reached Healthy. The portal served all traffic. The signed-in staging check confirmed the Docker target requirement, reopened the existing preview and exercised the existing Hello service’s declared route, which returned HTTP 200. [Staging screenshots and release observations](../reviews/connected-monitoring/recovery/README.md#what-ran-on-azure-staging)
+
+## Reopening an interrupted monitoring deployment · 2 December 2026
+
+An organization member can find approved, unfinished executions in **Open monitoring deployments** on the Workbench and Harbor monitoring entry pages. The list reads the database even while the target is unreachable. The receipt identifies the application, selected route and recorded result of each action. Only the owner who approved the execution can reconcile a failed or unacknowledged action. Completed monitoring placements remain discoverable in the Business map. [Architecture review](decisions/0004-connected-monitoring.md#approval-and-recovery-review) · [Approved journal API](../../src/Portal/MonitoringEndpoints.cs) · [Operator journey](../../tests/connected-monitoring.mjs)
+
+## Connected monitoring on local Docker · 2 December 2026
+
+From a placement in the Business map, select **Add monitoring to this application**. Select the running local deployment, template and route, then choose **Review deployment**. Approval starts a durable execution. The receipt links back to the resulting configured relationship.
+
+The [decision](decisions/0004-connected-monitoring.md) records the approved network boundary and [interaction design](../reviews/connected-monitoring/interaction-review.png). [Application qualification](../reviews/connected-monitoring/applications/README.md) demonstrates real Orchard to PostgreSQL communication and retained Uptime Kuma history after replacement. Local HTTP monitoring and upstream Kuma setup have different configuration contracts. Hosted multi-resource deployment is outside this increment. The Build Plan design in [#72](https://github.com/valence-works/packboat/issues/72) retains priority over [#64](https://github.com/valence-works/packboat/issues/64).
 
 ## HTTP monitoring change preview · 2 December 2026
 
 **Journey.** From Workbench → Releases or the Harbor map, open **Preview monitoring**, choose an environment and application, then select **Preview changes**. The Business map can also open a draft for its selected placement. Workbench lists the ordered changes. Harbor lets you select the same application, monitor, HTTP connection and proposed storage in a construction study. Switching surfaces and reopening the review preserve the selections and plan fingerprint. A changed source requires an explicit refresh.
 
 **Architecture.** The [review at `b2cca6a`](decisions/0003-deployment-change-preview.md) traces which placement, approval and template evidence can be reused. The [server projection](../../src/Portal/HttpMonitoringPreviewV1.cs) resolves a single authorized snapshot. Both surfaces display the endpoint, artifact and storage requirements that still need verification. Choosing an existing monitor preserves its storage. The next decision is how to authorize and recover individual confirmed actions in [#50](https://github.com/valence-works/packboat/issues/50). [API checks](../../tests/deployment-preview-api.mjs) · [Signed-in browser scenario](../../tests/deployment-preview-browser.mjs)
+
+**Staging review.** [PR #74](https://github.com/valence-works/packboat/pull/74) shipped in [`c07958f3`](https://github.com/valence-works/packboat/commit/c07958f3e1a5add211f96f46afb3bcf154ac2962). The portal revision was healthy and served 100% of staging traffic. A signed-in owner reviewed adding HTTP monitoring to **Hello service** in **Harbor staging**. Both views reopened the same plan. Selecting the application, proposed monitor and connection opened their respective inspector steps. Across review and navigation, the browser made zero API writes. Before and after the review, the saved placements, registration, deployment history and observed application revision matched. The existing application's declared route returned HTTP 200.
+
+**Qualification.** Both Linux AMD64 database lanes passed the [implementation PR on GitHub Actions](https://github.com/valence-works/packboat/actions/runs/46955514751). The reviewed head and merged release have identical Git trees. Full SQLite and SQL Server scenarios also passed in independent local checkouts of the reviewed head, including explicit refresh after a source revision changes, a detached monitor and cross-organization denial. [Resulting-main run](https://github.com/valence-works/packboat/actions/runs/46957567641)
+
+**Review the screens.** In Harbor, select the dashed monitor or its connection. In Workbench, find what must happen before the monitor can check the application and what happens to its saved history on replacement. These captures show the running staging portal. [Compact Harbor capture](../reviews/handcrafted-portal/monitoring-preview-compact-harbor.jpg) · [API contract](../api/connected-system.md#review-adding-an-http-monitor)
+
+![Harbor staging with Hello service, a proposed monitor and retained storage, and the change inspector](../reviews/handcrafted-portal/monitoring-preview-harbor.jpg)
+
+![The same change in Workbench with ordered actions, storage retention, credential policy and outstanding requirements](../reviews/handcrafted-portal/monitoring-preview-workbench.jpg)
 
 ## Previous staging release · 2 December 2026
 

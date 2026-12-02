@@ -16,6 +16,8 @@ import { proveExternalImage } from './external-image.mjs'
 import { proveHostedBerth } from './hosted-berth.mjs'
 import { checkBusinessMap } from './business-map.mjs'
 import { checkDeploymentPreviewBrowser } from './deployment-preview-browser.mjs'
+import { publishDrill, proveOrchardSeverity } from './orchard-severity-views.mjs'
+import { proveConnectedServiceRuns } from './connected-service-runs.mjs'
 import { checkDeploymentPreviewApi } from './deployment-preview-api.mjs'
 import { checkSystemManagement } from './system-management.mjs'
 import { proveConnectedSystem } from './connected-system.mjs'
@@ -134,6 +136,7 @@ const [portalPort, workerPort, runnerPort] = await Promise.all(Array.from({ leng
 const portalUrl = `http://127.0.0.1:${portalPort}`
 const runnerUrl = `http://127.0.0.1:${runnerPort}`
 let browser
+let dispatchGate
 let feed
 qualification: try {
   const keycloakSource = JSON.parse(await readFile(resolve(root, 'src/AppHost/Realms/nuplane-realm.json'), 'utf8'))
@@ -311,7 +314,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const portal = start('Portal', portalPort, portalEnvironment)
   await checkHttp(portalUrl + '/health')
   const marker = resolve(directory, 'accepted-before-crash.txt')
-  const workerEnv = { ...common, Runner__Endpoint: runnerUrl + '/', Runner__PortalEndpoint: portalUrl + '/',
+  const workerEnv = { ...common, Testing__MonitoringFaultDirectory: directory, Runner__Endpoint: runnerUrl + '/', Runner__PortalEndpoint: portalUrl + '/',
     Workspace__CredentialKey: workspaceKey, Workspace__DevelopmentRegistry: repositoryHost }
   if (cloud) {
     const { DatabaseSync } = await import('node:sqlite')
@@ -323,7 +326,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     workerEnv.Cloud__PulumiBackend = `file://${state}`
     workerEnv.Cloud__PulumiPassphrase = randomBytes(32).toString('base64')
   }
-  const worker = start('Worker', workerPort, cloud ? workerEnv : { ...workerEnv, Testing__PauseDispatchFile: marker })
+  dispatchGate = await (await import('./monitoring-dispatch-gate.mjs')).monitoringDispatchGate(runnerUrl)
+  const monitoringEnv = { ...workerEnv, Runner__Endpoint:dispatchGate.url }
+  const worker = start('Worker', workerPort, process.argv.includes('--monitoring-authority') ? monitoringEnv : cloud ? workerEnv : { ...workerEnv, Testing__PauseDispatchFile: marker })
   await checkHttp(`http://127.0.0.1:${workerPort}/health`)
 
   browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE || undefined })
@@ -454,7 +459,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await ownerPage.getByRole('button', { name: 'Accept invitation' }).click()
   const ownerSession = await (await acme.context.request.get(portalUrl + '/api/session')).json()
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
-  await proveExternalImage({ owner, other: contoso, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory })
+  const externalDraft = await proveExternalImage({ owner, other: contoso, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory })
   await proveOrchardMarketplace({ owner, other:contoso, portalUrl, provider, docker, until, containers, volumes, directory })
   assert.equal(owner.project.organizationId, ownerInvite.organizationId)
   assert.equal((await command(operator, replacePath, { email: orgBody.ownerEmail })).status(), 404)
@@ -499,8 +504,38 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const memberships = await (await developer.context.request.get(portalUrl + '/api/organizations')).json()
   assert.deepEqual(memberships, [{ id: developer.project.organizationId, name: orgBody.name, slug: 'pilot-eng', role: 'Developer', canBuild: true, canPublish: true }])
   console.log(`${provider}: operator, owner and developer onboarding passed, with expired, reused, wrong-account, and unverified links covered.`)
+  const observation = await proveConnectedServiceRuns({owner, developer, outsider:contoso, portalUrl})
+  const { proveOwnerRecordReview, proveConnectedServiceViews } = await import('./connected-service-views.mjs')
+  const ownerReview = await owner.context.newPage()
+  const memberReview = await developer.context.newPage()
+  try {
+    await proveOwnerRecordReview({page:ownerReview,owner,portalUrl,observation})
+    await proveConnectedServiceViews({page:memberReview,portalUrl,
+      organization:developer.project.organizationId,project:developer.project.id,observation,directory})
+    const drill = JSON.parse(await readFile(new URL('../docs/reviews/orchard-severity/observation.json', import.meta.url), 'utf8'))
+    const scope = {portalUrl, organization:developer.project.organizationId, project:developer.project.id, drill}
+    await publishDrill({page:ownerReview, ...scope, expectedStatus:201})
+    await proveOrchardSeverity({page:memberReview, ...scope, legacy:observation, directory})
+  } finally { await Promise.all([ownerReview.close(),memberReview.close()]) }
+  if (process.argv.includes('--connected-services')) break qualification
   await provePortalWorld(developer.context, developer.project, portalUrl)
   const opId = page => new URL(page.url()).searchParams.get('operation')
+  const proveAuthority = (projectLaunch = null) => import('./monitoring-authority.mjs').then(({proveMonitoringAuthority}) =>
+    proveMonitoringAuthority({ owner, developer, portalUrl, project:developer.project, externalDraft, projectLaunch, docker, directory, until, dispatchGate, repositoryHost, localImages }))
+  if (process.argv.includes('--monitoring-authority')) { await proveAuthority(); break qualification }
+  if (process.argv.includes('--monitoring')) {
+    let runtimeWorker = worker
+    await (await import('./connected-monitoring.mjs')).proveMonitoring({
+      owner, developer, outsider:contoso, portalUrl, project:developer.project, direct:externalDraft, docker, directory, until,
+      signInOwner: () => login('pilot-owner@example.invalid'),
+      restartWorker: async () => {
+        await stop(runtimeWorker, 'SIGKILL')
+        runtimeWorker = start('Worker', workerPort, monitoringEnv, 'Worker-monitoring-restarted')
+        await checkHttp('http://127.0.0.1:' + workerPort + '/health')
+      },
+    })
+    break qualification
+  }
   const waitStatus = (actor, id, status = 'Succeeded') => until(async () => {
     const response = await actor.context.request.get(actor.api + '/operations/' + id)
     if (!response.ok()) return
@@ -520,8 +555,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const projectViews = developer.page.getByRole('navigation', { name: 'Project workspace', exact: true })
   assert.deepEqual(await projectViews.getByRole('link').allTextContents(), ['Build plan', 'Builds', 'Candidates', 'Release Workshop', 'Releases'])
   const currentProjectView = () => projectViews.locator('[aria-current="page"]').innerText()
-  await developer.page.getByRole('link', { name: 'Build a new version' }).click()
+  await developer.page.getByRole('link', { name: 'Add packages' }).click()
   await developer.page.getByRole('heading', { name: 'Build plan', exact: true }).waitFor()
+  await developer.page.getByRole('heading', { name: 'Find packages', exact: true }).waitFor()
+  assert.equal(await currentProjectView(), 'Build plan')
   await projectNav.getByRole('link', { name: 'Packages', exact: true }).click()
   await developer.page.getByRole('heading', { name: 'Packages', exact: true }).waitFor()
   await developer.page.getByLabel('Package ID').fill('Acme.Hello')
@@ -1352,7 +1389,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await compatiblePlan.click()
   const compatibleId = await waitNewOperation(managed, null)
   await stop(restartedWorker, 'SIGKILL')
-  start('Worker', workerPort, workerEnv, 'Worker-automatic-restarted')
+  let monitoringWorker = start('Worker', workerPort, workerEnv, 'Worker-automatic-restarted')
   const draft = await waitStatus(managed, compatibleId)
   assert.equal(draft.automaticBaselineId, buildTwo.id)
   assert.equal(draft.result.automaticReviewReason, null)
@@ -1421,7 +1458,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   }
   await managed.page.reload()
   await managed.page.getByRole('heading', { name: 'Published candidate' }).waitFor()
-  assert.equal(await managed.page.getByRole('link', { name: 'Build a new version' }).count(), 0)
+  assert.equal(await managed.page.getByRole('link', { name: 'Add packages' }).count(), 0)
   const fixturePort = await reservePort()
   const registryWorker = start('RegistryFixture', fixturePort, { ...common, ASPNETCORE_CONTENTROOT: fixture.contentRoot,
     Workspace__DevelopmentRegistry: repositoryHost, Workspace__CredentialKey: workspaceKey,
@@ -1438,6 +1475,16 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await checkDeploymentPreviewApi(systemFixture)
   await checkSystemManagement(systemFixture)
   await checkDeploymentPreviewBrowser(systemFixture)
+  await (await import('./connected-monitoring.mjs')).proveMonitoring({
+    owner, developer, outsider: contoso, portalUrl, project: developer.project, berthApi, publication: publishId, port: Number(directPort),
+    docker, directory, until, signInOwner: () => login('pilot-owner@example.invalid'), direct: provider === 'Sqlite' ? externalDraft : null, restartWorker: async () => {
+      await stop(monitoringWorker, 'SIGKILL')
+      monitoringWorker = start('Worker', workerPort, monitoringEnv, 'Worker-monitoring-restarted')
+      await checkHttp('http://127.0.0.1:' + workerPort + '/health')
+    },
+  })
+  await proveAuthority({ berthApi, publicationId:publishId, port:Number(directPort) })
+  await owner.page.reload()
   await stop(registryWorker, 'SIGTERM')
   console.log(`${provider}: Harbor registry draft, approved preview, provider failures, stale scope, tenant isolation and assigned projects passed against the controlled provider.`)
   await member.getByRole('button', { name: 'Edit access' }).click()
@@ -1494,6 +1541,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await access(resolve(buildWorkspace, 'verified-image.tar'))
   console.log(`${provider}: a standalone runner prepared the plan, reused the completed result, and produced a verified image archive.`)
 } finally {
+  dispatchGate?.close()
   feed?.close()
   await browser?.close()
   for (const child of services) await stop(child, 'SIGKILL')

@@ -1,0 +1,129 @@
+{
+  "release": "880a331020c89b3213c4f47b4382c5a85d81088d",
+  "proofSource": "project-publication",
+  "httpPath": "/demo/hello",
+  "executionId": "1ba1c5dd-19f3-2a3c-73ce-fb09c702e4c9",
+  "fingerprint": "sha256:33991dd83891a6e4e994083cf0a2dbbe66ef42a11b25424966d2de61e1e4958e",
+  "monitor": {
+    "id": "dc3294d9cbe39942f183f70f10628dea66866d547a41735d236b2867586b457b",
+    "created": "2026-12-02T20:52:35.099150321Z",
+    "startedAt": "2026-12-02T20:52:35.197989759Z",
+    "restarts": 0,
+    "state": "running"
+  },
+  "monitorCreateEvents": [
+    "dc3294d9cbe39942f183f70f10628dea66866d547a41735d236b2867586b457b"
+  ],
+  "monitorActionBefore": {
+    "id": "monitor",
+    "state": "Succeeded",
+    "providerId": "dc3294d9cbe39942f183f70f10628dea66866d547a41735d236b2867586b457b",
+    "detail": null,
+    "attempts": 1,
+    "completedUtc": "2026-12-02T20:52:35.3249601"
+  },
+  "monitorActionAfter": {
+    "id": "monitor",
+    "state": "Succeeded",
+    "providerId": "dc3294d9cbe39942f183f70f10628dea66866d547a41735d236b2867586b457b",
+    "detail": null,
+    "attempts": 1,
+    "completedUtc": "2026-12-02T20:52:35.3249601"
+  },
+  "retainedVolumes": {
+    "history": {
+      "name": "pb-ddf30b2ac248e0e2a07486e0ba3b10bc-history",
+      "created": "2026-12-02T20:52:26Z",
+      "driver": "local",
+      "claim": "4a0b4643-a3d2-4c29-b722-f396272f6b51"
+    },
+    "binding": {
+      "name": "pb-ddf30b2ac248e0e2a07486e0ba3b10bc-binding",
+      "created": "2026-12-02T20:52:33Z",
+      "driver": "local",
+      "claim": "12738d49-a0c7-4baf-8070-f075b4677b02"
+    }
+  },
+  "sampleBefore": {
+    "id": 1,
+    "observed": "2026-12-02T20:52:35.721846+00:00",
+    "status": 503
+  },
+  "sampleAfter": {
+    "id": 1,
+    "observed": "2026-12-02T20:52:35.721846+00:00",
+    "status": 503
+  },
+  "timeline": [
+    {
+      "point": "Application stopped",
+      "state": "Failed",
+      "connection": {
+        "id": "connect",
+        "state": "Failed",
+        "providerId": null,
+        "detail": "The application is stopped. Start the reviewed instance, then reconcile and resume.",
+        "attempts": 1,
+        "completedUtc": null
+      },
+      "relayId": null,
+      "monitorId": "dc3294d9cbe39942f183f70f10628dea66866d547a41735d236b2867586b457b",
+      "monitorCreateCount": 1,
+      "relayCreateCount": 0
+    },
+    {
+      "point": "Worker restarted, owner signed in again",
+      "state": "Failed",
+      "connection": {
+        "id": "connect",
+        "state": "Failed",
+        "providerId": null,
+        "detail": "The application is stopped. Start the reviewed instance, then reconcile and resume.",
+        "attempts": 1,
+        "completedUtc": null
+      },
+      "relayId": null,
+      "monitorId": "dc3294d9cbe39942f183f70f10628dea66866d547a41735d236b2867586b457b",
+      "monitorCreateCount": 1,
+      "relayCreateCount": 0
+    },
+    {
+      "point": "Relay created, acknowledgement lost",
+      "state": "Uncertain",
+      "connection": {
+        "id": "connect",
+        "state": "Uncertain",
+        "providerId": null,
+        "detail": "The target did not confirm the outcome. Reconcile before retrying.",
+        "attempts": 2,
+        "completedUtc": null
+      },
+      "relayId": "558edd2293bb75a62bce4659a82a56fe27ef4a5a0a6e10150bced6598c0ebf24",
+      "monitorId": "dc3294d9cbe39942f183f70f10628dea66866d547a41735d236b2867586b457b",
+      "monitorCreateCount": 1,
+      "relayCreateCount": 1
+    },
+    {
+      "point": "Reconciled",
+      "state": "Succeeded",
+      "connection": {
+        "id": "connect",
+        "state": "Succeeded",
+        "providerId": "558edd2293bb75a62bce4659a82a56fe27ef4a5a0a6e10150bced6598c0ebf24",
+        "detail": null,
+        "attempts": 2,
+        "completedUtc": "2026-12-02T20:53:06.8377241"
+      },
+      "relayId": "558edd2293bb75a62bce4659a82a56fe27ef4a5a0a6e10150bced6598c0ebf24",
+      "monitorId": "dc3294d9cbe39942f183f70f10628dea66866d547a41735d236b2867586b457b",
+      "monitorCreateCount": 1,
+      "relayCreateCount": 1
+    }
+  ],
+  "availabilityAfter": {
+    "state": "Up",
+    "observedAt": "2026-12-02T20:53:05.727455+00:00",
+    "httpStatus": 200,
+    "connection": null
+  }
+}

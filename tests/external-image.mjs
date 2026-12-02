@@ -94,5 +94,6 @@ export async function proveExternalImage({ owner, other, portalUrl, repositoryHo
     assert.equal(new URL(page.url()).searchParams.get('launch'), run.launch.id)
     assert.equal((await other.context.request.get(root + '/berth/launches/' + run.launch.id)).status(), 404)
     console.log('External OCI: authorized registry image, explicit digest review, HTTP, logs, restart, removal and cross-organization isolation passed.')
+    return resolution.request().postDataJSON()
   } finally { await page.close() }
 }
