@@ -16,6 +16,7 @@ import { proveExternalImage } from './external-image.mjs'
 import { proveHostedBerth } from './hosted-berth.mjs'
 import { checkBusinessMap } from './business-map.mjs'
 import { checkDeploymentPreviewBrowser } from './deployment-preview-browser.mjs'
+import { publishDrill, proveOrchardSeverity } from './orchard-severity-views.mjs'
 import { proveConnectedServiceRuns } from './connected-service-runs.mjs'
 import { checkDeploymentPreviewApi } from './deployment-preview-api.mjs'
 import { checkSystemManagement } from './system-management.mjs'
@@ -488,6 +489,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     await proveOwnerRecordReview({page:ownerReview,owner,portalUrl,observation})
     await proveConnectedServiceViews({page:memberReview,portalUrl,
       organization:developer.project.organizationId,project:developer.project.id,observation,directory})
+    const drill = JSON.parse(await readFile(new URL('../docs/reviews/orchard-severity/observation.json', import.meta.url), 'utf8'))
+    const scope = {portalUrl, organization:developer.project.organizationId, project:developer.project.id, drill}
+    await publishDrill({page:ownerReview, ...scope, expectedStatus:201})
+    await proveOrchardSeverity({page:memberReview, ...scope, legacy:observation, directory})
   } finally { await Promise.all([ownerReview.close(),memberReview.close()]) }
   if (process.argv.includes('--connected-services')) break qualification
   await provePortalWorld(developer.context, developer.project, portalUrl)

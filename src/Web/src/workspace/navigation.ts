@@ -33,7 +33,7 @@ export function isPreviewView(view: string | null) {
   return view === 'deployment-preview' || view === 'harbor-change-preview'
 }
 export type WorkspaceLocation = {
-  view: WorkspaceView; observation?: string; service?: string; catalog?: 'applications'; template?: 'orchard-core'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }; preview?: PreviewLocation
+  view: WorkspaceView; observation?: string; service?: string; heartbeat?: string; catalog?: 'applications'; template?: 'orchard-core'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }; preview?: PreviewLocation
 }
 
 export function isProjectView(view: WorkspaceView): view is ProjectView {
@@ -62,7 +62,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
       environment: query.get('previewEnv') ?? undefined, application: query.get('previewApplication') ?? undefined,
       execution: query.get('execution') ?? undefined, monitor: query.get('previewMonitor') ?? undefined, fingerprint: query.get('reviewedPlan') ?? undefined,
     } }),
-    ...(isConnectedView(view) && { observation: query.get('observation') ?? undefined, service: query.get('service') ?? undefined }),
+    ...(isConnectedView(view) && { observation: query.get('observation') ?? undefined, service: query.get('service') ?? undefined, heartbeat: query.get('heartbeat') ?? undefined }),
     deployment: view === 'blueprint' ? query.get('deployment') ?? undefined : undefined,
     ...(view === 'harbor-review' && { harbor: readHarborLocation(query) }),
     ...(view === 'deployments' && { harbor: { launch: query.get('launch') ?? undefined, berthTab: query.get('berthTab') === 'history' ? 'history' : undefined } }),
@@ -101,6 +101,7 @@ export function workspaceHref(route: WorkspaceLocation) {
   if (isConnectedView(route.view)) {
     if (route.observation) query.set('observation', route.observation)
     if (route.service) query.set('service', route.service)
+    if (route.heartbeat !== undefined) query.set('heartbeat', route.heartbeat)
   }
   if (route.operation) query.set('operation', route.operation)
   if (route.view === 'blueprint' && route.deployment) query.set('deployment', route.deployment)

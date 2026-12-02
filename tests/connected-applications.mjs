@@ -20,6 +20,7 @@ const images = {
   kuma: { amd64: 'sha256:42cb991ea7745dfe700576731794746bc625b7a694ebd2eb0c7e75cd3c120a2f',
     arm64: 'sha256:40531fec1d263ba23e07325de2fe32a21a9631e058e2393de9afd5f92a0dacc7' }
 }
+const severity = process.argv.includes('--severity')
 const id = randomUUID()
 const startedUtc = new Date().toISOString()
 const route = '/health/live'
@@ -55,6 +56,22 @@ function replacement(original, next) {
   assert.notEqual(next.container,original.container)
   for (const key of ['image','imageId','volume','volumeCreated']) assert.equal(next[key],original[key])
   return {image:original.image,before:original.container,after:next.container,volume:original.volume}
+}
+async function directBlog(url, site) {
+  let response
+  try {
+    response = await fetch(url,{headers:{Connection:'close'},redirect:'manual',signal:AbortSignal.timeout(5000)})
+  } catch (error) {
+    // Count only a connection refusal/reset before HTTP headers. Invalid URLs, malformed HTTP,
+    // a timeout, or a failed response body do not establish this stopped-process observation.
+    if (['ECONNREFUSED','ECONNRESET'].includes(error.cause?.code) ||
+        (error.cause?.code === 'UND_ERR_SOCKET' && error.cause.socket?.bytesRead === 0)) return 'Unreachable'
+    throw error
+  }
+  assert.equal(response.status,200,'Direct Blog GET received a different HTTP response')
+  const title = (await response.text()).match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
+  assert.ok(title?.includes(site),'Direct Blog GET did not return this run’s site title')
+  return 'TitleVerified'
 }
 const mount = (name, path, ro = false) => ['--mount', 'type=volume,source=' + name + ',target=' + path + (ro ? ',readonly' : '')]
 async function until(label, action, timeout = 120000) {
@@ -189,15 +206,65 @@ try {
   await page.getByRole('cell',{name:'Down',exact:true}).first().waitFor()
   await captureDashboard('monitor-recovered.png','Up','200 - OK')
   await writeFile(new URL('receipt.json',evidence),JSON.stringify({platform:'linux/'+arch,orchardPlatform:'linux/amd64',images:{postgres:images.postgres,orchard:images.orchard,kuma:kumaImage,relay:python},tables,heartbeatIds:{up:up.id,down:down.id,recovered:recovered.id,reopened:reopened.id},kumaConfiguration:'upstream dashboard',kumaDatabase:'SQLite',appDatabase:'PostgreSQL'},null,2))
+  let incident
+  if (severity) {
+    const [{intervalSeconds}] = JSON.parse(historySql('SELECT interval AS intervalSeconds FROM monitor WHERE id=1'))
+    assert.equal(intervalSeconds,20)
+    const containerId = services.orchard.after
+    const inspect = () => docker(['inspect','--format','{{.Id}} {{.State.Status}}',containerId])
+    const runningUrl = endpoint()
+    assert.equal(inspect(),containerId + ' running')
+    assert.equal(await directBlog(runningUrl,site),'TitleVerified')
+    const [baseline] = rows('ORDER BY id DESC LIMIT 1')
+    assert.ok(baseline.id >= reopened.id && baseline.status === 1)
+
+    async function corroborate(row, expectedState, url) {
+      const [actualId,containerState] = inspect().split(' ')
+      assert.equal(actualId,containerId)
+      assert.equal(containerState,expectedState)
+      const blog = await directBlog(url,site)
+      assert.equal(blog,expectedState === 'running' ? 'TitleVerified' : 'Unreachable')
+      const checkedUtc = new Date().toISOString()
+      const elapsed = Date.parse(checkedUtc) - Date.parse(row.observedUtc)
+      assert.ok(elapsed >= 0 && elapsed <= intervalSeconds * 2000,'Docker and Blog checks must be within two Kuma intervals')
+      return {id:row.id,status:row.status === 1 ? 'Up' : 'Down',observedUtc:row.observedUtc,checkedUtc,containerId,containerState,blog}
+    }
+
+    // Only the disposable post-replacement Orchard process is terminated. Kuma and the
+    // existing relay keep running while the operator expectation remains Running.
+    docker(['kill','--signal','KILL',containerId])
+    const first = await until('first real Down after Orchard process exit',() =>
+      rows('AND id > ' + baseline.id + ' AND status=0 ORDER BY id LIMIT 1')[0])
+    const warning = await corroborate(first,'exited',runningUrl)
+    await captureDashboard('incident-first-down.png','Down','Request failed with status code 503')
+    const second = await until('consecutive Kuma heartbeat',() => rows('AND id > ' + first.id + ' ORDER BY id LIMIT 1')[0])
+    assert.equal(second.id,first.id + 1)
+    assert.equal(second.status,0)
+    assert.ok(Date.parse(second.observedUtc) - Date.parse(first.observedUtc) <= intervalSeconds * 2000)
+    const critical = await corroborate(second,'exited',runningUrl)
+    await captureDashboard('incident-second-down.png','Down','Request failed with status code 503')
+
+    // Rejoin the restarted Orchard instance’s network namespace using the original relay.
+    docker(['stop','-t','1',origin])
+    docker(['start',containerId])
+    docker(['start',origin])
+    await siteReady()
+    const restored = await observed(1,second.id)
+    assert.equal(restored.id,second.id + 1,'Recovery requires the next real heartbeat after the two failures')
+    const recovery = await corroborate(restored,'running',endpoint())
+    await captureDashboard('incident-up.png','Up','200 - OK')
+    assert.deepEqual(rows('AND id IN (' + [first.id,second.id,restored.id].join(',') + ') ORDER BY id'),[first,second,restored])
+    incident = {kind:'ProcessExitDrill',desiredState:'Running',intervalSeconds,samples:[warning,critical,recovery]}
+  }
   const completedUtc = new Date().toISOString()
   let previous = startedUtc
-  for (const heartbeat of heartbeats) {
+  for (const heartbeat of [...heartbeats,...(incident?.samples ?? [])]) {
     assert.equal(new Date(heartbeat.observedUtc).toISOString(),heartbeat.observedUtc)
     assert.ok(heartbeat.observedUtc > previous && heartbeat.observedUtc <= completedUtc,'Kuma observation outside its run interval')
     previous = heartbeat.observedUtc
   }
-  await writeFile(new URL('observation.json',evidence),JSON.stringify({schemaVersion:1,runId:id,startedUtc,completedUtc,platform,
-    services,route,tablesBefore:tables,tablesAfter,heartbeats},null,2))
+  await writeFile(new URL('observation.json',evidence),JSON.stringify({schemaVersion:severity ? 2 : 1,runId:id,startedUtc,completedUtc,platform,
+    services,route,tablesBefore:tables,tablesAfter,heartbeats,...(incident ? {incident} : {})},null,2))
   console.log('Kuma recorded UP, DOWN and UP through the selected endpoint. Replacements retained the Blog, PostgreSQL tables and Kuma history.',evidence.pathname)
 } finally {
   await browser?.close()

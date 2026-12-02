@@ -70,6 +70,116 @@ export async function proveConnectedServiceRuns({owner, developer, outsider, por
   assert.deepEqual(await (await read(outsider,other)).json(),[])
   assert.equal((await read(outsider,other+'/'+runId)).status(),404)
   assert.equal((await record(owner,observation,other)).status(),404)
+  await proveImpact({owner,developer,outsider,root,other,observation,record,read})
   console.log('Connected-service observations: strict schema, immutable concurrent replay, conflicts, owner/CSRF checks and organization-scoped member reads passed.')
   return observation
+}
+
+async function proveImpact({owner,developer,outsider,root,other,observation,record,read}) {
+  const {runId} = observation
+  const exact = root + '/' + runId
+  assert.equal((await fetch(exact+'/impact')).status,401)
+  assert.equal((await read(developer,root+'/'+randomUUID()+'/impact')).status(),404)
+  assert.equal((await read(outsider,exact+'/impact')).status(),404)
+  assert.equal((await read(outsider,other+'/'+runId+'/impact')).status(),404)
+
+  const impact = async id => {
+    const response = await read(developer,root+'/'+id+'/impact')
+    assert.equal(response.status(),200)
+    assert.match(response.headers()['cache-control'],/no-store/)
+    return response.json()
+  }
+  const bytes = await (await read(developer,exact)).body()
+  // Version 1 used this field order and the System.Text.Json escaping of the signed UTC offset.
+  assert.equal(bytes.toString('utf8'),JSON.stringify(observation).replaceAll('+','\\u002B'))
+  const original = await impact(runId)
+  assert.equal(original.runId,runId)
+  assert.equal(original.completedUtc,observation.completedUtc)
+  assert.deepEqual(original.events.map(e => e.heartbeatId),observation.heartbeats.map(row => row.id))
+  assert.deepEqual(original.events.map(e => e.severity),['Available','Expected stop','Available','Available'])
+  assert.deepEqual(original.events.map(e => e.relationships.http.severity),['Available','Expected stop','Available','Available'])
+  for (const e of original.events) {
+    assert.equal(e.checkedUtc,null)
+    assert.match(e.readiness,/Unknown/)
+  }
+  assert.equal((await record(owner,{...observation,incident:null})).status(),400)
+  assert.equal((await record(owner,{...observation,incident:{}})).status(),400)
+  assert.deepEqual(await (await record(owner,observation)).body(),bytes)
+  assert.deepEqual(await (await read(developer,exact)).body(),bytes)
+
+  const at = seconds => new Date(Date.parse(observation.startedUtc) + Math.round(seconds*1000)).toISOString()
+  function drill() {
+    const r=structuredClone(observation)
+    r.schemaVersion=2
+    r.runId=randomUUID()
+    for (const item of Object.values(r.services)) item.volume=item.volume.replace(runId,r.runId)
+    r.completedUtc=at(200)
+    r.incident={kind:'ProcessExitDrill',desiredState:'Running',intervalSeconds:20,samples:[20,40,120].map((s,i) => ({
+      id:10+i,status:i===2?'Up':'Down',observedUtc:at(s),checkedUtc:at(s+1),containerId:r.services.orchard.after,
+      containerState:i===2?'running':'exited',blog:i===2?'TitleVerified':'Unreachable',
+    }))}
+    return r
+  }
+  for (const change of [
+    (i,s) => {i.kind='Other'}, (i,s) => {i.desiredState='Stopped'}, (i,s) => {i.intervalSeconds=60},
+    (i,s) => {s.pop()}, (i,s) => {s[0].id=-1}, (i,s) => {s[1].id=s[0].id},
+    (i,s) => {s[0].containerId=observation.services.orchard.before}, (i,s) => {s[0].blog='secret'},
+    (i,s) => {s[0].notes='unrecognized'}, (i,s) => {s[2].status='Down'},
+    (i,s) => {s[0].observedUtc=at(0)}, (i,s) => {s[1].checkedUtc=at(39)},
+    (i,s) => {s[0].checkedUtc=at(100)}, (i,s) => {s[2].checkedUtc=at(201)},
+  ]) {
+    const r=drill()
+    change(r.incident,r.incident.samples)
+    assert.equal((await record(owner,r)).status(),400)
+  }
+
+  async function replay(change) {
+    const r=drill()
+    change?.(r.incident.samples)
+    const saved=await record(owner,r)
+    assert.equal(saved.status(),201)
+    const bytes=await saved.body()
+    assert.deepEqual(JSON.parse(bytes),r)
+    assert.deepEqual(await (await record(owner,r)).body(),bytes)
+    const projection=await impact(r.runId)
+    assert.deepEqual(projection.events.slice(0,4),original.events)
+    assert.deepEqual(await (await read(developer,root+'/'+r.runId)).body(),bytes)
+    assert.deepEqual(projection.events.map(e=>e.heartbeatId),[...r.heartbeats,...r.incident.samples].map(s=>s.id))
+    for (const e of projection.events) {
+      assert.equal(e.services.orchard.severity,e.severity)
+      assert.equal(e.services.postgres.severity,'Unknown')
+      assert.equal(e.relationships.database.severity,'Unknown')
+      assert.equal(e.services.kuma.severity,'Reporting')
+    }
+    const incidentEvents=projection.events.slice(4)
+    for (const [i,e] of incidentEvents.entries()) {
+      assert.equal(e.checkedUtc,r.incident.samples[i].checkedUtc)
+      assert.equal(e.observedUtc,r.incident.samples[i].observedUtc)
+    }
+    return incidentEvents
+  }
+  const qualified=await replay()
+  assert.deepEqual(qualified.map(e=>e.severity),['Warning','Critical','Recovered'])
+  assert.deepEqual(qualified.map(e=>e.relationships.http.severity),['Degraded','Degraded','Available'])
+  assert.match(qualified[2].readiness,/verified the Blog title/)
+  const boundary=await replay(s=>{s[1].observedUtc=at(60);s[1].checkedUtc=at(100)})
+  assert.equal(boundary[1].severity,'Critical')
+  for (const [change,detail] of [
+    [s=>{s[1].id++;s[2].id+=2},/gap/i],
+    [s=>{s[1].observedUtc=at(60.001);s[1].checkedUtc=at(61)},/gap/i],
+    [s=>{s[1].checkedUtc=at(80.001)},/stale/i],
+    [s=>{s[0].checkedUtc=at(41);s[1].checkedUtc=at(42)},/after this heartbeat/i],
+  ]) {
+    const events=await replay(change)
+    assert.equal(events[1].severity,'Warning')
+    assert.match(events[1].freshness,detail)
+  }
+  const mixed=await replay(s=>{s[0].containerState='running';s[2].blog='Unreachable'})
+  assert.equal(mixed[1].severity,'Warning')
+  assert.equal(mixed[2].severity,'Available')
+  assert.match(mixed[2].readiness,/could not reach/)
+  const late=await replay(s=>{s[2].checkedUtc=at(160.001)})
+  assert.equal(late[2].severity,'Available')
+  assert.match(late[2].readiness,/Unknown/)
+  console.log('Connected-service impact: planned stop, critical threshold, gaps, stale and subsequent evidence, independent recovery, and tenant-scoped immutable replay passed.')
 }
