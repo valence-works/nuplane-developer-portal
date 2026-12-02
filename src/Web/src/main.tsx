@@ -110,7 +110,7 @@ function App() {
     view, organization: organization?.id, project: project?.id,
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
     environment: locationState.environment,
-    harbor: view === 'harbor-review' ? locationState.harbor : undefined,
+    harbor: view === 'harbor-review' || view === 'deployments' ? locationState.harbor : undefined,
   }
 
   const resourceView = view in resourceSections ? view as ResourceView : undefined
@@ -120,7 +120,8 @@ function App() {
     {projectContext && !project && (locationState.project || unavailableOrganization) && <p className="notice" role="status">This project is unavailable.</p>}
     {organization && view === 'world' ? <Suspense fallback={<p role="status">Opening World…</p>}>
       <World key={organization.id + session.subject} organization={organization} projects={organizationProjects} subject={session.subject} route={route} navigate={navigate}/>
-    </Suspense> : organization && view === 'deployments' ? <Suspense fallback={<p role="status">Opening organization deployments…</p>}>
+    </Suspense> : unavailableOrganization && view === 'deployments' ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access to inspect its deployments.</EmptyState>
+    : organization && view === 'deployments' ? <Suspense fallback={<p role="status">Opening organization deployments…</p>}>
       <OrganizationBerth key={organization.id + session.subject} organization={organization} subject={session.subject} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><IngredientCatalog/></Suspense>
     : organization && project && view === 'harbor-review' ? <Suspense fallback={<p role="status">Opening Harbor…</p>}>

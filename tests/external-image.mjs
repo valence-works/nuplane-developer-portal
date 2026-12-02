@@ -12,6 +12,12 @@ export async function proveExternalImage({ owner, other, portalUrl, repositoryHo
   })
   try {
     assert.equal((await other.context.request.get(root + '/sources')).status(), 404)
+    const denied = await other.context.newPage()
+    try {
+      await denied.goto(portalUrl + '/?' + new URLSearchParams({ view: 'deployments', organization: org }))
+      await denied.getByRole('heading', { name: 'Organization unavailable' }).waitFor()
+      assert.equal(await denied.getByRole('region', { name: 'Organization deployments' }).count(), 0)
+    } finally { await denied.close() }
     const sourceResponse = await owner.context.request.get(root + '/sources')
     assert.equal(sourceResponse.status(), 200)
     const available = await sourceResponse.json()
