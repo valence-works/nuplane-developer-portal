@@ -70,7 +70,7 @@
 .workshop-board[data-plan='working'] .workshop-route i:nth-child(1),
 .workshop-board[data-build='working'] .workshop-route i:nth-child(2),
 .workshop-board[data-publish='working'] .workshop-route i:nth-child(3),
-.workshop-board .workshop-route i:is([data-berth='Pulling'], [data-berth='Starting'], [data-berth='Stopping']) {
+.workshop-board .workshop-route i:is([data-berth='Pulling'], [data-berth='Creating'], [data-berth='Starting'], [data-berth='Stopping'], [data-berth='Removing']) {
   opacity: 1;
   background: repeating-linear-gradient(to right, #ffe7a4 0 7px, transparent 7px 14px);
   animation: workshop-route-transfer 620ms steps(7) infinite;
@@ -275,7 +275,7 @@ button.workshop-station[data-drop-active='true'] {
   opacity: 1;
 }
 
-.workshop-berth[data-occupied='true'] .workshop-sign {
+.workshop-berth[data-status='Running'] .workshop-sign {
   border-color: #397953;
   background: #d7f3df;
 }

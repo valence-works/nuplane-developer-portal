@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } fr
 import { useWorkshopSelection } from './workshopSelection'
 import type { Operation, Project } from '../api'
 import { stageLabels, type Connection } from './LiveWork'
-import { berthLabel, BerthInspector, CargoYard, imageDragType, useLocalBerth, type CargoReviewTarget } from './WorkshopCargo'
+import { berthLabel, berthReserved, BerthInspector, CargoYard, imageDragType, useLocalBerth, type CargoReviewTarget } from './WorkshopCargo'
 import './release-workshop.css'
 
 const packageDragType = 'application/x-nuplane-workshop-package'
@@ -73,7 +73,7 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
   const instructionsId = useId()
   const runtime = useLocalBerth(base, token)
   const berth = runtime.state?.run
-  const berthOccupied = berth?.status === 'Running' || berth?.status === 'Pulling' || berth?.status === 'Starting' || berth?.status === 'Stopping'
+  const berthOccupied = berthReserved(berth)
 
   useEffect(() => {
     if (!inspector) return
@@ -174,7 +174,7 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
         if (!dockLocked && files?.length) choose(files, false)
         event.currentTarget.value = ''
       }} />
-      <div className="workshop-route" aria-hidden="true"><i /><i /><i /><i data-berth={berth?.status} /></div>
+      <div className="workshop-route" aria-hidden="true"><i /><i /><i /><i data-berth={runtime.error ? undefined : berth?.status} /></div>
       <button type="button" className="workshop-station workshop-dock"
         disabled={dockLocked} draggable={Boolean(archive) && !dockLocked} data-staged={Boolean(archive)}
         data-drop-active={target === 'dock'} aria-label={archive ? 'Change NuGet package' : 'Choose NuGet package'}
@@ -249,7 +249,7 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
           <button type="button" className="workshop-map-link" onClick={() => openInspector('cargo')}>View images</button>
         </div>
       </div>
-      <div className="workshop-station workshop-berth" data-occupied={Boolean(berthOccupied)}
+      <div className="workshop-station workshop-berth" data-occupied={Boolean(berth?.containerId)} data-status={runtime.error ? 'stale' : berth?.status}
         data-compatible={inspector === 'cargo' && compatibleTarget}
         onDragOver={event => {
           if (reviewTarget.current && event.dataTransfer.types.includes(imageDragType)) {
@@ -268,7 +268,7 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
         </div>
         <div className="workshop-sign">
           <strong>Berth</strong>
-          <small role="status">{runtime.error ? 'Runtime unavailable' : runtime.state?.enabled === false ? 'Local Docker' : berthLabel(berth)}</small>
+          <small role="status">{runtime.error ? 'Runtime unavailable' : !runtime.state ? 'Connecting…' : !runtime.state.enabled ? 'Local Docker unavailable' : berth?.status === 'Removed' ? 'Empty' : berthLabel(berth)}</small>
           <button type="button" className="workshop-map-link" onClick={() => openInspector('berth')}>Inspect berth</button>
         </div>
       </div>
@@ -301,7 +301,7 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
       {inspector === 'cargo' ? <CargoYard project={project} selection={selection} update={update}
         targetRef={reviewTarget} onTargetReady={setCompatibleTarget} base={base} releaseAction={releaseAction}
         newestPublication={operation?.kind === 'Publish' && operation.status === 'Succeeded' ? operation.id : undefined}
-        canLaunch={Boolean(runtime.state?.enabled && runtime.state.canManage)} berthOccupied={Boolean(berthOccupied)}
+        canLaunch={Boolean(!runtime.error && runtime.state?.enabled && runtime.state.canManage && runtime.state.canLaunchHere)} berthOccupied={Boolean(berthOccupied)}
         launchBusy={runtime.busy} onLaunch={async draft => {
           const accepted = await runtime.launch(draft)
           if (accepted) setInspector('berth')

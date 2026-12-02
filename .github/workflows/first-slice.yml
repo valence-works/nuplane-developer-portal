@@ -22,6 +22,8 @@ jobs:
         with:
           node-version: '22'
       - run: dotnet build Nuplane.Portal.slnx
+      - run: node tests/berth-lifecycle.mjs
+        if: matrix.database == 'Sqlite'
       - run: npm ci && npm run build
         working-directory: src/Web
       - run: npx playwright install --with-deps chromium
