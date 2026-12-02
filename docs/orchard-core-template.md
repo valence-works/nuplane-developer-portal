@@ -16,6 +16,8 @@ Packboat’s Marketplace template runs Orchard Core CMS 3.0.1 on the existing lo
 
 The template imports the upstream release through Docker Hub. The Orchard Core repository uses the BSD 3-Clause license. The pinned image also contains upstream dependencies, including the .NET runtime. [Release](https://github.com/OrchardCMS/OrchardCore/releases/tag/v3.0.1) · [Publication workflow](https://github.com/OrchardCMS/OrchardCore/blob/v3.0.1/.github/workflows/release_ci.yml) · [Publisher Dockerfile](https://github.com/OrchardCMS/OrchardCore/blob/v3.0.1/Dockerfile-CI) · [Orchard Core license](https://github.com/OrchardCMS/OrchardCore/blob/v3.0.1/LICENSE).
 
+The Marketplace review and retained deployment journal now include the versioned template contract fingerprint. [Template contract and compatibility](deployment-template-contract.md)
+
 ## First launch
 
 Review shows whether confirmation will create storage or reuse a retained volume. Only an authorized organization manager can confirm. Open the loopback endpoint once the process runs and enter the site name, time zone and initial administrator credentials in Orchard's setup form. The password goes directly to Orchard. [Setup module](https://docs.orchardcore.net/en/stable/reference/modules/Setup/) · [Blog recipe](https://github.com/OrchardCMS/OrchardCore/blob/v3.0.1/src/OrchardCore.Themes/TheBlogTheme/Recipes/blog.recipe.json).

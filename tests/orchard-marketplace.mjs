@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { createHash, randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { completeOrchardSetup } from './orchard-setup.mjs'
 import { resolve } from 'node:path'
 
@@ -11,6 +13,25 @@ export async function proveOrchardMarketplace({ owner, other, portalUrl, provide
   assert.equal(infoResponse.status(), 200)
   const info = await infoResponse.json()
   assert.equal(info.storageState, 'New')
+  const manifest = await readFile(new URL('../src/Persistence/Templates/orchard-core-3.0.1.json', import.meta.url))
+  const contractDigest = 'sha256:' + createHash('sha256').update(manifest).digest('hex')
+  assert.deepEqual(info.contract, JSON.parse(manifest))
+  assert.equal(info.contractDigest, contractDigest)
+  assert.equal(info.contractAvailable, true)
+  assert.equal((await other.context.request.get(root + '/templates')).status(), 404)
+  assert.equal((await owner.context.request.get(root + '/templates/missing')).status(), 404)
+  const catalog = await (await owner.context.request.get(root + '/templates')).json()
+  assert.deepEqual(catalog.find(t => t.id === info.id), { id: info.id, name: info.name, version: info.version, schemaVersion: 1, contractDigest })
+  const before = await (await owner.context.request.get(root + '/berth/launches')).json()
+  for (const stale of [{ version: '0.1', contractDigest }, { version: info.version, contractDigest: info.digest }, { version: info.version }]) {
+    const response = await owner.context.request.post(descriptor + '/review', { headers: { 'X-CSRF': owner.csrfToken },
+      data: { id: randomUUID(), name: 'Stale template review', ...stale } })
+    assert.equal(response.status(), 409)
+    assert.match((await response.json()).error, /template version or contract digest changed/)
+  }
+  const after = await (await owner.context.request.get(root + '/berth/launches')).json()
+  assert.deepEqual(after.map(record => record.run.launch.id), before.map(record => record.run.launch.id))
+  assert.equal(docker('volume', 'ls', '-q', '--filter', 'name=^' + info.volumeName + '$'), '')
   const page = await owner.context.newPage()
   await page.setViewportSize({width:1440, height:960})
   const writes = []
@@ -25,6 +46,7 @@ export async function proveOrchardMarketplace({ owner, other, portalUrl, provide
     await detail.getByText(info.databasePath, { exact:true }).waitFor()
     await page.reload()
     await detail.getByText(info.digest, { exact:true }).waitFor()
+    await detail.getByText(contractDigest, { exact:true }).waitFor()
     const button = detail.getByRole('button', { name:'Review Orchard deployment' })
     assert.deepEqual(writes, [])
     if (!info.compatible) {
@@ -40,7 +62,12 @@ export async function proveOrchardMarketplace({ owner, other, portalUrl, provide
     assert.equal(docker('volume', 'ls', '-q', '--filter', 'name=^' + info.volumeName + '$'), '')
     const resolution = await resolving
     const reviewedDraft = { ...resolution.request().postDataJSON(), review: await resolution.json(), containerPort: info.containerPort, appPath: info.appPath }
-    for (const edit of [{ name: 'Updated site' }, { containerPort: info.containerPort + 1 }]) {
+    assert.equal(reviewedDraft.version, info.version)
+    assert.equal(reviewedDraft.contractDigest, contractDigest)
+    assert.equal(reviewedDraft.review.template.contractDigest, contractDigest)
+    assert.equal(reviewedDraft.review.template.schemaVersion, 1)
+    const alteredReview = { ...reviewedDraft.review, template: { ...reviewedDraft.review.template, contractDigest: info.digest } }
+    for (const edit of [{ name: 'Updated site' }, { containerPort: info.containerPort + 1 }, { review: alteredReview }]) {
       const altered = await owner.context.request.post(root + '/berth', { headers: { 'X-CSRF': owner.csrfToken }, data: { ...reviewedDraft, ...edit } })
       assert.equal(altered.status(), 400)
       assert.match((await altered.json()).error, /inputs changed/)
