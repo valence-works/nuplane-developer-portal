@@ -1,5 +1,7 @@
 # Expandable Harbor districts
 
+**Historical study.** The measurements below describe the first Artisan Harbor milestone. The Connected Harbor adds separate organization-scoped service and environment identities and explicit associations to projects. A personal World island can still open a project without becoming a shared environment. [Identity decision](../product/decisions/0002-system-identities.md) · [Implementation checkpoint](../product/checkpoint.md)
+
 **Keep the street small as project inventory grows.** Two physical Workshops can identify two projects. A searchable directory opens every additional visible project by ID. The next useful facility detail is the set of consumers of an assigned package feed. Two real projects in the same organization already share one. [District issue](https://github.com/valence-works/packboat/issues/24)
 
 ## What the walkthrough established

@@ -1,6 +1,6 @@
 # Constructing Artisan Harbor
 
-**Spike decision.** Build a small harbor and an expanded harbor from the same world coordinates, terrain pieces and facility prefabs. Render textured ground in SVG and keep interactive facilities as native HTML buttons in React. The owner should be able to follow a Workshop door to the quay, recognize the same Berth at three scales, and see a new street join the old one. Visual approval, shared layout persistence and a production renderer decision remain open.
+**Spike decision.** Build a small harbor and an expanded harbor from the same world coordinates, terrain pieces and facility prefabs. Render textured ground in SVG and keep interactive facilities as native HTML buttons in React. The owner should be able to follow a Workshop door to the quay, recognize the same Berth at three scales, and see a new street join the old one. At the time of this spike the scene awaited visual review. The owner subsequently approved the application-wide direction. Shared layout persistence and a production renderer decision remain open. [Approved implementation](../handcrafted-portal/README.md)
 
 ## Implemented in the application review
 
