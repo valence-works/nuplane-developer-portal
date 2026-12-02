@@ -1,0 +1,122 @@
+using System.Net;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Persistence;
+
+namespace Nuplane.Portal;
+
+internal static class OciRuntimeEndpoints
+{
+    // An organization placement has no backing build project. Real project IDs are nonempty.
+    private static readonly Guid Slot = Guid.Empty;
+    private sealed record SelectImage(string SourceId, string Repository, string Reference);
+    private sealed record Confirm(Guid Id, string Name, int? ContainerPort, string? AppPath, OciArtifact? Review);
+    private sealed record LaunchSnapshot(bool IsLatest, BerthRun Run);
+
+    public static void MapOciRuntime(this RouteGroupBuilder api)
+    {
+        var group = api.MapGroup("/orgs/{org:guid}/runtime").AddEndpointFilter(async (context, next) =>
+        {
+            var http = context.HttpContext;
+            http.Response.Headers.CacheControl = "no-store";
+            var org = Guid.Parse((string)http.Request.RouteValues["org"]!);
+            var db = http.RequestServices.GetRequiredService<PortalDb>();
+            var member = await OnboardingEndpoints.MembershipsFor(db, http.User).AsNoTracking()
+                .SingleOrDefaultAsync(m => m.OrganizationId == org, http.RequestAborted);
+            if (member is null) return Results.NotFound();
+            if (!HttpMethods.IsGet(http.Request.Method) && !await http.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(http))
+                return Results.BadRequest(new { error = "Invalid request verification token." });
+            http.Items[typeof(Membership)] = member;
+            try { return await next(context); }
+            catch (InvalidDataException ex) { return Results.Conflict(new { error = ex.Message }); }
+            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { return Results.NotFound(new { error = "The referenced image or configuration is unavailable." }); }
+            catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            { return Results.Conflict(new { error = "The registry did not authorize this repository pull." }); }
+            catch (Exception ex) when (ex is HttpRequestException or CryptographicException || ex is OperationCanceledException && !http.RequestAborted.IsCancellationRequested)
+            { return Results.Json(new { error = "The registry or local Docker target could not be reached with the configured access." }, statusCode: 503); }
+            catch (Exception ex) when (ex is JsonException or KeyNotFoundException or FormatException or InvalidOperationException)
+            { return Results.Conflict(new { error = "The registry returned unsupported image metadata or unavailable credentials." }); }
+        });
+        group.MapGet("/sources", async (Guid org, HttpContext http, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct) =>
+        {
+            var sources = await SourcesAsync(org, runner, db, config, ct);
+            return Results.Ok(new { runner.Enabled, CanManage = BerthEndpoints.CanManage(http), Target = "Local Docker", Berth = "Organization Berth",
+                Sources = sources.Select(s => new { s.Id, s.Name, s.Registry, s.Namespace }) });
+        });
+        group.MapPost("/review", ReviewAsync);
+        group.MapPost("/berth", LaunchAsync);
+        group.MapGet("/berth", (Guid org, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
+            runner.Enabled ? runner.ForwardAsync<BerthState>(org, Slot, HttpMethod.Get, "", null,
+                state => Results.Ok(state with { CanManage = BerthEndpoints.CanManage(http), CanLaunchHere = BerthEndpoints.CanManage(http) }), ct)
+                : Task.FromResult(Results.Ok(new BerthState(false, false, null))));
+        foreach (var command in new[] { "stop", "restart", "remove" })
+            group.MapPost("/berth/{id:guid}/" + command, (Guid org, Guid id, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
+                BerthEndpoints.CanManage(http) ? runner.ForwardAsync<BerthRun>(org, Slot, HttpMethod.Post, $"{id:D}/{command}", null, run => Results.Accepted(value: run), ct)
+                    : Task.FromResult(Results.StatusCode(403)));
+        group.MapGet("/berth/{id:guid}/logs", (Guid org, Guid id, LocalBerthClient runner, CancellationToken ct) =>
+            runner.ForwardAsync<BerthLog>(org, Slot, HttpMethod.Get, $"{id:D}/logs", null, Results.Ok, ct));
+        group.MapGet("/berth/launches", (Guid org, LocalBerthClient runner, CancellationToken ct) =>
+            runner.ForwardAsync<LaunchSnapshot[]>(org, Slot, HttpMethod.Get, "launches", null, Results.Ok, ct));
+        group.MapGet("/berth/launches/{id:guid}", (Guid org, Guid id, LocalBerthClient runner, CancellationToken ct) =>
+            runner.ForwardAsync<LaunchSnapshot>(org, Slot, HttpMethod.Get, $"launches/{id:D}", null, Results.Ok, ct));
+    }
+
+    private static async Task<IResult> ReviewAsync(Guid org, SelectImage draft, HttpContext http, LocalBerthClient runner, OciRegistry registries,
+        PortalDb db, IConfiguration config, IDataProtectionProvider protection, CancellationToken ct)
+    {
+        if (!runner.Enabled) return Results.NotFound();
+        var source = (await SourcesAsync(org, runner, db, config, ct)).FirstOrDefault(s => s.Id == draft.SourceId);
+        if (source is null) return Results.NotFound();
+        if (draft.Repository is null || !source.Contains(draft.Repository) || !OciSources.Reference(draft.Reference))
+            return Results.BadRequest(new { error = "Select a repository inside the authorized namespace and enter a valid tag or SHA-256 digest." });
+        var platform = (await runner.ReadAsync<BerthPlatform>(org, Slot, "platform", ct))?.Platform;
+        if (platform is not ("linux/amd64" or "linux/arm64")) return Results.Conflict(new { error = "A supported local Linux Docker target is required." });
+        var artifact = await registries.ReviewAsync(org, source, draft.Repository, draft.Reference, platform, ct);
+        if (artifact is null) return Results.NotFound(new { error = "The registry has no manifest at this reference." });
+        var ticket = Tickets(org, http, protection).Protect(PortalJson.Encode(artifact), TimeSpan.FromMinutes(30));
+        return Results.Ok(artifact with { Ticket = ticket });
+    }
+
+    private static async Task<IResult> LaunchAsync(Guid org, Confirm input, HttpContext http, PortalDb db, IConfiguration config,
+        LocalBerthClient runner, OciRegistry registries, IDataProtectionProvider protection, CancellationToken ct)
+    {
+        if (!BerthEndpoints.CanManage(http)) return Results.StatusCode(403);
+        if (!runner.Enabled) return Results.NotFound();
+        if (input.Review?.Ticket is not { Length: > 0 and <= 16000 } ticket) return Results.BadRequest(new { error = "Review the image before launching." });
+        var artifact = input.Review with { Ticket = null };
+        try
+        {
+            if (PortalJson.Decode<OciArtifact>(Tickets(org, http, protection).Unprotect(ticket)) != artifact)
+                return Results.BadRequest(new { error = "The reviewed image changed. Review it again." });
+        }
+        catch (CryptographicException) { return Results.BadRequest(new { error = "The review expired or belongs to a different session. Review the image again." }); }
+        var source = (await SourcesAsync(org, runner, db, config, ct)).FirstOrDefault(artifact.Matches);
+        if (source is null) return Results.NotFound();
+        var launch = new BerthLaunch(input.Id, null, input.ContainerPort, input.AppPath, artifact, input.Name);
+        if (!launch.IsValid()) return Results.BadRequest(new { error = "Provide a display name and either no endpoint or a valid port with a root-relative app path." });
+        var image = artifact.Image + "@" + artifact.Digest;
+        if (await runner.ReadAsync<LaunchSnapshot>(org, Slot, $"launches/{input.Id:D}", ct) is { } saved)
+            return saved.IsLatest && saved.Run.Launch == launch && saved.Run.Image == image ? Results.Accepted(value: saved.Run) : Results.Conflict();
+        var access = await registries.OpenAsync(org, source, artifact.Repository, artifact.Digest, ct);
+        return await runner.ForwardAsync<BerthRun>(org, Slot, HttpMethod.Post, "", new BerthRequest(launch, image, access.PullToken),
+            run => Results.Accepted(value: run), ct);
+    }
+
+    private static ITimeLimitedDataProtector Tickets(Guid org, HttpContext http, IDataProtectionProvider provider) =>
+        provider.CreateProtector("packboat.external-oci.review.v1", org.ToString("N"), http.User.FindFirstValue(PortalFeature.IssuerClaim)!,
+            http.User.FindFirstValue("sub")!).ToTimeLimitedDataProtector();
+
+    private static async Task<OciSource[]> SourcesAsync(Guid org, LocalBerthClient runner, PortalDb db, IConfiguration config, CancellationToken ct)
+    {
+        if (!runner.Enabled) return [];
+        var grants = OciSources.For(org, config["Workspace:DevelopmentRegistry"], config).ToArray();
+        if (grants.All(s => s.RegistryId is null)) return grants;
+        var resources = await db.Resources.AsNoTracking().Where(r => r.OrganizationId == org && r.Kind == ResourceKind.Registry)
+            .Select(r => new { r.Id, r.Address }).ToListAsync(ct);
+        return grants.Where(g => g.RegistryId is null || resources.Any(r => r.Id == g.RegistryId && r.Address == g.Registry)).ToArray();
+    }
+}

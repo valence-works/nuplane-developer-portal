@@ -19,7 +19,7 @@ var registry = builder.Configuration["Runner:Registry"]
     ?? throw new InvalidOperationException("Set Runner:Registry to a test registry host and port.");
 builder.Services.AddSingleton(storage);
 builder.Services.AddSingleton(new ImageOperations(storage, registry));
-builder.Services.AddSingleton<LocalBerths>(services => new(storage, registry,
+builder.Services.AddSingleton<LocalBerths>(services => new(storage, registry, builder.Configuration,
     services.GetRequiredService<IHostApplicationLifetime>(), services.GetRequiredService<ILogger<LocalBerths>>()));
 builder.Services.AddSingleton<JobJournal>();
 if (builder.Configuration["Testing:ReleaseVerificationFile"] is { Length: > 0 } verificationFile)
@@ -59,11 +59,12 @@ var berths = app.MapGroup("/berths/{org:guid}/{project:guid}").AddEndpointFilter
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
     });
+berths.MapGet("/platform", async (CancellationToken ct) => Results.Ok(new BerthPlatform(await LocalBerths.PlatformAsync(ct))));
 berths.MapGet("/", async (Guid org, Guid project, LocalBerths service, CancellationToken ct) =>
     Results.Ok(new BerthState(true, true, await service.ReadAsync(org, project, ct))));
 berths.MapPost("/", async (Guid org, Guid project, BerthRequest request, LocalBerths service, CancellationToken ct) =>
 {
-    if (request.Launch is not { } launch || !launch.IsValid() || !service.Accepts(request.Image))
+    if (request.Launch is not { } launch || !launch.IsValid() || !service.Accepts(org, project, request))
         return Results.BadRequest();
     return await service.LaunchAsync(org, project, request, ct) is { } run
         ? Results.Accepted(value: run) : Results.Conflict();
