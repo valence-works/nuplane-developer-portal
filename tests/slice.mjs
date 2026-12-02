@@ -1411,7 +1411,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await checkDeploymentPreviewBrowser(systemFixture)
   await (await import('./connected-monitoring.mjs')).proveMonitoring({
     owner, developer, outsider: contoso, portalUrl, project: developer.project, berthApi, publication: publishId, port: Number(directPort),
-    docker, directory, until, direct: provider === 'Sqlite' ? externalDraft : null, restartWorker: async () => {
+    docker, directory, until, signInOwner: () => login('pilot-owner@example.invalid'), direct: provider === 'Sqlite' ? externalDraft : null, restartWorker: async () => {
       await stop(monitoringWorker, 'SIGKILL')
       monitoringWorker = start('Worker', workerPort, workerEnv, 'Worker-monitoring-restarted')
       await checkHttp('http://127.0.0.1:' + workerPort + '/health')
