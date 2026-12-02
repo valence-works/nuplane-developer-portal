@@ -3,15 +3,15 @@ import { request, type Project } from '../api'
 import { useLocalBerth } from '../builds/WorkshopCargo'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { HarborArtReview } from './HarborArtReview'
-import { parseWorkshopSocketIds, placeHarborWorkshops, publishedImageDigests, workshopSocketIds,
+import { parseWorkshopSocketIds, placeHarborWorkshops, workshopSocketIds,
   type HarborReleaseInventory, type WorkshopSocketIds } from './harborOccupancy'
 
 function readPlacement(key?: string): WorkshopSocketIds {
   try { return key ? parseWorkshopSocketIds(sessionStorage.getItem(key)) : {} } catch { return {} }
 }
 
-export default function ProjectHarborReview({ project, projects, subject, token, navigate }: {
-  project: Project; projects: Project[]; subject?: string | null; token: string; navigate: (next: WorkspaceLocation) => void
+export default function ProjectHarborReview({ project, projects, subject, token, route, navigate }: {
+  project: Project; projects: Project[]; subject?: string | null; token: string; route: WorkspaceLocation; navigate: (next: WorkspaceLocation, replace?: boolean) => void
 }) {
   const base = `/api/orgs/${project.organizationId}/projects/${project.id}`
   const runtime = useLocalBerth(base, token)
@@ -23,12 +23,12 @@ export default function ProjectHarborReview({ project, projects, subject, token,
     }, () => undefined)
     return () => abort.abort()
   }, [base, project.revision])
-  const [inventory, setInventory] = useState<{ base: string; value: HarborReleaseInventory }>()
+  const [inventory, setInventory] = useState<{ base: string; value?: HarborReleaseInventory; error?: string }>()
   useEffect(() => {
     const abort = new AbortController()
     request<HarborReleaseInventory>(base + '/releases', { signal: abort.signal }).then(value => {
       if (!abort.signal.aborted) setInventory({ base, value })
-    }, () => undefined)
+    }, () => { if (!abort.signal.aborted) setInventory({ base, error: 'The project registry could not be read.' }) })
     return () => abort.abort()
   }, [base, project.revision])
 
@@ -46,11 +46,7 @@ export default function ProjectHarborReview({ project, projects, subject, token,
   }, [prior, scope, storageKey, workshopLayout])
 
   const currentInventory = inventory?.base === base ? inventory.value : undefined
-  const publishedDigests = publishedImageDigests(currentInventory)
   return <HarborArtReview layoutScope={JSON.stringify([subject, project.organizationId, project.id])} project={project} workshopLayout={workshopLayout}
-    base={base} runtime={runtime} registry={currentInventory?.destination} publishedDigests={publishedDigests} feed={source?.base === base ? source.value : undefined}
-    onOpenWorkbench={id => {
-      if (visible.some(item => item.id === id)) navigate({ organization: project.organizationId, project: id, view: 'project' })
-    }}
-    onOpenResource={view => navigate({ organization: project.organizationId, project: project.id, view })} />
+    base={base} runtime={runtime} registry={currentInventory?.destination} registryError={inventory?.base === base ? inventory.error : undefined} feed={source?.base === base ? source.value : undefined}
+    route={route} navigate={navigate} />
 }

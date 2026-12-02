@@ -10,7 +10,9 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { proveAzureProvisioning } from './azure-provisioning.mjs'
+import { proveHarborContext } from './harbor-context.mjs'
 import { provePortalWorld } from './portal-world.mjs'
+import { proveHarborLaunchHistory } from './harbor-launch-history.mjs'
 import { proveWorkshopBuild } from './workshop-build.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -240,8 +242,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   feedOrigin = `http://127.0.0.1:${feed.address().port}`
   await checkHttp(issuer + '/.well-known/openid-configuration')
   const releaseVerification = resolve(directory, 'release-verification.txt')
-  start('Runner', runnerPort, { ...common, Runner__Registry: repositoryHost,
-    ...(cloud ? {} : { Testing__ReleaseVerificationFile: releaseVerification }) })
+  const runnerEnv = { ...common, Runner__Registry: repositoryHost,
+    ...(cloud ? {} : { Testing__ReleaseVerificationFile: releaseVerification }) }
+  let runner = start('Runner', runnerPort, runnerEnv)
   await checkHttp(runnerUrl + '/health')
   const workspaceKey = randomBytes(32).toString('base64')
   start('Portal', portalPort, {
@@ -730,7 +733,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await reviewPage.setViewportSize({ width: 1440, height: 1000 })
   const projectMarker = mesh.locator(`button[data-project-id="${developer.project.id}"]`)
   await projectMarker.focus(); await reviewPage.keyboard.press('Enter')
-  await harbor.getByRole('button', { name: 'Open workbench' }).click()
+  await harbor.getByRole('link', { name: 'Open workbench' }).click()
   assert.equal(new URL(reviewPage.url()).searchParams.get('project'), developer.project.id)
   await reviewPage.getByRole('region', { name: 'Operation details' }).waitFor()
   await reviewPage.goBack()
@@ -971,7 +974,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(await newWorkshop.getAttribute('data-site'), 'secondWorkshop')
   await captureLane('harbor-after-project.png')
   await newWorkshop.click()
-  await growthPage.getByRole('button', { name: 'Open workbench', exact: true }).click()
+  await growthPage.getByRole('link', { name: 'Open workbench', exact: true }).click()
   await growthPage.getByRole('heading', { name: configured.name, exact: true }).waitFor()
   assert.equal(new URL(growthPage.url()).searchParams.get('project'), configured.id)
   await growthPage.goto(laneUrl(configured.id))
@@ -991,6 +994,20 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const managed = { ...developer, api: `${portalUrl}/api/orgs/${owner.project.organizationId}/projects/${configured.id}` }
   assert.deepEqual(await readLaunchJson(developer, managed.api + '/berth/launches'), [])
   assert.equal((await developer.context.request.get(`${managed.api}/berth/launches/${reviewedLaunch.id}`)).status(), 404)
+
+  await proveHarborLaunchHistory({ developer, outsider: contoso, portalUrl, reviewedLaunch, image, docker, containers, until,
+    evidenceDirectory: directory,
+    stopRunner: async () => {
+      const stopped = new Promise(done => runner.once('exit', done))
+      runner.kill('SIGTERM')
+      await stopped
+    },
+    startRunner: async () => {
+      runner = start('Runner', runnerPort, runnerEnv)
+      await checkHttp(runnerUrl + '/health')
+    },
+  })
+
   await managed.page.goto(portalUrl + '?project=' + configured.id)
   await managed.page.getByRole('heading', { name: 'managed-host' }).waitFor()
   const electedNav = managed.page.getByRole('navigation', { name: 'Workspace', exact: true })
@@ -1311,6 +1328,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
 
   assert.equal((await command(developer, redeemPath, { token: additionalOwnerInvite.token })).status(), 410)
   console.log(`${provider}: membership roles, build and publish permissions, invitation revocation, and tenant access removal passed.`)
+
+  await proveHarborContext({ owner, outsider: contoso, login, portalUrl, publication: publishId, buildId, planId, otherProjectBuild: managedBuild, image, directory, containers, until })
+  console.log(`${provider}: scoped Harbor deep links, browser history, keyboard and drag review, and a real digest-pinned Harbor launch passed.`)
 
   const runnerAssembly = resolve(root, 'src/Runner/bin/Debug/net10.0/Nuplane.Portal.Runner.dll')
   const nodeWorkspace = resolve(directory, 'batch-workspace')

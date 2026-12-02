@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { dragCargoImage, imageDragType } from '../../builds/WorkshopCargo'
 import { worldArt } from '../../design/art/art'
 import { BerthArtwork, type BerthObservation } from '../BerthArtwork'
 import { coastalOffsets, DistrictMaterials, SeaEdge, TerrainTile } from './Terrain'
@@ -37,9 +38,9 @@ function Decoration({ prop }: { prop: DistrictProp }) {
     <image href={art.src} style={{ filter: tint || undefined }} x={x - width * art.anchor[0]} y={y - height * art.anchor[1]} width={width} height={height}/></g>
 }
 
-export function DistrictMap({ scene, sites, selected, observed, zoom, labels, pan, onPan, onSelect }: {
+export function DistrictMap({ scene, sites, selected, observed, zoom, labels, pan, onPan, onSelect, dragDigest, onDropImage }: {
   scene: DistrictScene; sites: MapSite[]; selected?: MapSite; observed?: BerthObservation; zoom: number; labels: boolean;
-  pan: Point; onPan: (value: Point) => void; onSelect: (id: string) => void
+  dragDigest?: string; onDropImage?: (digest: string) => void; pan: Point; onPan: (value: Point) => void; onSelect: (id: string) => void
 }) {
   const wrapper = useRef<HTMLDivElement>(null)
   const [dimensions, setDimensions] = useState({ width: 900, height: 640 })
@@ -115,6 +116,20 @@ export function DistrictMap({ scene, sites, selected, observed, zoom, labels, pa
     const g = gesture.current
     if (g?.id === event.pointerId) panTo(g.origin.x - (event.clientX - g.x) * units, g.origin.y - (event.clientY - g.y) * units)
   }
+  function cargoEvents(id: string) {
+    if (id === 'yard' && dragDigest) return { draggable: true, onDragStart: (event: DragEvent) => dragCargoImage(event, dragDigest) }
+    if (id !== 'berth-0' || !dragDigest) return {}
+    return {
+      onDragOver(event: DragEvent) {
+        if (event.dataTransfer.types.includes(imageDragType)) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy' }
+      },
+      onDrop(event: DragEvent) {
+        if (!event.dataTransfer.types.includes(imageDragType)) return
+        event.preventDefault()
+        if (event.dataTransfer.getData(imageDragType) === dragDigest) onDropImage?.(dragDigest)
+      },
+    }
+  }
   return <div ref={wrapper} className="harbor-viewport">
     <svg viewBox={`${x} ${y} ${width} ${height}`} className="harbor-mesh" role="group" aria-label="Artisan Harbor isometric map" aria-description="Use arrow keys to pan and Home to recenter." tabIndex={0}
       onKeyDown={keyboard} onPointerDown={start} onPointerMove={drag} onLostPointerCapture={() => { gesture.current = undefined }}>
@@ -134,7 +149,7 @@ export function DistrictMap({ scene, sites, selected, observed, zoom, labels, pa
         return <g key={layer.key} data-placement={facility.id}>
           <ellipse cx={g.center.x + g.width * .035} cy={g.center.y + 2} rx={g.width * .37} ry={g.width * .10} fill="#383830" opacity=".25"/>
           <foreignObject x={g.x} y={g.y} width={g.width} height={g.height}>
-            <button type="button" className="harbor-landmark" data-site={facility.id} data-project-id={site.projectId} aria-label={`${site.title}, ${site.description}`} aria-pressed={selected?.placement.id === facility.id} onClick={() => onSelect(facility.id)}>
+            <button type="button" className="harbor-landmark" data-site={facility.id} {...cargoEvents(facility.id)} data-project-id={site.projectId} aria-label={`${site.title}, ${site.description}`} aria-pressed={selected?.placement.id === facility.id} onClick={() => onSelect(facility.id)}>
               {facility.kind === 'berth' ? <BerthArtwork {...(facility.planned ? vacant : observed ?? unknown)}/> : <img alt="" src={artFor(facility).src} draggable={false}/>}
             </button></foreignObject>
         </g>
@@ -143,7 +158,7 @@ export function DistrictMap({ scene, sites, selected, observed, zoom, labels, pa
         const g = geometry(site), isSelected = selected?.placement.id === site.placement.id
         return <g key={site.placement.id} transform={`translate(${g.center.x} ${g.y + g.height - 4}) scale(${units})`} aria-hidden="true">
           <foreignObject x="-89" y="-6" width="178" height="30" className="harbor-label-wrap"><button tabIndex={-1} type="button" data-selected={isSelected || undefined}
-            className="harbor-label" onClick={() => onSelect(site.placement.id)}>{site.label}</button></foreignObject></g>
+            className="harbor-label" {...cargoEvents(site.placement.id)} onClick={() => onSelect(site.placement.id)}>{site.label}</button></foreignObject></g>
       })}
     </svg>
   </div>

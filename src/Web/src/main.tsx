@@ -72,7 +72,7 @@ function App() {
       if (replace) history.replaceState(null, '', href)
       else {
         history.pushState(null, '', href)
-        window.scrollTo(0, 0)
+        if (next.view !== 'harbor-review' || locationState.view !== next.view || locationState.project !== next.project) window.scrollTo(0, 0)
       }
     }
     setLocationState(next)
@@ -96,8 +96,9 @@ function App() {
   const organization = organizations.find(item => item.id === (locationState.organization ?? requestedProject?.organizationId)) ?? organizations[0]
   const organizationProjects = projects.filter(item => item.organizationId === organization?.id)
     .sort((left, right) => left.name.localeCompare(right.name))
-  const projectContext = isProjectView(locationState.view) || locationState.view === 'harbor-review' || locationState.view === 'workshop' || locationState.view === 'releases'
-  const project = requestedProject && requestedProject.organizationId === organization?.id ? requestedProject
+  const projectContext = isProjectView(locationState.view) || locationState.view === 'harbor-review' || locationState.view === 'packages' || locationState.view === 'workshop' || locationState.view === 'releases'
+  const unavailableOrganization = locationState.organization && !organizations.some(item => item.id === locationState.organization)
+  const project = unavailableOrganization && projectContext ? undefined : requestedProject && requestedProject.organizationId === organization?.id ? requestedProject
     : !locationState.project || !projectContext ? organizationProjects[0] : undefined
   const owner = organization?.role === 'Owner'
   const canManageAccess = session.canProvisionOrganizations || owner
@@ -108,30 +109,39 @@ function App() {
     view, organization: organization?.id, project: project?.id,
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
     environment: locationState.environment,
+    harbor: view === 'harbor-review' ? locationState.harbor : undefined,
   }
 
   const resourceView = view in resourceSections ? view as ResourceView : undefined
   const resourceLabel = resourceView && sections.find(item => item.view === resourceView)!.label
   return <WorkspaceShell session={session} organization={organization} organizations={organizations} projects={organizationProjects}
     project={project} route={route} navigate={navigate}>
+    {projectContext && !project && (locationState.project || unavailableOrganization) && <p className="notice" role="status">This project is unavailable.</p>}
     {organization && view === 'world' ? <Suspense fallback={<p role="status">Opening World…</p>}>
       <World key={organization.id + session.subject} organization={organization} projects={organizationProjects} subject={session.subject} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><IngredientCatalog/></Suspense>
     : organization && project && view === 'harbor-review' ? <Suspense fallback={<p role="status">Opening Harbor…</p>}>
       <ProjectHarborReview key={project.id} project={project} projects={organizationProjects} subject={session.subject} token={session.csrfToken}
-        navigate={next => navigate({ ...next, environment: route.environment })}/>
+        route={route} navigate={navigate}/>
     </Suspense> : view === 'access' ? <div className="grid max-w-3xl gap-5">
       <h1>Organization access</h1>
       <OrganizationSetup key={organization?.id} session={session} organization={organization}
         onMembershipChanged={() => setMembershipRevision(value => value + 1)} />
     </div> : !organization ? <EmptyState title="Your account has no organization memberships." icon="organization"/>
     : project && view === 'releases' ? <ProjectReleases key={project.id} project={project} token={session.csrfToken}
+      harborLink={candidate => <WorkspaceLink route={{ ...route, view: 'harbor-review', operation: undefined,
+        harbor: { facility: 'yard', digest: candidate.digest, publication: candidate.id } }} navigate={navigate} className="project-text-link">Show in Harbor</WorkspaceLink>}
       owner={owner} selectedId={route.operation} onSelect={operation => navigate({ ...route, view: 'releases', operation })}
       back={<WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink>} />
     : project && (isProjectView(view) || view === 'workshop' || view === 'packages') ? <BuildProject key={project.id} subject={session.subject} project={project} token={session.csrfToken}
       canBuild={organization.canBuild} canPublish={organization.canPublish}
       view={view} operationId={route.operation ?? null}
       onSelect={(kind, operation, replace) => navigate({ ...route, view: view === 'workshop' ? view : viewForOperation(kind), operation }, view === 'workshop' || replace)}
+      harborLink={operation => <WorkspaceLink route={{ ...route, view: 'harbor-review',
+        operation: operation?.kind === 'Publish' && operation.result?.image ? undefined : operation?.id,
+        harbor: operation?.kind === 'Publish' && operation.result?.image
+          ? { facility: 'yard', publication: operation.id, digest: operation.result.image.split('@')[1] }
+          : { facility: 'workshop', resource: project.id } }} navigate={navigate} className="project-text-link">{operation ? `Show ${operation.kind === 'Publish' && operation.result?.image ? 'image' : operation.kind.toLowerCase()} in Harbor` : 'Show project in Harbor'}</WorkspaceLink>}
       packageAction={primary => <WorkspaceLink route={{ ...route, view: 'packages' }} navigate={navigate}
         className={primary ? 'primary' : 'secondary'}>Build a new version</WorkspaceLink>}
       releaseAction={operation => <WorkspaceLink route={{ ...route, view: 'releases', operation }} navigate={navigate}
@@ -148,7 +158,6 @@ function App() {
     : view === 'packages' ? <><h1>Packages</h1><EmptyState title="No project selected" icon="package">Create an image project to upload or import packages.</EmptyState></>
     : <div className="grid gap-5">
       <h1>Projects</h1>
-      {projectContext && locationState.project && <p className="notice" role="status">This project is unavailable.</p>}
       <ProjectList projects={organizationProjects} organization={organization.id} navigate={navigate} />
     </div>}
   </WorkspaceShell>
