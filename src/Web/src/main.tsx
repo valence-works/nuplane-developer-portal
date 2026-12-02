@@ -116,7 +116,7 @@ function App() {
     : (locationState.view === 'access' && !canManageAccess) ||
       (projectContext && !project) ? 'projects' : locationState.view
   const route: WorkspaceLocation = {
-    view, organization: organization?.id, project: project?.id,
+    view, organization: organization?.id, project: project?.id, planSection: view === 'profile' ? locationState.planSection : undefined, packageQuery: view === 'profile' ? locationState.packageQuery : undefined,
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
     ...(isConnectedView(view) && { observation: locationState.observation, service: locationState.service, heartbeat: locationState.heartbeat }),
     preview: isPreviewView(view) ? locationState.preview : undefined,
@@ -163,9 +163,10 @@ function App() {
       back={<div className="flex flex-wrap gap-2"><WorkspaceLink route={{view:'deployment-preview',organization:organization.id,project:project.id}} navigate={navigate} className="secondary">Preview monitoring</WorkspaceLink>
         <WorkspaceLink route={{view:'connected-services',organization:organization.id,project:project.id}} navigate={navigate} className="secondary">Connected services</WorkspaceLink>
         <WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink></div>} />
-    : project && view === 'profile' && organization.canBuild ? <section className="panel grid max-w-3xl gap-5">
-      <h1>Edit profile</h1><ProfileEditor key={[project.id, route.operation].join('/')} project={project} subject={session.subject}
-        token={session.csrfToken} planId={route.operation} reviewed={operation => navigate({ ...route, view: 'project', operation })}/>
+    : project && view === 'profile' && organization.canBuild ? <section className="plan-editor">
+      <header className="plan-title"><h1>Build plan</h1><span>Draft in this tab</span></header><ProfileEditor key={[project.id, route.operation].join('/')} project={project} subject={session.subject}
+        token={session.csrfToken} planId={route.operation} initialQuery={route.packageQuery} section={route.planSection ?? 'packages'}
+        navigate={planSection => navigate({ ...route, planSection, packageQuery: undefined })} reviewed={operation => navigate({ ...route, view: 'project', operation })}/>
     </section>
     : project && (isProjectView(view) || view === 'workshop' || view === 'packages') ? <BuildProject key={project.id} subject={session.subject} project={project} token={session.csrfToken}
       canBuild={organization.canBuild} canPublish={organization.canPublish}
@@ -176,9 +177,9 @@ function App() {
         harbor: operation?.kind === 'Publish' && operation.result?.image
           ? { facility: 'yard', publication: operation.id, digest: operation.result.image.split('@')[1] }
           : { facility: 'workshop', resource: project.id } }} navigate={navigate} className="project-text-link">{operation ? `Show ${operation.kind === 'Publish' && operation.result?.image ? 'image' : operation.kind.toLowerCase()} in Harbor` : 'Show project in Harbor'}</WorkspaceLink>}
-      editProfile={plan => <WorkspaceLink route={{ ...route, view: 'profile', operation: plan }} navigate={navigate} className="secondary">Edit profile</WorkspaceLink>}
-      packageAction={primary => <WorkspaceLink route={{ ...route, view: 'profile', operation: undefined }} navigate={navigate}
-        className={primary ? 'primary' : 'secondary'}>Build a new version</WorkspaceLink>}
+      editBuildPlan={plan => <WorkspaceLink route={{ ...route, view: 'profile', operation: plan, planSection: 'packages' }} navigate={navigate} className="secondary">Edit build plan</WorkspaceLink>}
+      packageAction={primary => <WorkspaceLink route={{ ...route, view: 'profile', operation: undefined, planSection: 'discover' }} navigate={navigate}
+        className={primary ? 'primary' : 'secondary'}>Add packages</WorkspaceLink>}
       releaseAction={operation => <WorkspaceLink route={{ ...route, view: 'releases', operation }} navigate={navigate}
         className="secondary inline-block">Compare with stable</WorkspaceLink>}
       operationLink={(kind, operation, label) => <WorkspaceLink route={{ ...route, view: viewForOperation(kind), operation }}

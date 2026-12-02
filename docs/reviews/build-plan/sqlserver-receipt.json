@@ -1,0 +1,18 @@
+{
+  "provider": "SqlServer",
+  "reviewed": "4a96277c-c9b2-4041-b509-a4bd0437873a",
+  "managedBuild": "7754557d-3b03-48b5-9533-e60d5430bf8e",
+  "status": "Succeeded",
+  "roots": {
+    "acme.hello": "0.1.0",
+    "acme.decisions": "1.0.0-preview"
+  },
+  "dependency": {
+    "id": "acme.feedonly",
+    "version": "1.0.0"
+  },
+  "greeting": "Hello from the composed profile.",
+  "imageDigest": "sha256:7716063277f8fe68eeb4d2c332e4ff1fe6c1285af7957673b8d17277afa333b8",
+  "route": "/demo/hello",
+  "publication": "15588be7-255f-4549-ae8b-9d150b95eda2"
+}

@@ -23,7 +23,7 @@ internal static class ProfileEndpoints
         if (planId.HasValue && plan is null) return Results.NotFound();
         var input = plan is null ? null : PortalJson.Decode<OperationInput>(plan.InputJson);
         var feeds = await ProfileFeeds.AvailableAsync(http, db, feed, ct);
-        return Results.Ok(new { PlanId = plan?.Id, project.ProfilePlanId, ProjectRevision = project.Revision,
+        return Results.Ok(new { PlanId = plan?.Id, PlanStatus = plan?.Status.ToString(), project.ProfilePlanId, ProjectRevision = project.Revision,
             PackageIds = input?.DirectPackages().Select(p => p.PackageId) ?? [],
             ShellSettings = input is not null && (input.ProjectRevision == project.Revision || input.ProjectSettingsHash == Hash(project.ShellSettings)) ? input.ShellSettings : project.ShellSettings,
             Feeds = feeds.Select(s => new { s.Id, s.Name }) });

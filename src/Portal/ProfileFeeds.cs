@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using NuGet.Versioning;
 using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal;
@@ -24,18 +25,19 @@ internal static class ProfileFeeds
         return list.ToArray();
     }
 
-    internal static async Task<IResult> SearchAsync(string q, bool prerelease, Guid? feedId, HttpContext http, PortalDb db, ConfiguredFeed feed, CancellationToken ct)
+    internal static async Task<IResult> SearchAsync(string q, bool prerelease, Guid? feedId, string? selectedVersion, HttpContext http, PortalDb db, ConfiguredFeed feed, CancellationToken ct)
     {
         if (q.Trim().Length is 0 or > 100) return Results.BadRequest(new { error = "Enter up to 100 characters to search." });
         var sources = await AvailableAsync(http, db, feed, ct);
         if (feedId.HasValue && !sources.Any(s => s.Id == feedId)) return Results.NotFound();
+        NuGetVersion.TryParse(selectedVersion, out var selected);
         using var limit = new SemaphoreSlim(4);
         var matches = await Task.WhenAll(sources.Where(s => feedId is null || s.Id == feedId).Select(async source =>
         {
             await limit.WaitAsync(ct);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(12));
-            try { return new Matches(source.Id, source.Name, await feed.SearchAsync(q.Trim(), prerelease, source.Resource, timeout.Token), null); }
+            try { return new Matches(source.Id, source.Name, await feed.SearchAsync(q.Trim(), prerelease, source.Resource, timeout.Token, selected), null); }
             catch (NotSupportedException) { return new Matches(source.Id, source.Name, [], "Use an exact package ID for this feed."); }
             catch (Exception e) when (RunnerFeedEndpoints.IsFeedFailure(e, ct)) { return new Matches(source.Id, source.Name, [], "Feed search is unavailable."); }
             finally { limit.Release(); }
