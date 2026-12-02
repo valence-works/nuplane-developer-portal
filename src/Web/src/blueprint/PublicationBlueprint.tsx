@@ -61,9 +61,10 @@ export default function PublicationBlueprint({ project, route, navigate }: {
           <div className="blueprint-flow">
             <section><h2>Inputs</h2>{nodeButton('package',`${trace.package.id} ${trace.package.version}`)}
               {nodeButton('shell',trace.shells.map(shell => shell.name).join(', ') || 'No shell definitions recorded')}</section>
-            <span className="blueprint-join" aria-label="Inputs locked into the manifest">→</span>
-            <section><h2>Build</h2>{nodeButton('manifest',trace.platform ?? 'Build plan')}<span className="blueprint-edge">↓ builds</span>
-              {nodeButton('build',trace.buildId.slice(0,8))}</section>
+            <span className="blueprint-join blueprint-merge" aria-label="Package and settings are locked in the manifest">→</span>
+            <section><h2>Plan</h2>{nodeButton('manifest',trace.platform ?? 'Build plan')}</section>
+            <span className="blueprint-join" aria-label="Manifest used by the build">→</span>
+            <section><h2>Build</h2>{nodeButton('build',trace.buildId.slice(0,8))}</section>
             <span className="blueprint-join" aria-label="Build produced the published image">→</span>
             <section><h2>Delivery</h2>{nodeButton('publication',trace.digest.slice(0,19))}
               {trace.deployment && <><span className="blueprint-edge">↓ deploys</span>{nodeButton('deployment',trace.deployment.status)}</>}</section>

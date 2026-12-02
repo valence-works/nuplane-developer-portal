@@ -1,6 +1,10 @@
 # A Blueprint for tracing a package capability
 
-**Owner decision requested.** Does a read-only view that answers “which shell, reviewed build and image expose this endpoint?” warrant a separate Blueprint prototype? The walkthrough and diagram below are the review material. Scheduling an editor or defining writable graph semantics requires a further owner decision. [Blueprint discovery issue](https://github.com/valence-works/packboat/issues/25)
+The owner approved a read-only publication Blueprint. Open a published image in Cargo Yard or a recorded hosted deployment and select **Open Blueprint**. Choosing an input or delivery record displays its recorded identity. **Open source manifest** opens the exact plan that produced the image. [Blueprint issue](https://github.com/valence-works/packboat/issues/25)
+
+The API follows the publication's successful build and plan inside the authorized project. It reads the frozen settings used by that plan. A hosted operation also requires owner access and must match the project, publication and image. The hosted inspector reports the current provider observation separately from the Blueprint's recorded deployment outcome.
+
+Packages can include `packboat/routes.json`, a JSON array with `feature`, `method` and `path` for each declared route. During planning, the runner reads this optional file from the hash-checked root archive. The Blueprint pairs declarations with enabled features and reviewed shell path prefixes. A declaration describes package behavior; the hosted acceptance test makes the separate HTTP request to check the running application. Older plans still show their recorded package, shell, build and publication. [Sample declaration](../../src/HelloFeature/routes.json) · [Endpoint implementation](../../src/Portal/BlueprintEndpoint.cs)
 
 ## The operating example
 
@@ -15,7 +19,7 @@ The recorded manifest resolved six packages, including the versioned and SHA-512
 | Published digest | `sha256:5d6a10b5992e0f354c1ce42731d2c240195fd9a09aff455e1070a7cadd262f02` |
 | First reviewed launch | `4cf91c59-12a6-48b9-ae48-7d0953414d62`, container port `8080`, app path `/demo/hello?probe=review` |
 
-### Proposed logical view
+### Logical view
 
 ```mermaid
 flowchart LR
@@ -30,7 +34,7 @@ flowchart LR
   R -->|observed endpoint| H
 ```
 
-Open the selected Workshop’s manifest to inspect the locked inputs. Follow the build’s parent ID to that plan, or its publication to the immutable image. The proposed Blueprint would show those same logical relationships and provide **Open source manifest** with the existing organization, project and operation IDs. The browser proof reopened the exact Workshop manifest, followed the build back to its source plan, selected that plan in Harbor and returned to the same Workbench operation with zero writes. Selecting a graph node would reuse that route. Repositioning it would change only graph presentation. [Read-only return proof](../../tests/blueprint-discovery.mjs) · [Workshop build and explicit publish commands](../../tests/workshop-build.mjs)
+Open the selected Workshop’s manifest to inspect the locked inputs. Follow the build’s parent ID to that plan, or its publication to the immutable image. The Blueprint shows those logical relationships and provides **Open source manifest** with the existing organization, project and operation IDs. The browser proof reopened the exact Workshop manifest, followed the build back to its source plan, selected that plan in Harbor and returned to the same Workbench operation with zero writes. Selecting a graph node preserves the project and source identifiers. [Read-only return proof](../../tests/blueprint-discovery.mjs) · [Workshop build and explicit publish commands](../../tests/workshop-build.mjs)
 
 ## Four catalog paths
 

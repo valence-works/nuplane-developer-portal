@@ -26,6 +26,15 @@ internal static class BlueprintEndpoint
             published.Image is not { } image || !image.EndsWith("@" + digest, StringComparison.Ordinal) ||
             planned.Plan is not { } manifest) return Results.NotFound();
         var input = PortalJson.Decode<OperationInput>(chain.Input);
+        var rootId = input.NuGetId;
+        if (Property(manifest, "packages") is { ValueKind: JsonValueKind.Array } packages)
+            foreach (var package in packages.EnumerateArray())
+                if (String(package, "id") is { } displayId && string.Equals(displayId, rootId, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(String(package, "version"), input.Version, StringComparison.OrdinalIgnoreCase))
+                {
+                    rootId = displayId;
+                    break;
+                }
         DeploymentReceipt? receipt = null;
         if (deployment is { } operationId)
         {
@@ -46,7 +55,7 @@ internal static class BlueprintEndpoint
             select new { Shell = shell.Name, route.Feature, route.Method,
                 Path = "/" + string.Join('/', new[] { shell.Path?.Trim('/'), route.Path.Trim('/') }.Where(part => !string.IsNullOrEmpty(part))) };
         return Results.Ok(new { PublicationId = id, chain.BuildId, chain.PlanId, Image = image, Digest = digest,
-            Package = new { Id = input.NuGetId, input.Version, input.Sha512 },
+            Package = new { Id = rootId, input.Version, input.Sha512 },
             Platform = String(manifest, "platform"), BaseImageDigest = String(manifest, "baseImageDigest"),
             SettingsHash = String(manifest, "shellSettingsSha256"), Shells = shells, Endpoints = endpoints, planned.DeclaredRoutes,
             Deployment = receipt });
