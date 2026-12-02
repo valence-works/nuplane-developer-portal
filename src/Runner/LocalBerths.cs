@@ -10,11 +10,16 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
 {
     private readonly ConcurrentDictionary<(Guid, Guid), Berth> berths = new();
 
+    private readonly OrchardVolumes volumes = new(paths);
+
+    public async Task<OrchardTarget> OrchardTargetAsync(Guid org, CancellationToken ct) =>
+        new(await PlatformAsync(ct), await volumes.ObserveAsync(org, ct));
+
     public bool Accepts(Guid organization, Guid project, BerthRequest request)
     {
         if (request.Launch.Source is { } source)
             return project == Guid.Empty && request.Image == source.Image + "@" + source.Digest &&
-                OciSources.For(organization, registry, configuration).Any(source.Matches);
+                (source.Template is null ? OciSources.For(organization, registry, configuration).Any(source.Matches) : OrchardTemplate.Matches(organization, request.Launch));
         if (project == Guid.Empty || request.PullToken is not null) return false;
         var image = request.Image;
         if (!Uri.TryCreate($"http://{registry}", UriKind.Absolute, out var host) || !host.IsLoopback || host.Authority != registry)
@@ -78,6 +83,14 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                 return previous.Launch == request.Launch && previous.Image == request.Image ? previous : null;
             if (berth.Active || previous?.ContainerId is not null || berth.WasSuperseded(request.Launch.Id)) return null;
 
+            var binding = request.Launch.Source?.Template;
+            if (binding is not null)
+            {
+                var target = await OrchardTargetAsync(org, ct);
+                if (target.Platform != OrchardTemplate.Platform || target.Storage.State != binding.StorageState ||
+                    target.Storage.VolumeId is { } existing && existing != binding.VolumeId) return null;
+            }
+
             // Keep historical request keys when another launch takes over this placement.
             if (previous is not null) berth.Archive(previous);
             var run = new BerthRun(request.Launch, request.Image, "Pulling", ContainerName: berth.Name(request.Launch));
@@ -93,10 +106,18 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                 List<string> create = ["container", "create", "--name", run.ContainerName!,
                     "--label", $"io.packboat.launch={run.Launch.Id:D}", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"];
                 if (run.Launch.ContainerPort is { } port) create.AddRange(["--publish", $"127.0.0.1::{port}"]);
+                if (binding is not null)
+                {
+                    await volumes.EnsureAsync(org, binding, deadline);
+                    create.AddRange(["--mount", $"type=volume,source={binding.VolumeName},target={OrchardTemplate.MountPath},volume-nocopy",
+                        "--env", "HOME=" + OrchardTemplate.MountPath, "--env", "OrchardCore__Default__DatabaseProvider=Sqlite", "--env", "OrchardCore__Default__RecipeName=Blog",
+                        "--env", "OrchardCore__Default__Features__0=OrchardCore.HealthChecks"]);
+                }
                 create.Add(run.Image);
                 var created = await RequireAsync(create.ToArray(), "Could not create the container.", deadline);
                 var starting = run with { Status = "Starting", ContainerId = created.Out.Trim() };
                 berth.Save(starting);
+                if (binding is not null) await volumes.RequireRetainedAsync(org, binding, deadline);
                 await RequireAsync(["container", "start", starting.ContainerId!], "Could not start the container.", deadline);
                 return await ReconcileAsync(berth, starting, deadline);
             });
@@ -126,9 +147,11 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                 _ => null
             };
             if (args is null) return null;
-            var next = run with { Status = phase, Error = null };
+            var next = run with { Status = phase, Error = null, Readiness = null };
             StartOperation(berth, next, async deadline =>
             {
+                if (command == "restart" && run.Launch.Source?.Template is { } binding)
+                    await volumes.RequireRetainedAsync(org, binding, deadline);
                 await RequireAsync(args, $"Could not {command} the container.", deadline);
                 return await ReconcileAsync(berth, next, deadline);
             });
@@ -185,7 +208,7 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
         return run with
         {
             Status = run.Status == "Removing" ? "Removed" : "Failed",
-            ContainerId = null, HostPort = null, ExitCode = null, Health = null, FinishedAt = null,
+            ContainerId = null, HostPort = null, ExitCode = null, Health = null, Readiness = null, FinishedAt = null,
             Error = run.Status == "Removing" ? null : run.Error ?? "Docker has no container for this launch."
         };
     }
@@ -243,13 +266,14 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                         hostPort = port;
             var health = state.TryGetProperty("Health", out var check) && check.ValueKind == JsonValueKind.Object
                 ? check.GetProperty("Status").GetString() : null;
-            return run with { Status = "Running", HostPort = hostPort, ExitCode = null, Health = health, FinishedAt = null };
+            var readiness = run.Launch.Source?.Template is null ? null : await OrchardReadiness.ObserveAsync(hostPort, ct);
+            return run with { Status = "Running", HostPort = hostPort, ExitCode = null, Health = health, Readiness = readiness, FinishedAt = null };
         }
         if (status == "exited")
         {
             var finished = state.GetProperty("FinishedAt").GetString();
             var intentional = run.Status == "Stopping" || run.Status == "Stopped" && (run.FinishedAt is null || run.FinishedAt == finished);
-            return run with { Status = intentional ? "Stopped" : "Exited", HostPort = null, Health = null,
+            return run with { Status = intentional ? "Stopped" : "Exited", HostPort = null, Health = null, Readiness = null,
                 ExitCode = state.GetProperty("ExitCode").GetInt32(), FinishedAt = finished };
         }
 
@@ -258,7 +282,7 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
             "created" => "Created", "dead" => "Dead", "paused" => "Paused",
             "restarting" => "Restarting", "removing" => "Removing", _ => "Unknown"
         };
-        return run with { Status = observed, HostPort = null, ExitCode = null, Health = null, FinishedAt = null };
+        return run with { Status = observed, HostPort = null, ExitCode = null, Health = null, Readiness = null, FinishedAt = null };
     }
 
     // External pulls use only a repository-scoped bearer, never ambient workstation credentials.
@@ -278,13 +302,13 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
         finally { directory.Delete(recursive: true); }
     }
 
-    private static async Task<DockerOutput> RequireAsync(string[] args, string error, CancellationToken ct)
+    internal static async Task<DockerOutput> RequireAsync(string[] args, string error, CancellationToken ct)
     {
         var output = await DockerAsync(args, ct);
         return output.Success ? output : throw new InvalidOperationException(error);
     }
 
-    private static async Task<DockerOutput> DockerAsync(string[] args, CancellationToken ct)
+    internal static async Task<DockerOutput> DockerAsync(string[] args, CancellationToken ct)
     {
         var startInfo = new ProcessStartInfo("docker")
             { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
@@ -321,7 +345,7 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
         return result.ToString();
     }
 
-    private sealed record DockerOutput(bool Success, string Out, string Error);
+    internal sealed record DockerOutput(bool Success, string Out, string Error);
 
     private sealed class Berth(string directory, Guid org, Guid project)
     {
