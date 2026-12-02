@@ -29,6 +29,22 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IHostApp
         finally { berth.Gate.Release(); }
     }
 
+    public Task<BerthLaunchRecord?> FindLaunchAsync(Guid org, Guid project, Guid launch, CancellationToken ct) =>
+        ReadJournalAsync(org, project, berth => berth.FindLaunch(launch), ct);
+
+    public Task<List<BerthLaunchRecord>> RecentLaunchesAsync(Guid org, Guid project, CancellationToken ct) =>
+        ReadJournalAsync(org, project, berth => berth.RecentLaunches(), ct);
+
+    // Take the same placement lock as LaunchAsync so a reader sees the journal before or
+    // after a handover. Background observations replace the current file atomically.
+    private async Task<T> ReadJournalAsync<T>(Guid org, Guid project, Func<Berth, T> read, CancellationToken ct)
+    {
+        var berth = Get(org, project);
+        await berth.Gate.WaitAsync(ct);
+        try { return read(berth); }
+        finally { berth.Gate.Release(); }
+    }
+
     public async Task<BerthRun?> LaunchAsync(Guid org, Guid project, BerthRequest request, CancellationToken ct)
     {
         var berth = Get(org, project);
@@ -259,11 +275,47 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IHostApp
     private sealed class Berth(string directory, Guid org, Guid project)
     {
         private readonly string file = Path.Combine(directory, "berth.json");
+        private readonly string historyDirectory = Path.Combine(directory, "berth-history");
         public readonly SemaphoreSlim Gate = new(1, 1);
         public bool Active { get; set; }
         public string Name(BerthLaunch launch) => $"packboat-{org:N}-{project:N}-{launch.Id:N}";
-        public BerthRun? Read() => File.Exists(file) ? PortalJson.Decode<BerthRun>(File.ReadAllText(file)) : null;
-        private string HistoryFile(Guid id) => Path.Combine(directory, "berth-history", $"{id:N}.json");
+        private string HistoryFile(Guid id) => Path.Combine(historyDirectory, $"{id:N}.json");
+        public BerthRun? Read() => File.Exists(file) ? ReadFile(file) : null;
+
+        private static BerthRun ReadFile(string path)
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return PortalJson.Decode<BerthRun>(reader.ReadToEnd());
+        }
+
+        public BerthLaunchRecord? FindLaunch(Guid id)
+        {
+            if (Read() is { } latest && latest.Launch.Id == id) return new(true, latest);
+            var path = HistoryFile(id);
+            return File.Exists(path) ? new(false, ReadFile(path)) : null;
+        }
+
+        public List<BerthLaunchRecord> RecentLaunches()
+        {
+            const int limit = 20;
+            var records = new List<BerthLaunchRecord>(limit);
+            var latest = Read();
+            if (latest is not null) records.Add(new(true, latest));
+            var history = new DirectoryInfo(historyDirectory);
+            if (!history.Exists) return records;
+
+            // Existing archive files are written when a later launch takes over. A runner
+            // interrupted between archive and handover may still have the same current ID.
+            var archives = history.EnumerateFiles("*.json")
+                .Where(entry => Guid.TryParseExact(Path.GetFileNameWithoutExtension(entry.Name), "N", out var id) && id != latest?.Launch.Id)
+                .OrderByDescending(entry => entry.LastWriteTimeUtc)
+                .ThenBy(entry => entry.Name, StringComparer.Ordinal)
+                .Take(limit - records.Count);
+            foreach (var archive in archives) records.Add(new(false, ReadFile(archive.FullName)));
+            return records;
+        }
+
         public bool WasSuperseded(Guid id) => File.Exists(HistoryFile(id));
         public void Archive(BerthRun run) => Write(HistoryFile(run.Launch.Id), run);
         public void Save(BerthRun run) => Write(file, run);
