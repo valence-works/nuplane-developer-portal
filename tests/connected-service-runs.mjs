@@ -90,6 +90,8 @@ async function proveImpact({owner,developer,outsider,root,other,observation,reco
     return response.json()
   }
   const bytes = await (await read(developer,exact)).body()
+  // Version 1 used this field order and the System.Text.Json escaping of the signed UTC offset.
+  assert.equal(bytes.toString('utf8'),JSON.stringify(observation).replaceAll('+','\\u002B'))
   const original = await impact(runId)
   assert.equal(original.runId,runId)
   assert.equal(original.completedUtc,observation.completedUtc)

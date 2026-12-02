@@ -48,20 +48,20 @@ internal static partial class ConnectedServiceRunEndpoints
         var observed = Timestamp(sample.ObservedUtc);
         var checkedAt = Timestamp(sample.CheckedUtc);
         var fresh = checkedAt - observed <= window;
-        var consecutive = previous is { Status: "Down" } && (long)previous.Id + 1 == sample.Id &&
-            observed - Timestamp(previous.ObservedUtc) <= window;
-        var previousKnown = previous != null && Timestamp(previous.CheckedUtc) <= observed;
-        var priorExit = previousKnown && Timestamp(previous!.CheckedUtc) - Timestamp(previous.ObservedUtc) <= window && VerifiedExit(previous);
+        var previousObserved = previous == null ? (DateTimeOffset?)null : Timestamp(previous.ObservedUtc);
+        var previousChecked = previous == null ? (DateTimeOffset?)null : Timestamp(previous.CheckedUtc);
+        var immediatelyFollows = previous != null && (long)previous.Id + 1 == sample.Id;
+        var consecutive = previous is { Status: "Down" } && immediatelyFollows && observed - previousObserved <= window;
+        var priorExit = previous != null && previousChecked <= observed && previousChecked - previousObserved <= window && VerifiedExit(previous);
+
         var freshness = fresh ? "The direct check was within 40 seconds of this heartbeat."
             : "Stale direct check: more than 40 seconds after this heartbeat.";
-        if (previous != null && !consecutive)
-            freshness += " A gap in heartbeat IDs or times breaks the sequence.";
-        else if (sample.Status == "Down" && previous != null)
-        {
-            if (!previousKnown) freshness += " The preceding direct check was recorded after this heartbeat.";
-            else if (Timestamp(previous.CheckedUtc) - Timestamp(previous.ObservedUtc) > window)
-                freshness += " The preceding heartbeat's direct check was stale.";
-        }
+        if (previous != null && !immediatelyFollows)
+            freshness += $" The gap between heartbeat IDs #{previous.Id} and #{sample.Id} breaks the sequence.";
+        else if (previous != null && observed - previousObserved > window)
+            freshness += $" The gap since heartbeat #{previous.Id} exceeded 40 seconds.";
+        else if (sample.Status == "Down" && previousChecked > observed)
+            freshness += " The preceding direct check was recorded after this heartbeat.";
 
         Finding finding;
         string readiness;
