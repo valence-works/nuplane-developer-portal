@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal.Persistence;
 
@@ -7,13 +8,29 @@ namespace Nuplane.Portal;
 
 internal static class HttpMonitoringPreviewV1
 {
+    [JsonConverter(typeof(JsonStringEnumConverter<RequirementKind>))]
+    private enum RequirementKind { HttpEndpoint, MonitorArtifact, RetainedStorage }
+    [JsonConverter(typeof(JsonStringEnumConverter<PlanResource>))]
+    private enum PlanResource
+    {
+        [JsonStringEnumMemberName("application")] Application,
+        [JsonStringEnumMemberName("monitor")] Monitor,
+        [JsonStringEnumMemberName("data")] Data
+    }
+    private sealed record Requirement(RequirementKind Kind, PlanResource Resource, string Detail);
+    private sealed record SecretReference(Guid Id)
+    {
+        public string Kind => nameof(SecretReference);
+        public PlanResource Resource => PlanResource.Monitor;
+    }
+
     private sealed record EnvironmentRef(Guid Id, string Name, int Revision);
     private sealed record PlacementRef(Guid Id, Guid ServiceId, string Name, Guid ProjectId, string ProjectName, int Revision);
     private sealed record PlacementInput(EnvironmentRef Environment, PlacementRef Placement, int ServiceRevision, int ProjectRevision);
     private sealed record Step(string Id, string Action, string Title, string Detail, string[] DependsOn);
     private sealed record Binding(string Kind, string Source, string Target);
     private sealed record Preview(string Blueprint, int Version, EnvironmentRef Environment, PlacementRef Application, PlacementRef? Monitor,
-        List<Step> Steps, Binding Binding, string DataPolicy, string[] SecretReferences, string[] Requirements, string Fingerprint = "");
+        List<Step> Steps, Binding Binding, string DataPolicy, SecretReference[] SecretReferences, Requirement[] Requirements, string Fingerprint = "");
 
     public static async Task<IResult> ReadAsync(Guid org, Guid environment, Guid application, Guid? monitor,
         HttpContext http, PortalDb db, CancellationToken ct)
@@ -60,9 +77,11 @@ internal static class HttpMonitoringPreviewV1
             "Update the monitor configuration to check the application endpoint using anonymous HTTP.", ["application", "monitor"]));
         var preview = new Preview("http-monitor", 1, target.Environment, target.Placement, existing?.Placement, steps,
             new("HttpEndpoint", "monitor", "application"), dataPolicy, [], [
-                "Identify the application endpoint and verify that it accepts anonymous HTTP from the monitor's network.",
-                artifactRequirement,
-                "Verify storage ownership, retention and compatibility with the intended runtime target."
+                new(RequirementKind.HttpEndpoint, PlanResource.Application,
+                    "Identify the application endpoint and verify that it accepts anonymous HTTP from the monitor's network."),
+                new(RequirementKind.MonitorArtifact, PlanResource.Monitor, artifactRequirement),
+                new(RequirementKind.RetainedStorage, existing is null ? PlanResource.Data : PlanResource.Monitor,
+                    "Verify storage ownership, retention and compatibility with the intended runtime target.")
             ]);
 
         // The signed-in role, read time, and owner-only deployment receipt are outside this review.

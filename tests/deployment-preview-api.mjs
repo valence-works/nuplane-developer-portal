@@ -44,8 +44,19 @@ export async function checkDeploymentPreviewApi({ owner, developer, outsider, po
     ['binding', 'Update', ['application', 'monitor']],
   ])
   assert.match(proposed.dataPolicy, /dedicated.*storage.*retain/i)
-  assert.ok(proposed.requirements.some(text => /endpoint/i.test(text)))
-  assert.ok(proposed.requirements.some(text => /digest.*compatib/i.test(text)))
+  function checkRequirements(plan, storageResource) {
+    assert.deepEqual(plan.requirements.map(({ kind, resource }) => [kind, resource]), [
+      ['HttpEndpoint', 'application'], ['MonitorArtifact', 'monitor'], ['RetainedStorage', storageResource],
+    ])
+    for (const requirement of plan.requirements) {
+      assert.deepEqual(Object.keys(requirement).sort(), ['detail', 'kind', 'resource'])
+      assert.ok(requirement.detail.length > 0)
+      assert.ok(plan.steps.some(step => step.id === requirement.resource))
+    }
+  }
+  checkRequirements(proposed, 'data')
+  assert.match(proposed.requirements.find(item => item.kind === 'HttpEndpoint').detail, /anonymous HTTP/)
+  assert.match(proposed.requirements.find(item => item.kind === 'MonitorArtifact').detail, /digest.*compatib/i)
   for (const hidden of [application.deployment.id, application.deployment.image])
     assert.equal(JSON.stringify(proposed).includes(hidden), false)
   assert.equal((await fetch(url, { redirect: 'manual' })).status, 401)
@@ -86,6 +97,7 @@ export async function checkDeploymentPreviewApi({ owner, developer, outsider, po
   assert.deepEqual(existing.steps.map(s => [s.id, s.action, s.dependsOn]), [
     ['application', 'Reuse', []], ['monitor', 'Reuse', []], ['binding', 'Update', ['application', 'monitor']],
   ])
+  checkRequirements(existing, 'monitor')
   assert.match(existing.dataPolicy, /preserve.*existing/i)
   assert.deepEqual(existing.secretReferences, [])
   assert.deepEqual(existing.binding, proposed.binding)
