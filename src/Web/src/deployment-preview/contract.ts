@@ -25,6 +25,7 @@ export function endpointHealthTitle(connection?: string | null, unavailable = fa
 }
 
 export function connectionChange(connection?: string | null, state?: string, policy?: string) {
+  if (connection === 'CheckChanged') return 'The reviewed Kuma check could not be verified. Inspect the check in Kuma.'
   if (connection === 'PlacementChanged') return 'The reviewed placement changed. These samples belong to the original deployment.'
   if (state === 'NeedsReview' && connection !== 'ApplicationChanged') return 'The reviewed deployment or its authorization changed. A new review is required.'
   if (connection === 'ApplicationRestarted' && policy) return 'The same application restarted. Packboat will reconnect its reviewed endpoint automatically.'

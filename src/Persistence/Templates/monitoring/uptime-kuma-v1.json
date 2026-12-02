@@ -1,0 +1,9 @@
+{
+  "id": "uptime-kuma",
+  "version": "2.5.13",
+  "artifact": "docker.io/louislam/uptime-kuma",
+  "images": {
+    "linux/amd64": "sha256:42cb991ea7745dfe700576731794746bc625b7a694ebd2eb0c7e75c3c120a2f",
+    "linux/arm64": "sha256:40531fec1d263ba23e07325de2fe32a21a9631e058e2393de9afd5f92a0dacc7"
+  }
+}

@@ -440,7 +440,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const ownerSession = await (await acme.context.request.get(portalUrl + '/api/session')).json()
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
   const externalDraft = await proveExternalImage({ owner, other: contoso, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory })
-  await proveOrchardMarketplace({ owner, other:contoso, portalUrl, provider, docker, until, containers, volumes, directory })
+  if (!process.argv.includes('--monitoring-kuma')) await proveOrchardMarketplace({ owner, other:contoso, portalUrl, provider, docker, until, containers, volumes, directory })
   assert.equal(owner.project.organizationId, ownerInvite.organizationId)
   assert.equal((await command(operator, replacePath, { email: orgBody.ownerEmail })).status(), 404)
   assert.equal((await command(owner, redeemPath, { token: ownerInvite.token })).status(), 410)
@@ -484,6 +484,17 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const memberships = await (await developer.context.request.get(portalUrl + '/api/organizations')).json()
   assert.deepEqual(memberships, [{ id: developer.project.organizationId, name: orgBody.name, slug: 'pilot-eng', role: 'Developer', canBuild: true, canPublish: true }])
   console.log(`${provider}: operator, owner and developer onboarding passed, with expired, reused, wrong-account, and unverified links covered.`)
+  const proveKuma = restartWorker => import('./monitoring-kuma.mjs').then(({proveKumaRecovery}) =>
+    proveKumaRecovery({owner,developer,portalUrl,externalDraft,project:developer.project,
+      signInOwner: () => login('pilot-owner@example.invalid'),restartWorker,docker,directory,until}))
+  if (process.argv.includes('--monitoring-kuma')) {
+    await proveKuma(async () => {
+      await stop(worker, 'SIGKILL')
+      start('Worker', workerPort, monitoringEnv, 'Worker-kuma-restarted')
+      await checkHttp('http://127.0.0.1:' + workerPort + '/health')
+    })
+    break qualification
+  }
   const observation = await proveConnectedServiceRuns({owner, developer, outsider:contoso, portalUrl})
   const { proveOwnerRecordReview, proveConnectedServiceViews } = await import('./connected-service-views.mjs')
   const ownerReview = await owner.context.newPage()
@@ -1453,6 +1464,11 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     },
   })
   await proveAuthority({ berthApi, publicationId:publishId, port:Number(directPort) })
+  await proveKuma(async () => {
+    await stop(monitoringWorker, 'SIGKILL')
+    monitoringWorker = start('Worker', workerPort, monitoringEnv, 'Worker-kuma-restarted')
+    await checkHttp('http://127.0.0.1:' + workerPort + '/health')
+  })
   await owner.page.reload()
   await stop(registryWorker, 'SIGTERM')
   console.log(`${provider}: Harbor registry draft, approved preview, provider failures, stale scope, tenant isolation and assigned projects passed against the controlled provider.`)

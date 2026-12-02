@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Recover a Kuma dashboard save
+
+**Uptime Kuma · 2.5.13** is a second versioned monitoring component for controlled Docker. Review the route in Packboat, create the specified check in Kuma’s dashboard, and verify it to record the provider ID. Reopen the execution to verify an already-saved check after losing the dashboard response. [Owner decision and setup](decisions/0004-connected-monitoring.md#uptime-kuma-dashboard-setup) · [Signed-in Docker proof](../../tests/monitoring-kuma.mjs)
+
 ## Owner restoration and relay repair
 
 The owner approved closing the two monitoring gaps reviewed at `664c557` before adding another component. A restored Owner can review and approve continued monitoring on the original execution. A placement change between relay stop, restart and receipt publication suspends the connection and retains the original history. [Operator decision and behavior](decisions/0004-connected-monitoring.md#renew-approval-and-recheck-placement-during-repair)

@@ -8,11 +8,13 @@ import { HarborConstruction } from './HarborConstruction'
 type Props = { base: string; token: string; canManage: boolean; route: WorkspaceLocation; navigate: (next: WorkspaceLocation) => void }
 type Target = { provider: string; id: string; platform: string }
 type Release = { id: string; version: string; image: string; fingerprint: string }
-type Options = { application: string; environment: string; target: Target; template: Release | null; bound: boolean; launch: string | null; previousLaunch: string | null;
+const monitorName = (id: string) => id === 'uptime-kuma' ? 'Uptime Kuma' : 'HTTP availability monitor'
+type DashboardCheck = { name: string; description: string; url: string; method: string; intervalSeconds: number; redirects: number; retries: number; statusCodes: string }
+type Options = { application: string; environment: string; target: Target; templates: Release[]; bound: boolean; launch: string | null; previousLaunch: string | null;
   runName: string; runStatus: string | null; endpoints: string[]; placementRevision: number; environmentRevision: number }
 type Action = { id: string; title: string; intent: string; dependsOn: string[] }
 type Plan = { application: string; environment: string; applicationName: string; environmentName: string; target: Target; template: Release;
-  monitor: string; retention: string; reconnectionPolicy?: string; actions: Action[]; endpoint: { port: number; path: string; launch: string; digest: string } }
+  monitor: string; dashboardCheck?: DashboardCheck; retention: string; reconnectionPolicy?: string; actions: Action[]; endpoint: { port: number; path: string; launch: string; digest: string } }
 type Receipt = { id: string; state: string; detail: string | null; attempts: number; providerId: string | null; completedUtc: string | null }
 type Execution = { canRenew: boolean; reapprovedUtc?: string; canResume: boolean; connectionState?: string; lastReconnection?: {relayId:string; reconnectedUtc:string}; id: string; status: string; detail: string | null; fingerprint: string; plan: Plan; steps: Receipt[];
   availability: { state: string; connection: string | null; httpStatus: number | null; observedAt: string | null } | null }
@@ -32,6 +34,8 @@ export function MonitoringSetup({ base, route, navigate, token, canManage }: Pro
   const application = route.preview!.application!, environment = route.preview!.environment!
   const [options, setOptions] = useState<Options>(), [path, setPath] = useState(''), [revision, reload] = useState(0)
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
+  const [releaseId, selectRelease] = useState('http-history')
+  const release = options?.templates.find(item => item.id === releaseId) ?? options?.templates[0]
   useEffect(() => {
     const controller = new AbortController()
     request<Options>(base + '/monitoring/options?application=' + application, { signal: controller.signal }).then(o => {
@@ -44,7 +48,7 @@ export function MonitoringSetup({ base, route, navigate, token, canManage }: Pro
     return () => pending.current?.abort()
   }, [base, application, environment, route.view])
   async function next() {
-    if (!options?.template) return
+    if (!options || !release) return
     pending.current?.abort()
     const controller = new AbortController()
     pending.current = controller
@@ -57,7 +61,7 @@ export function MonitoringSetup({ base, route, navigate, token, canManage }: Pro
         reload(n => n + 1)
       } else {
         const response = await write<Ticket>(base + '/monitoring/reviews', token, { application, environment, target: options.target.id,
-          launch: options.launch, template: options.template.id, version: options.template.version, path }, 'POST', controller.signal)
+          launch: options.launch, template: release.id, version: release.version, path }, 'POST', controller.signal)
         if (controller.signal.aborted) return
         sessionStorage.setItem(ticketKey(base, response.id), response.ticket)
         navigate({ ...route, preview: { application, environment, execution: response.id } })
@@ -68,12 +72,12 @@ export function MonitoringSetup({ base, route, navigate, token, canManage }: Pro
     {!options && !error && <p role="status">Checking the application’s execution target…</p>}
     {error && <p role="alert">{error} <button type="button" className="dp-text-link" onClick={() => {setError(''); reload(n => n + 1)}}>Check target again</button></p>}
     {options && (options.runStatus !== 'Running' ? <p>Start the application in its local Docker Berth to review a monitoring deployment.</p> :
-      !options.template || !options.endpoints.length ? <p>This target needs a compatible monitor image and a declared anonymous HTTP route.</p> :
+      !release || !options.endpoints.length ? <p>This target needs a compatible monitor image and a declared anonymous HTTP route.</p> :
       <><p>{options.bound ? options.application + ' is bound to the local Docker target.' :
         'Use the running ' + (options.runName || options.application) + ' deployment for ' + options.application + ' in ' + options.environment + '.'}</p>
         {options.previousLaunch && options.previousLaunch !== options.launch && <p>The placement currently refers to a different launch. Selecting this application updates the placement. Existing monitoring receipts keep their reviewed route and launch.</p>}
-        <div className="dp-inputs"><div><label htmlFor={fields + '-release'}>Monitoring template</label><select id={fields + '-release'} className="field" defaultValue={options.template.id}>
-          <option value={options.template.id}>HTTP availability monitor · {options.template.version}</option></select></div>
+        <div className="dp-inputs"><div><label htmlFor={fields + '-release'}>Monitoring template</label><select id={fields + '-release'} className="field" value={release.id} onChange={event => selectRelease(event.target.value)}>
+          {options.templates.map(item => <option key={item.id} value={item.id}>{monitorName(item.id)} · {item.version}</option>)}</select></div>
         <div><label htmlFor={fields + '-route'}>HTTP endpoint</label><select id={fields + '-route'} className="field" value={path} onChange={event => setPath(event.target.value)}>
           {options.endpoints.map(p => <option key={p}>{p}</option>)}</select></div></div>
         <details className="dp-evidence"><summary>Target details</summary><p>Local Docker · {options.target.platform}</p><code>{options.target.id}</code></details>
@@ -135,7 +139,13 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
     } catch (e) { setRenewal(undefined); setError(reason(e)); if (status === 'Reviewed') sessionStorage.removeItem(ticketKey(base, id)) }
     finally { setBusy(false) }
   }
-  const needsRecovery = status === 'Failed' || status === 'Uncertain'
+  const awaitingDashboard = status === 'AwaitingSetup'
+  const checkNeedsReview = status === 'NeedsReview' && steps.some(step => step.id === 'check' && step.state === 'NeedsReview')
+  const verifyDashboard = awaitingDashboard || checkNeedsReview
+  const needsRecovery = verifyDashboard || status === 'Failed' || status === 'Uncertain'
+  const kumaContainer = steps.find(step => step.id === 'monitor')?.providerId
+  const kumaCheckId = steps.find(step => step.id === 'check')?.providerId?.split(':').at(-1)
+  const canVerify = record.canResume && canManage
   const harbor = route.view === 'harbor-change-preview'
   return <div className="dp-workbench-review" data-execution={id} data-status={status}>
     <section className="pb-panel dp-plan"><h2>{status === 'Reviewed' ? 'Deploy monitoring to ' : 'Monitoring in '}{plan.environmentName}</h2>
@@ -143,7 +153,8 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
       <dl className="dp-facts"><dt>Application access</dt><dd>Anonymous GET <code>{plan.endpoint.path}</code> on port {plan.endpoint.port}. The relay returns only the HTTP status.</dd>
         {plan.reconnectionPolicy && <><dt>Application restarts</dt><dd>Automatically reconnect the existing relay to this route when the same application container restarts. A replacement container requires a new review.</dd></>}
         <dt>Monitoring history</dt><dd>{plan.retention}</dd>
-        <dt>Monitoring template</dt><dd>HTTP availability monitor · {plan.template.version}</dd></dl>
+        <dt>Monitoring template</dt><dd>{monitorName(plan.template.id)} · {plan.template.version}</dd>
+        {plan.dashboardCheck && <><dt>Check setup</dt><dd>Create one HTTP check in Kuma’s dashboard. Packboat verifies it and records the check ID.</dd></>}</dl>
       {harbor && <HarborConstruction preview={{ application: { name: plan.applicationName }, environment: { name: plan.environmentName }, monitor: null }}
         receipts={status === 'Reviewed' ? undefined : steps}
         selectedStep={selected === 'history' ? 'data' : selected === 'connect' ? 'binding' : selected}
@@ -160,12 +171,15 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
       })}</ol>
     </section>
     <aside className="pb-panel dp-inspector"><h2>{status === 'Reviewed' ? 'Review and approve' : 'Deployment progress'}</h2>
-      <p role="status"><strong>{status}</strong>{status !== 'Reviewed' && ' · ' + steps.filter(s => s.state === 'Succeeded').length + ' of ' + steps.length + ' actions completed'}</p>
-      {record.detail && <p>{record.detail}</p>}
+      <p role="status"><strong>{awaitingDashboard ? 'Awaiting Kuma setup' : status}</strong>{status !== 'Reviewed' && ' · ' + steps.filter(s => s.state === 'Succeeded').length + ' of ' + steps.length + ' actions completed'}</p>
+      {record.detail && !awaitingDashboard && <p>{record.detail}</p>}
+      {verifyDashboard && plan.dashboardCheck && canVerify && kumaContainer &&
+        <KumaDashboardSetup check={plan.dashboardCheck} container={kumaContainer}/>}
       {record.canRenew && <p>Fresh owner approval is required to continue. Packboat will keep the existing storage and completed action receipts.</p>}
+      {kumaCheckId && <p>Kuma check #{kumaCheckId}</p>}
       {record.reapprovedUtc && <p>Approval renewed {new Date(record.reapprovedUtc).toLocaleString()}</p>}
       {canManage && (record.canRenew || status === 'Reviewed' || (needsRecovery && record.canResume)) && <button className="primary" type="button" disabled={busy || !!loadError} onClick={() => void act()}>
-        {record.canRenew ? renewal?.id === id ? 'Approve continued monitoring' : 'Review continued monitoring' : status === 'Reviewed' ? ticket ? 'Approve deployment' : 'Refresh review' : 'Reconcile and resume'}</button>}
+        {record.canRenew ? renewal?.id === id ? 'Approve continued monitoring' : 'Review continued monitoring' : status === 'Reviewed' ? ticket ? 'Approve deployment' : 'Refresh review' : verifyDashboard ? 'Verify Kuma check' : 'Reconcile and resume'}</button>}
       {needsRecovery && !record.canRenew && !(canManage && record.canResume) && <p>Only the owner who approved this deployment can reconcile and resume it.</p>}
       {!canManage && status === 'Reviewed' && <p>An organization owner can approve this plan.</p>}
       {(status === 'Reviewed' || status === 'NeedsReview') && <WorkspaceLink route={choose} navigate={navigate} className="dp-text-link">Review application and route</WorkspaceLink>}
@@ -183,4 +197,22 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
         <dt>Application image</dt><dd><code>{plan.endpoint.digest}</code></dd><dt>Monitoring image</dt><dd><code>{plan.template.image}</code></dd>
         <dt>Template fingerprint</dt><dd><code>{plan.template.fingerprint}</code></dd></dl></details></aside>
   </div>
+}
+
+function KumaDashboardSetup({ check, container }: { check: DashboardCheck; container: string }) {
+  return <section aria-label="Kuma dashboard setup">
+    <p>On the Docker host, run this from the Packboat repository. Open the printed local URL and finish the dashboard’s first-time setup.</p>
+    <p className="bm-record"><code>node tools/kuma-dashboard.mjs {container}</code></p>
+    <p>In Kuma, add one HTTP(s) monitor with these settings. If it already appears in the dashboard, inspect it and verify it below.</p>
+    <dl className="dp-facts">
+      <dt>Friendly name</dt><dd><code>{check.name}</code></dd>
+      <dt>Description</dt><dd><code>{check.description}</code></dd>
+      <dt>URL</dt><dd><code>{check.url}</code></dd>
+      <dt>Method</dt><dd>{check.method}</dd>
+      <dt>Heartbeat interval</dt><dd>{check.intervalSeconds} seconds</dd>
+      <dt>Retries</dt><dd>{check.retries}</dd>
+      <dt>Max redirects</dt><dd>{check.redirects}</dd>
+      <dt>Accepted status codes</dt><dd>{check.statusCodes}</dd>
+    </dl>
+  </section>
 }

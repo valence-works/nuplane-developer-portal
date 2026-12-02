@@ -56,7 +56,9 @@ internal static class MonitoringEndpoints
             Artifact = run?.Image, RunStatus = run?.Status, PlacementRevision = source.Placement.Revision, EnvironmentRevision = source.Environment.Revision,
             PreviousLaunch = source.Placement.LocalLaunchId,
             Bound = run != null && source.Placement.LocalLaunchId == run.Launch.Id && source.Environment.ExecutionTargetId == source.Runtime.Target.Id,
-            Template = MonitoringContract.Release(source.Runtime.Target.Platform) });
+            Template = MonitoringContract.Release(source.Runtime.Target.Platform),
+            Templates = new[] { MonitoringContract.Release(source.Runtime.Target.Platform),
+                MonitoringContract.Release(source.Runtime.Target.Platform, MonitoringContract.KumaId) }.OfType<ComponentRelease>() });
     }
 
     private static async Task<IResult> BindAsync(Guid org, Guid application, Bind input, PortalDb db, LocalBerthClient client, CancellationToken ct)
@@ -89,16 +91,18 @@ internal static class MonitoringEndpoints
             run.ContainerId == null || run.Launch.ContainerPort is not int port || s.Placement.LocalLaunchId != choice.Launch ||
             run.Launch.Id != choice.Launch || !s.Runtime.Endpoints.Contains(choice.Path) || !MonitoringContract.StaticPath(choice.Path))
             throw new ReviewProblem("The application, route or authorized target changed. Reopen the selection.");
-        var release = MonitoringContract.Release(s.Runtime.Target.Platform);
-        if (release == null || release.Id != choice.Template || release.Version != choice.Version)
+        var release = MonitoringContract.Release(s.Runtime.Target.Platform, choice.Template);
+        if (release == null || release.Version != choice.Version || (version == 1 && release.Id != MonitoringContract.HistoryId))
             throw new ReviewProblem("Choose a qualified template version for this target.");
         var endpoint = new ReviewedEndpoint(s.Placement.ProjectId ?? Guid.Empty, choice.Launch, run.ContainerId, run.Image, port, choice.Path);
         var monitor = MonitoringContract.MonitorIdentity(version, org, s.Environment.Id, s.Placement.Id, release, endpoint);
+        var dashboard = release.Id == MonitoringContract.KumaId ? MonitoringContract.KumaSettings(monitor) : null;
         return new(version, org, s.Environment.Id, s.Environment.Revision, s.Placement.Id, s.Service.Name, s.Environment.Name, s.Placement.Revision, s.Service.Revision,
             s.Project?.Id, s.Project?.Revision, s.Runtime.Target, endpoint, release, monitor,
-            version == 1 ? "Keep the last 10,080 checks in a dedicated volume. Retain the volume across monitor replacement." :
+            dashboard != null ? "Retain the Kuma SQLite database on a dedicated volume for this application instance." :
+                version == 1 ? "Keep the last 10,080 checks in a dedicated volume. Retain the volume across monitor replacement." :
                 "Create a dedicated volume for this application instance and retain its last 10,080 checks. Earlier deployments keep their own history.",
-            MonitoringContract.Actions(), version == 1 ? null : MonitoringContract.SameInstanceReconnect);
+            MonitoringContract.Actions(release.Id), version == 1 ? null : MonitoringContract.SameInstanceReconnect, dashboard);
     }
 
     private static ITimeLimitedDataProtector Tickets(IDataProtectionProvider provider, Membership actor) =>
@@ -165,12 +169,15 @@ internal static class MonitoringEndpoints
             .Where(r => r.OrganizationId == org && r.ExecutionId == id).OrderByDescending(r => r.ReconnectedUtc)
             .Select(r => new { r.RelayId, r.NetworkReceipt, ReconnectedUtc = DateTime.SpecifyKind(r.ReconnectedUtc, DateTimeKind.Utc) }).FirstOrDefaultAsync(ct);
         var actor = Actor(http);
+        var savedCheck = record.Steps.SingleOrDefault(step => step.ActionId == "check");
+        if (savedCheck is { State: "Succeeded" } && health?.ProviderId is { } reportedCheck && reportedCheck != savedCheck.ProviderId)
+            health = new("Unknown", null, null, "CheckChanged");
         var currentPlacement = await MonitoringContract.CurrentPlacement(db, plan).AnyAsync(ct);
         if (!currentPlacement && health != null && health.Connection != "ApplicationChanged")
             health = health with { Connection = "PlacementChanged" };
         var canRenew = currentPlacement && CanRenew(record, plan, actor);
         var canResume = currentPlacement && actor.Role == MembershipRole.Owner && actor.Id == record.RequestedBy && actor.OwnerGeneration == record.ApprovedOwnerGeneration &&
-            record.ApprovedUtc != null && record.Status is "Failed" or "Uncertain";
+            record.ApprovedUtc != null && CanReconcile(record);
         return Results.Ok(new { record.Id, record.Fingerprint, record.Status, record.Detail, record.ReviewedUtc, record.ApprovedUtc,
             ReapprovedUtc = record.ReapprovedUtc is DateTime renewed ? DateTime.SpecifyKind(renewed, DateTimeKind.Utc) : (DateTime?)null,
             CanResume = canResume, CanRenew = canRenew,
@@ -261,17 +268,22 @@ internal static class MonitoringEndpoints
         return Results.Accepted(value: new { record.Id });
     }
 
+    private static bool CanReconcile(MonitoringExecution record) =>
+        record.Status is "Failed" or "Uncertain" or "AwaitingSetup" ||
+        (record.Status == "NeedsReview" && record.Steps.Any(step => step.ActionId == "check" &&
+            step.State == "NeedsReview" && step.ProviderId == null));
+
     private static async Task<IResult> ResumeAsync(Guid org, Guid id, HttpContext http, PortalDb db, CancellationToken ct)
     {
         var record = await ExecutionAsync(db, org, id, ct);
         if (record == null) return Results.NotFound();
-        if (record.ApprovedUtc == null || record.Status == "NeedsReview") throw new ReviewProblem("Review the current application and target before deploying.");
+        if (record.ApprovedUtc == null || (record.Status == "NeedsReview" && !CanReconcile(record))) throw new ReviewProblem("Review the current application and target before deploying.");
         if (record.RequestedBy != Actor(http).Id) throw new ReviewProblem("Only the owner who approved this deployment can resume it.");
         var owners = MonitoringContract.AuthorizedOwners(db, PortalJson.Decode<MonitoringPlan>(record.Plan), record);
         var eligible = db.MonitoringExecutions.Where(e => e.OrganizationId == org && e.Id == id && owners.Any());
-        var resumed = await eligible.Where(e => e.Revision == record.Revision && (e.Status == "Failed" || e.Status == "Uncertain"))
+        var resumed = CanReconcile(record) ? await eligible.Where(e => e.Revision == record.Revision)
             .ExecuteUpdateAsync(set => set.SetProperty(e => e.Status, "Pending").SetProperty(e => e.Detail, (string?)null)
-                .SetProperty(e => e.Revision, e => e.Revision + 1), ct);
+                .SetProperty(e => e.Revision, e => e.Revision + 1), ct) : 0;
         if (resumed == 0 && !await eligible.AnyAsync(e => e.Status == "Pending" || e.Status == "Executing" || e.Status == "Succeeded", ct))
             throw new ReviewProblem("The approval or placement changed. Read the current receipt.");
         return Results.Accepted(value: new { record.Id });

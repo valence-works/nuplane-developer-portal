@@ -103,7 +103,7 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
             }
             if (observation.State != "Succeeded" || string.IsNullOrEmpty(observation.ProviderId))
             {
-                await StopAsync(db, record, step, observation.State switch { "Conflict" => "NeedsReview", "Failed" => "Failed", _ => "Uncertain" },
+                await StopAsync(db, record, step, observation.State switch { "Conflict" => "NeedsReview", "Failed" => "Failed", "AwaitingSetup" => "AwaitingSetup", _ => "Uncertain" },
                     observation.Detail ?? "Review the observed resource before continuing.", ct);
                 return true;
             }
@@ -123,7 +123,8 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
         }
         var application = await db.ServicePlacements.AsNoTracking().SingleAsync(p => p.OrganizationId == plan.Organization && p.Id == plan.Application, ct);
         var appName = await db.LogicalServices.Where(s => s.OrganizationId == plan.Organization && s.Id == application.ServiceId).Select(s => s.Name).SingleAsync(ct);
-        var name = $"HTTP monitor · {appName[..Math.Min(appName.Length, 85)]} · {plan.Monitor.ToString("N")[..12]}";
+        var display = plan.DashboardCheck == null ? "HTTP monitor" : "Uptime Kuma";
+        var name = $"{display} · {appName[..Math.Min(appName.Length, 85)]} · {plan.Monitor.ToString("N")[..12]}";
         var service = new LogicalService { OrganizationId = plan.Organization, Id = MonitoringContract.Identity(plan.Monitor.ToString(), "service"),
             Name = name, NameKey = name.ToUpperInvariant(), Revision = 1, UpdatedUtc = DateTime.UtcNow };
         db.LogicalServices.Add(service);
