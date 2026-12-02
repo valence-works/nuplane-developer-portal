@@ -5,4 +5,6 @@
 | [0001 · Independent products and compatible hosts](0001-independent-hosts.md) | Owner-approved direction, source audit complete | Package compatibility, product boundaries and cross-host proof |
 | [0002 · Organization identity and configured relationships](0002-system-identities.md) | Owner-approved separation, relational design selected for P0 | Logical identity, deployment evidence and presentation |
 
+The [typed relationship API](../../api/connected-system.md) implements decision 0002. The [versioned deployment template contract](../../deployment-template-contract.md) and [protected distribution proof](../../protected-distribution.md) describe the two other executable foundations.
+
 Earlier decisions and evidence remain in the [Harbor construction study](../../reviews/artisan-harbor/construction-architecture.md), [district discovery](../../discovery/expandable-districts.md), [publication Blueprint](../../discovery/logical-blueprint.md) and [Orchard storage contract](../../orchard-core-template.md). Date a replacement decision, link it to the previous one and identify the migration or user-visible consequence.
