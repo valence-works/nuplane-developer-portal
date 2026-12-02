@@ -38,6 +38,28 @@ function useRead<T>(path: string, revision: number, scope: string) {
   return result?.path === path && result.scope === scope && result.revision === revision ? result : undefined
 }
 
+type OpenExecution = {
+  id: string; application: string; environment: string; applicationName: string; environmentName: string;
+  path: string; status: string; approvedUtc: string
+}
+
+function OpenExecutions({ base, route, navigate }: { base: string; route: WorkspaceLocation; navigate: Navigate }) {
+  const title = useId()
+  const [revision, retry] = useState(0)
+  const result = useRead<OpenExecution[]>(base + '/monitoring/executions/open', revision, route.view)
+  if (!result || result.value?.length === 0) return null
+  return <section className="pb-panel dp-recovery dp-open-executions" aria-labelledby={title}>
+    <h2 id={title}>Open monitoring deployments</h2>
+    {result.error ? <><p role="alert">Could not read open monitoring deployments. {result.error}</p>
+      <button type="button" className="dp-text-link" onClick={() => retry(value => value + 1)}>Retry open deployments</button></> :
+      <ul>{result.value?.map(item => <li key={item.id}>
+        <WorkspaceLink route={{ ...route, preview: { application: item.application, environment: item.environment, execution: item.id } }}
+          navigate={navigate} className="dp-text-link">Inspect {item.applicationName} · {item.environmentName} · GET {item.path}</WorkspaceLink>
+        <span>{item.status} · Approved <time dateTime={item.approvedUtc}>{new Date(item.approvedUtc).toLocaleString()}</time></span>
+      </li>)}</ul>}
+  </section>
+}
+
 function previewPath(base: string, selection: Selection) {
   const query = new URLSearchParams({ environment: selection.environment!, application: selection.application! })
   if (selection.monitor) query.set('monitor', selection.monitor)
@@ -251,6 +273,7 @@ export default function DeploymentChangePreview({ organization, route, navigate,
         <WorkspaceLink route={{ ...location, view: harbor ? 'harbor-review' : 'deployments', preview: undefined }}
           navigate={navigate} className="dp-text-link">{harbor ? 'Return to Harbor' : 'Return to deployments'}</WorkspaceLink></nav>
     </header>
+    {inventory && !review && !selected.execution && <OpenExecutions base={base} route={location} navigate={navigate}/>}
     {!result ? <p role="status" className="dp-message">Reading environments and services…</p> : result.error || !inventory ?
       <div className="pb-panel dp-recovery"><h2>Configuration unavailable</h2><p role="alert">{result.error}</p>
         <button type="button" className="secondary" onClick={reset}>Try again</button></div> :

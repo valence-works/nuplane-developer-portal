@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { request } from '../api'
+import { HttpError, request } from '../api'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { HarborConstruction } from './HarborConstruction'
@@ -13,7 +13,7 @@ type Action = { id: string; title: string; intent: string; dependsOn: string[] }
 type Plan = { application: string; environment: string; applicationName: string; environmentName: string; target: Target; template: Release;
   monitor: string; retention: string; actions: Action[]; endpoint: { port: number; path: string; launch: string; digest: string } }
 type Receipt = { id: string; state: string; detail: string | null; attempts: number; providerId: string | null; completedUtc: string | null }
-type Execution = { id: string; status: string; detail: string | null; fingerprint: string; plan: Plan; steps: Receipt[];
+type Execution = { id: string; canResume: boolean; status: string; detail: string | null; fingerprint: string; plan: Plan; steps: Receipt[];
   availability: { state: string; httpStatus: number | null; observedAt: string | null } | null }
 type Ticket = { id: string; ticket: string }
 const ticketKey = (base: string, id: string) => 'monitoring-review:' + base + '/' + id
@@ -81,13 +81,24 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
       try {
         const next = await request<Execution>(url, { signal: controller.signal })
         if (!controller.signal.aborted) { setRecord(next); setLoadError('') }
-      } catch (e) { if (!controller.signal.aborted) setLoadError(reason(e)) }
+      } catch (e) {
+        if (controller.signal.aborted) return
+        if (e instanceof HttpError && [401, 403, 404].includes(e.status)) {
+          setRecord(undefined)
+          setError('')
+          setLoadError(e.status === 401 ? 'Sign in again to view this deployment.' : 'This deployment is unavailable or you no longer have access to it.')
+          return
+        }
+        setLoadError(reason(e))
+      }
       if (!controller.signal.aborted) timer = setTimeout(read, 2000)
     }
     void read()
     return () => { controller.abort(); clearTimeout(timer) }
   }, [url, revision])
-  if (!record) return <p role="status">{loadError || 'Reading the reviewed deployment…'}</p>
+  if (!record) return loadError ? <div className="pb-panel dp-recovery"><p role="alert">{loadError}</p>
+    <button className="dp-text-link" type="button" onClick={() => reload(value => value + 1)}>Retry deployment receipt</button></div>
+    : <p role="status">Reading the reviewed deployment…</p>
   const { plan, status, steps } = record
   const choose = { ...route, preview: { environment: plan.environment, application: plan.application } }
   const ticket = sessionStorage.getItem(ticketKey(base, id))
@@ -105,6 +116,7 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
     } catch (e) { setError(reason(e)); if (status === 'Reviewed') sessionStorage.removeItem(ticketKey(base, id)) }
     finally { setBusy(false) }
   }
+  const needsRecovery = status === 'Failed' || status === 'Uncertain'
   const harbor = route.view === 'harbor-change-preview'
   return <div className="dp-workbench-review" data-execution={id} data-status={status}>
     <section className="pb-panel dp-plan"><h2>{status === 'Reviewed' ? 'Deploy monitoring to ' : 'Monitoring in '}{plan.environmentName}</h2>
@@ -129,12 +141,13 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
     <aside className="pb-panel dp-inspector"><h2>{status === 'Reviewed' ? 'Review and approve' : 'Deployment progress'}</h2>
       <p role="status"><strong>{status}</strong>{status !== 'Reviewed' && ' · ' + steps.filter(s => s.state === 'Succeeded').length + ' of ' + steps.length + ' actions completed'}</p>
       {record.detail && <p>{record.detail}</p>}
-      {canManage && ['Reviewed','Failed','Uncertain'].includes(status) && <button className="primary" type="button" disabled={busy || !!loadError} onClick={() => void act()}>
+      {canManage && (status === 'Reviewed' || (needsRecovery && record.canResume)) && <button className="primary" type="button" disabled={busy || !!loadError} onClick={() => void act()}>
         {status === 'Reviewed' ? ticket ? 'Approve deployment' : 'Refresh review' : 'Reconcile and resume'}</button>}
+      {needsRecovery && !(canManage && record.canResume) && <p>Only the owner who approved this deployment can reconcile and resume it.</p>}
       {!canManage && status === 'Reviewed' && <p>An organization owner can approve this plan.</p>}
       {(status === 'Reviewed' || status === 'NeedsReview') && <WorkspaceLink route={choose} navigate={navigate} className="dp-text-link">Review application and route</WorkspaceLink>}
       {(error || loadError) && <p role="alert">{error || loadError}</p>}
-      {record.availability && <div><h3>Current endpoint health</h3><p>{record.availability.state}{record.availability.httpStatus ? ' · HTTP ' + record.availability.httpStatus : ''}</p>
+      {record.availability && <div><h3>{loadError ? 'Last reported endpoint health' : 'Current endpoint health'}</h3><p>{record.availability.state}{record.availability.httpStatus ? ' · HTTP ' + record.availability.httpStatus : ''}</p>
         {record.availability.observedAt && <small>{new Date(record.availability.observedAt).toLocaleString()}</small>}</div>}
       {status === 'Succeeded' && <WorkspaceLink className="dp-text-link" route={{ view:'business-map', organization:route.organization,
         project:route.project, business:{ environment:plan.environment, node:'placement:' + plan.monitor } }} navigate={navigate}>Inspect connected system</WorkspaceLink>}
