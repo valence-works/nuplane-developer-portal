@@ -68,7 +68,7 @@ export default function PublicationBlueprint({ project, route, navigate }: {
             <section><h2>Build</h2>{nodeButton('build',trace.buildId.slice(0,8))}</section>
             <span className="blueprint-join" aria-label="Build produced the published image">→</span>
             <section><h2>Delivery</h2>{nodeButton('publication',trace.digest.slice(0,19))}
-              {trace.deployment && <><span className="blueprint-edge">↓ deploys</span>{nodeButton('deployment',trace.deployment.status)}</>}</section>
+              {trace.deployment && <div className="blueprint-deployed"><span className="blueprint-edge">↓ deploys</span>{nodeButton('deployment',trace.deployment.status)}</div>}</section>
           </div>
           <section className="blueprint-routes" aria-label="Declared endpoints"><h2>Declared endpoints</h2>
             {trace.endpoints.length ? <ul>{trace.endpoints.map(r => <li key={JSON.stringify(r)}><EntityIcon kind="endpoint" size={30}/>
