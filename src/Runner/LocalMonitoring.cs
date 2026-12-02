@@ -105,12 +105,13 @@ internal sealed class LocalMonitoring(LocalBerths berths, ArtifactPaths paths)
         if (!apply || observed.State == "Conflict") return Results.Ok(observed);
         if (!Volume(key))
         {
-            foreach (var dependency in MonitoringContract.Actions().Single(a => a.Id == key).DependsOn.Where(Volume))
+            // The application launch was checked above. Verify the other provider objects before attaching the endpoint.
+            foreach (var dependency in MonitoringContract.Actions().Single(a => a.Id == key).DependsOn.Where(id => id != "application"))
             {
                 var path = Marker(p, dependency);
                 var receipt = File.Exists(path) ? PortalJson.Decode<Claim>(await File.ReadAllTextAsync(path, ct)) : null;
                 if ((await InspectAsync(p, dependency, receipt, ct)).State != "Succeeded")
-                    return Results.Ok(new ActionObservation("Conflict", Detail: "A reviewed storage binding is missing or changed."));
+                    return Results.Ok(new ActionObservation("Conflict", Detail: "A required monitor or storage resource is missing or changed."));
             }
         }
         if (observed.State == "Absent")

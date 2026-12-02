@@ -56,7 +56,7 @@ public static class MonitoringContract
         new("history", "Create", "Create retained monitoring storage", []),
         new("binding", "Create", "Create a private endpoint connection", []),
         new("monitor", "Create", "Start the availability monitor", ["history", "binding"]),
-        new("connect", "Connect", "Connect the selected HTTP endpoint", ["application", "binding"])
+        new("connect", "Connect", "Connect the selected HTTP endpoint", ["application", "binding", "monitor"])
     ];
 }
 
