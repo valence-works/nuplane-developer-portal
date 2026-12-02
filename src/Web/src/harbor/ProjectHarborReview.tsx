@@ -23,12 +23,12 @@ export default function ProjectHarborReview({ project, projects, subject, token,
     }, () => undefined)
     return () => abort.abort()
   }, [base, project.revision])
-  const [inventory, setInventory] = useState<{ base: string; value: HarborReleaseInventory }>()
+  const [inventory, setInventory] = useState<{ base: string; value?: HarborReleaseInventory; error?: string }>()
   useEffect(() => {
     const abort = new AbortController()
     request<HarborReleaseInventory>(base + '/releases', { signal: abort.signal }).then(value => {
       if (!abort.signal.aborted) setInventory({ base, value })
-    }, () => undefined)
+    }, () => { if (!abort.signal.aborted) setInventory({ base, error: 'The project registry could not be read.' }) })
     return () => abort.abort()
   }, [base, project.revision])
 
@@ -47,6 +47,6 @@ export default function ProjectHarborReview({ project, projects, subject, token,
 
   const currentInventory = inventory?.base === base ? inventory.value : undefined
   return <HarborArtReview layoutScope={JSON.stringify([subject, project.organizationId, project.id])} project={project} workshopLayout={workshopLayout}
-    base={base} runtime={runtime} registry={currentInventory?.destination} feed={source?.base === base ? source.value : undefined}
+    base={base} runtime={runtime} registry={currentInventory?.destination} registryError={inventory?.base === base ? inventory.error : undefined} feed={source?.base === base ? source.value : undefined}
     route={route} navigate={navigate} />
 }

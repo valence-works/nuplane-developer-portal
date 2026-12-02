@@ -165,7 +165,7 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
   const pageSize = 12
   const selectedPage = exactSelection && selected ? Math.floor(Math.max(0, filtered.indexOf(selected)) / pageSize) : 0
   const activePage = Math.min(page ?? selectedPage, Math.max(0, Math.ceil(filtered.length / pageSize) - 1))
-  useEffect(() => { setPage(undefined) }, [selection.digest, publication])
+  useEffect(() => { if (exactSelection) setPage(undefined) }, [exactSelection, selection.digest, publication])
   const availabilityStatus = candidateId && availability?.id === candidateId ? availability.status : undefined
   const image = selected && cargo?.destination ? `${cargo.destination}@${selected.digest}` : undefined
   const currentReview = review?.publicationId === candidateId ? review : undefined

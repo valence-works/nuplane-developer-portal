@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 
-export async function proveHarborContext({ owner, outsider, login, portalUrl, publication, buildId, planId, image, directory, containers, until }) {
+export async function proveHarborContext({ owner, outsider, login, portalUrl, publication, buildId, planId, otherProjectBuild, image, directory, containers, until }) {
   const project = owner.project
   const digest = image.split('@')[1]
   const projectUrl = new URL(portalUrl)
@@ -54,6 +54,11 @@ export async function proveHarborContext({ owner, outsider, login, portalUrl, pu
     await page.goForward()
     await workshop.getByText(planId, { exact: true }).waitFor()
 
+    const wrongOperation = new URL(page.url())
+    wrongOperation.searchParams.set('operation', otherProjectBuild)
+    await page.goto(wrongOperation.href)
+    await workshop.getByText('This operation is unavailable in this project.').waitFor()
+    assert.equal(await workshop.getByRole('link', { name: 'Open workbench' }).count(), 0)
     const unavailable = new URL(harborUrl)
     unavailable.searchParams.set('digest', 'sha256:' + 'f'.repeat(64))
     await page.goto(unavailable.href)
@@ -69,11 +74,14 @@ export async function proveHarborContext({ owner, outsider, login, portalUrl, pu
     await page.route(inventory, async route => {
       const response = await route.fetch()
       const current = await response.json()
-      await route.fulfill({ response, json: { ...current, candidates: [...extra, ...current.candidates] } })
+      const sameDigest = { ...current.candidates.find(item => item.id === publication), id: randomUUID(), buildId: randomUUID() }
+      await route.fulfill({ response, json: { ...current, candidates: [...extra, sameDigest, ...current.candidates] } })
     })
     await page.goto(harborUrl.href)
     await exact.waitFor()
     await cargo.getByRole('navigation', { name: 'Image pages' }).waitFor()
+    const source = await cargo.getByRole('link', { name: 'View source build', exact: true }).getAttribute('href')
+    assert.equal(new URL(source, portalUrl).searchParams.get('operation'), buildId)
     const search = cargo.getByLabel('Search images')
     await search.fill(digest)
     const crate = cargo.getByRole('button', { pressed: true })

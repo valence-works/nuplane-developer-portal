@@ -1313,7 +1313,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal((await command(developer, redeemPath, { token: additionalOwnerInvite.token })).status(), 410)
   console.log(`${provider}: membership roles, build and publish permissions, invitation revocation, and tenant access removal passed.`)
 
-  await proveHarborContext({ owner, outsider: contoso, login, portalUrl, publication: publishId, buildId, planId, image, directory, containers, until })
+  await proveHarborContext({ owner, outsider: contoso, login, portalUrl, publication: publishId, buildId, planId, otherProjectBuild: managedBuild, image, directory, containers, until })
   console.log(`${provider}: scoped Harbor deep links, browser history, keyboard and drag review, and a real digest-pinned Harbor launch passed.`)
 
   const runnerAssembly = resolve(root, 'src/Runner/bin/Debug/net10.0/Nuplane.Portal.Runner.dll')

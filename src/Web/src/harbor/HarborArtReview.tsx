@@ -15,19 +15,20 @@ import './district/district.css'
 
 type HarborProps = {
   project: Project; workshopLayout: HarborWorkshopLayout; layoutScope: string; base: string; runtime: HarborRuntime
-  registry?: string | null; feed?: { enabled: boolean; name: string | null }
+  registry?: string | null; registryError?: string; feed?: { enabled: boolean; name: string | null }
   route: WorkspaceLocation; navigate: (next: WorkspaceLocation, replace?: boolean) => void
 }
 const origin = { x: 0, y: 0 }
 function readLayout(key: string) {
   try { return restoreDistrict(localStorage.getItem(key)) } catch { return initialDistrict() }
 }
-export function HarborArtReview({ project, workshopLayout, layoutScope, base, runtime, registry, feed, route, navigate }: HarborProps) {
+export function HarborArtReview({ project, workshopLayout, layoutScope, base, runtime, registry, registryError, feed, route, navigate }: HarborProps) {
   const key = 'packboat.construction.v1.' + layoutScope
   const [layout, setLayout] = useState(() => readLayout(key))
   const [storageError, setStorageError] = useState(false)
   const { selection: cargoDraft, update: updateCargoDraft } = useWorkshopSelection('packboat.harbor.cargo.' + layoutScope)
   const cargoTarget = useRef<CargoReviewTarget>(null)
+  const mapElement = useRef<HTMLElement>(null)
   const [dragDigest, setDragDigest] = useState<string>()
   const harbor = route.harbor ?? {}
   const selectedWorkshop = harbor.resource && workshopLayout.workshops.find(item => item.project.id === harbor.resource)
@@ -55,7 +56,8 @@ export function HarborArtReview({ project, workshopLayout, layoutScope, base, ru
     }
     return enabled === false ? [] : [{ placement, title: 'Service Berth', label: 'Service Berth · ' + status, description: 'Container runtime, ' + status }]
   }), [scene, workshopLayout, registry, enabled, status])
-  const selected = sites.find(site => site.placement.id === selectedId)
+  const selected = sites.find(site => site.placement.id === selectedId) ??
+    (!harbor.facility && !harbor.resource && !harbor.launch && !harbor.berthTab ? sites[0] : undefined)
   const linkedProject = selected?.projectId
     ? workshopLayout.workshops.find(item => item.project.id === selected.projectId)?.project
     : workshopLayout.overflow.find(item => item.id === harbor.resource)
@@ -108,7 +110,7 @@ export function HarborArtReview({ project, workshopLayout, layoutScope, base, ru
     <ul>{stateStudies.map(study => <li key={study.observation.phase}><BerthArtwork {...study.observation}/><h3>{phaseLabels[study.observation.phase]}</h3><p>{study.caption}</p></li>)}</ul>
   </section>
   return <section className="harbor-content" aria-label="Artisan Harbor">
-    <section className="harbor-map" aria-label="Harbor map">
+    <section ref={mapElement} className="harbor-map" aria-label="Harbor map">
       <DistrictMap scene={scene} sites={sites} selected={selected} observed={observed} zoom={zoom} labels={labels} pan={pan} onPan={setPan} onSelect={choose}
         dragDigest={selected?.placement.kind === 'yard' ? dragDigest : undefined} onDropImage={digest => {
           if (cargoTarget.current?.digest === digest) cargoTarget.current.open()
@@ -132,13 +134,19 @@ export function HarborArtReview({ project, workshopLayout, layoutScope, base, ru
       observed={observed} onWorkshop={() => navigate(workbench('workshop'))} {...historyProps}/> :
       selected?.placement.kind === 'yard' ? <aside className="pb-inspector harbor-inspector harbor-cargo" aria-label="Cargo Yard inspector">
         {runtime.actionError && <p role="alert" className="harbor-feedback">{runtime.actionError}</p>}
+        {runtime.error && <p role="status" className="harbor-feedback">The Berth observation is unavailable. {runtime.error}</p>}
+        {runtime.state?.enabled && runtime.state.canManage && !runtime.state.canLaunchHere &&
+          <p className="harbor-explanation">Local Docker can launch only images published to the local registry.</p>}
         <CargoYard project={project} base={base} selection={{ digest: harbor.digest, review: cargoDraft.review }} update={updateCargoDraft}
           exactSelection publication={harbor.publication} onChooseImage={chooseImage} targetRef={cargoTarget} onTargetReady={setDragDigest}
           canLaunch={Boolean(runtime.state?.enabled && runtime.state.canManage && runtime.state.canLaunchHere && !runtime.error)}
           berthOccupied={berthReserved(runtime.state?.run)} launchBusy={runtime.busy}
           onLaunch={async draft => {
             const accepted = await runtime.launch(draft)
-            if (accepted) choose('berth-0')
+            if (accepted) {
+              choose('berth-0')
+              requestAnimationFrame(() => mapElement.current?.querySelector<HTMLButtonElement>('[data-site="berth-0"]')?.focus({ preventScroll: true }))
+            }
             return accepted
           }}
           sourceBuildLink={id => <WorkspaceLink route={workbench('builds', project.id, id)} navigate={navigate} className="project-text-link">View source build</WorkspaceLink>}
@@ -155,7 +163,7 @@ export function HarborArtReview({ project, workshopLayout, layoutScope, base, ru
       </Inspector> : selected?.placement.planned ? <Inspector eyebrow={selected.description} title={selected.title} className="harbor-inspector">
         <StatusBadge tone="neutral">Unassigned</StatusBadge><p className="harbor-explanation">This waterfront footprint belongs to the layout saved in this browser. It has no execution target or container.</p>
       </Inspector> : <Inspector title="Facility" className="harbor-inspector"><p role="status">{selectedId === 'yard' && registry === undefined
-        ? 'Reading the project registry…' : 'The requested facility is unavailable.'}</p></Inspector>}
+        ? registryError ?? 'Reading the project registry…' : 'The requested facility is unavailable.'}</p></Inspector>}
   </section>
 }
 
