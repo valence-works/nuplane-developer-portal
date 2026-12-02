@@ -4,5 +4,5 @@
 .pb-project-directory ul { list-style: none; padding: 0; margin: 8px 0; }
 .pb-project-directory li { padding: 4px 0; border-top: 1px solid var(--pb-line); overflow-wrap: anywhere; }
 .pb-project-directory a { color: var(--pb-teal); text-decoration: underline; }
-.pb-project-directory .workshop-pages { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
-.pb-project-directory .workshop-pages button:disabled { opacity: .5; }
+.pb-project-directory .pb-directory-pages { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
+.pb-project-directory .pb-directory-pages button:disabled { opacity: .5; }

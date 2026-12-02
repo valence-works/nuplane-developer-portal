@@ -72,6 +72,6 @@ export async function proveDistrictDiscovery(developer, second, portalUrl, direc
     await page.getByText('The requested facility is unavailable.').waitFor()
     assert.equal(await page.getByText(extra[999].name, { exact: true }).count(), 0)
     assert.deepEqual(writes, [])
-    console.log('District discovery passed: three local environments linked to two authorized projects, two physical workshops, 1,000 controlled overflow projects, revoked route and zero API writes.')
+    console.log('District discovery passed: three local environments linked to two authorized projects, two physical workshops, 1,000 controlled overflow projects, unavailable project link and zero API writes.')
   } finally { await context.close() }
 }

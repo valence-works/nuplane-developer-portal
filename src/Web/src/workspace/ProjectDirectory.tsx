@@ -26,7 +26,7 @@ export function ProjectDirectory({ projects, renderLink, label, navigationLabel,
     {matches.length ? <nav aria-label={navigationLabel}><ul>{matches.slice(start, start + pageSize).map(project => <li key={project.id}>
       {renderLink(project)}
     </li>)}</ul></nav> : <p role="status">No matching projects.</p>}
-    {matches.length > pageSize && <div className="workshop-pages">
+    {matches.length > pageSize && <div className="pb-directory-pages">
       <button type="button" aria-label="Previous projects" disabled={!current} onClick={() => setPage(current - 1)}>←</button>
       <span role="status">{start + 1}–{Math.min(start + pageSize, matches.length)} of {matches.length}</span>
       <button type="button" aria-label="Next projects" disabled={current === last} onClick={() => setPage(current + 1)}>→</button>
