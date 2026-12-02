@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
+
+export async function checkBusinessMap({ owner, developer, outsider, portalUrl, directory, organizationId, projectId, service }) {
+  const api = portalUrl + '/api/orgs/' + organizationId + '/system'
+  const emptyId = randomUUID()
+  const create = await owner.context.request.put(api + '/environments/' + emptyId, {
+    headers: { 'X-CSRF': owner.csrfToken }, data: { name: 'Unassigned map environment', expectedRevision: 0 },
+  })
+  assert.ok(create.ok(), await create.text())
+  const response = await developer.context.request.get(api)
+  assert.equal(response.status(),200)
+  const data = await response.json()
+  const logical = data.services.find(s => s.id === service.id)
+  const associated = data.placements.filter(p => p.serviceId === logical.id)
+  assert.equal(associated.length,2)
+  const placement = associated.find(p => p.projectId === projectId) ?? associated[0]
+  const env = data.environments.find(e => e.id === placement.environmentId)
+  const project = data.projects.find(p => p.id === placement.projectId)
+  const state = await developer.context.storageState()
+  const context = await developer.context.browser().newContext({ storageState:{...state,origins:[]}, viewport:{width:1440,height:840},reducedMotion:'reduce' })
+  const page = await context.newPage()
+  const writes = [], errors = []
+  page.on('request',req => { if(new URL(req.url()).pathname.startsWith('/api/') && !['GET','HEAD','OPTIONS'].includes(req.method())) writes.push(req.method()) })
+  page.on('pageerror',error => errors.push(error.message))
+  const url = (view, params={}) => portalUrl + '/?' + new URLSearchParams({ view, organization:organizationId, project:project.id, ...params })
+  const node = (kind,id) => kind + ':' + id
+  const inspect = page.getByRole('complementary',{name:'Dependency inspector'}), map = page.getByRole('region',{name:'Configured dependency map'})
+  const top = page.getByRole('navigation',{name:'Packboat'})
+  try {
+    await page.goto(url('world'))
+    await top.getByRole('link',{name:'Business map'}).click()
+    await page.getByLabel('Inspect resource').selectOption(node('service',logical.id))
+    await inspect.getByText(logical.id,{exact:true}).waitFor()
+    for (const p of associated) await inspect.getByRole('link', {name:data.environments.find(e => e.id === p.environmentId).name + ' · ' + data.projects.find(item => item.id === p.projectId).name,exact:true}).waitFor()
+    await page.getByLabel('Environment',{exact:true}).selectOption(env.id)
+    await page.getByLabel('Inspect resource').selectOption(node('environment',env.id))
+    const keyboardLink = map.locator('[data-map-node="' + node('placement',placement.id) + '"] a')
+    await keyboardLink.focus()
+    await page.keyboard.press('Enter')
+    await inspect.getByText(placement.id,{exact:true}).waitFor()
+    const exact = page.url()
+    assert.equal(new URL(exact).searchParams.get('mapEnvironment'),env.id)
+    assert.equal(new URL(exact).searchParams.get('mapNode'),node('placement',placement.id))
+    await page.reload()
+    await inspect.getByText(placement.id,{exact:true}).waitFor()
+    await inspect.getByText('Hosted operation details require owner access.').waitFor()
+    for (const [label,view] of [['Open project in Harbor','harbor-review'],['Open project in Workbench','project']]) {
+      await inspect.getByRole('link',{name:label}).click()
+      const current = new URL(page.url()).searchParams
+      assert.equal(current.get('project'),project.id)
+      assert.equal(current.get('view') ?? 'project',view)
+      await top.getByRole('link',{name:'Business map'}).click()
+      await inspect.getByText(placement.id,{exact:true}).waitFor()
+      assert.equal(page.url(),exact)
+    }
+    await top.getByRole('link',{name:'World'}).click()
+    await top.getByRole('link',{name:'Business map'}).click()
+    await inspect.getByText(placement.id,{exact:true}).waitFor()
+    await page.getByLabel('Environment',{exact:true}).selectOption('')
+    const wired = data.projects.find(p => p.feedId && p.registryId)
+    assert.ok(wired,'Expected a project with an assigned feed and registry.')
+    await page.getByLabel('Inspect resource').selectOption(node('project',wired.id))
+    for (const [kind,id] of [['feed',wired.feedId],['registry',wired.registryId]])
+      await map.locator('[data-map-node="' + node(kind,id) + '"] a').waitFor()
+    await page.screenshot({path:resolve(directory,'business-map-project.png'),fullPage:true})
+    await map.locator('[data-map-node="' + node('feed',wired.feedId) + '"] a').click()
+    const consumers = data.projects.filter(p => p.feedId === wired.feedId)
+    await inspect.getByRole('heading',{name:'Configured consumers'}).waitFor()
+    assert.equal(await inspect.getByRole('listitem').count(),consumers.length)
+    for (const p of consumers) await inspect.getByRole('link',{name:p.name,exact:true}).waitFor()
+    await page.setViewportSize({width:320,height:780})
+    await inspect.getByText(wired.feedId,{exact:true}).waitFor()
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),'Compact map overflowed')
+    await page.screenshot({path:resolve(directory,'business-map-compact.png'),fullPage:true})
+    await page.getByLabel('Environment',{exact:true}).selectOption(emptyId)
+    await inspect.getByText('No service placements are configured in this environment.').waitFor()
+    assert.equal(await map.getByRole('link').count(),0)
+    await page.goto(url('business-map',{mapNode:node('service',randomUUID())}))
+    await page.getByRole('heading',{name:'Resource unavailable'}).waitFor()
+    assert.equal(await inspect.count(),0)
+    const otherPage = await outsider.context.newPage()
+    try {
+      await otherPage.goto(exact)
+      await otherPage.getByRole('heading',{name:'Organization unavailable'}).waitFor()
+      assert.equal(await otherPage.getByText(placement.id,{exact:true}).count(),0)
+      assert.equal((await outsider.context.request.get(api)).status(),404)
+    } finally { await otherPage.close() }
+    assert.deepEqual(writes,[])
+    assert.deepEqual(errors,[])
+    console.log('Business map: authenticated placement/project/environment identity, saved feed/registry bindings and consumers, keyboard selection, deep links, view round trips, empty/unavailable selection, tenant isolation, and 320px layout; zero browser API writes.')
+  } finally { await context.close() }
+}
