@@ -694,6 +694,11 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal((await (await developer.context.request.get(berthApi)).json()).run.launch.id, acceptedRun.launch.id)
   assert.equal(docker('inspect', '--format', '{{.State.Status}}', berthContainer), 'exited')
   assert.equal((await (await developer.context.request.get(`${developer.api}/releases/candidates/${acceptedRun.launch.publicationId}/availability`)).json()).status, 'Available')
+  const replacement = await developer.context.request.post(berthApi, { headers: { 'X-CSRF': developer.csrfToken },
+    data: { ...acceptedRun.launch, id: randomUUID() } })
+  assert.equal(replacement.status(), 409)
+  assert.equal(docker('inspect', '--format', '{{.State.Status}}', berthContainer), 'exited')
+  assert.equal((await (await developer.context.request.get(berthApi)).json()).run.launch.id, acceptedRun.launch.id)
   await berthInspector.getByRole('button', { name: 'Restart container', exact: true }).click()
   await appLink.waitFor()
   const restarted = (await (await developer.context.request.get(berthApi)).json()).run
@@ -716,11 +721,6 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal((await (await developer.context.request.get(`${developer.api}/releases/candidates/${acceptedRun.launch.publicationId}/availability`)).json()).status, 'Available')
   console.log(`${provider}: direct and dragged digest review, reviewed launch, HTTP and logs, refresh, stop, same-instance restart, and explicit removal passed.`)
 
-  const replacement = await developer.context.request.post(berthApi, { headers: { 'X-CSRF': developer.csrfToken },
-    data: { ...acceptedRun.launch, id: randomUUID() } })
-  assert.equal(replacement.status(), 409)
-  assert.equal(docker('inspect', '--format', '{{.State.Status}}', berthContainer), 'exited')
-  assert.equal((await (await developer.context.request.get(berthApi)).json()).run.launch.id, acceptedRun.launch.id)
 
   await proveWorkshopBuild(contoso, resolve(directory, 'Acme.Hello.0.1.0.nupkg'), waitNewOperation, waitStatus, localImages)
 

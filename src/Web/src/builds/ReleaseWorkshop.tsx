@@ -299,6 +299,8 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
       {requestError && <p className="notice" role="alert">{requestError}</p>}
     </footer>
     {inspector && <div ref={inspectorPanel} className="workshop-drawer" tabIndex={-1}>
+      {inspector === 'cargo' && !runtime.error && runtime.state?.enabled && runtime.state.canManage && !runtime.state.canLaunchHere &&
+        <p className="text-sm text-muted">Local Docker can launch only images published to the local registry.</p>}
       {runtime.actionError && <p role="alert" className="notice workshop-runtime-error">{runtime.actionError}</p>}
       {inspector === 'cargo' ? <CargoYard project={project} selection={selection} update={update}
         targetRef={reviewTarget} onTargetReady={setDragDigest} base={base} releaseAction={releaseAction}
