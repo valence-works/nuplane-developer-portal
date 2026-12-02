@@ -1,3 +1,4 @@
+import { completeOrchardSetup } from './orchard-setup.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -105,18 +106,7 @@ async function home(endpoint) {
 
 async function setup(endpoint) {
   await home(endpoint)
-  const form = await fetch(endpoint)
-  const html = await form.text()
-  assert.match(html, /name="UserName"/)
-  assert.doesNotMatch(html, /name="(?:DatabaseProvider|RecipeName)"/)
-  const token = html.match(/<input[^>]*name="__RequestVerificationToken"[^>]*value="([^"]+)"/)?.[1]
-  assert.ok(token, 'The Orchard setup page must provide its own antiforgery token')
-  const cookies = form.headers.getSetCookie().map(c => c.split(';')[0]).join('; ')
-  const password = randomBytes(32).toString('base64url') + 'aA1!'
-  const fields = new URLSearchParams({ __RequestVerificationToken: token, SiteName: siteName, SiteTimeZone: 'Etc/UTC',
-    UserName: 'orchardproof', Email: 'proof@example.invalid', Password: password, PasswordConfirmation: password, Secret: '' })
-  const result = await fetch(endpoint, { method: 'POST', headers: { Cookie: cookies }, body: fields, redirect: 'manual' })
-  assert.ok([200, 302, 303].includes(result.status), 'The isolated Orchard setup should complete')
+  await completeOrchardSetup(endpoint, siteName)
   await until('persisted Blog title', async () => (await home(endpoint)).includes('<title>Blog - ' + siteName))
 }
 

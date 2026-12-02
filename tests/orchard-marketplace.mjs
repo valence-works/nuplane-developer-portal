@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { completeOrchardSetup } from './orchard-setup.mjs'
 import { resolve } from 'node:path'
 
 export async function proveOrchardMarketplace({ owner, other, portalUrl, provider, docker, until, containers, volumes, directory }) {
@@ -11,6 +12,7 @@ export async function proveOrchardMarketplace({ owner, other, portalUrl, provide
   const info = await infoResponse.json()
   assert.equal(info.storageState, 'New')
   const page = await owner.context.newPage()
+  await page.setViewportSize({width:1440, height:960})
   const writes = []
   page.on('request', request => {
     if (request.method() === 'POST' && request.url().startsWith(root)) writes.push(request.url())
@@ -62,8 +64,12 @@ export async function proveOrchardMarketplace({ owner, other, portalUrl, provide
       return response?.ok && (await response.text()).includes('SiteName')
     }, 'Reviewed Orchard container did not serve its setup form', 90000)
     assert.ok(setup)
+    await completeOrchardSetup(endpoint, 'Harbor Journal')
+    await berth.getByText('HTTP probe · Healthy', {exact:true}).waitFor({timeout:90000})
     await berth.getByRole('button', {name:'Config'}).click()
     await berth.getByText(info.volumeName, { exact:true }).waitFor()
+    const map = await page.getByRole('region', {name:'Organization deployment harbor'}).boundingBox()
+    assert.ok(map && map.y + map.height <= page.viewportSize().height, 'The template inspector stretched the map outside the viewport')
     await page.screenshot({path:resolve(directory, 'orchard-berth.png'), animations:'disabled'})
     await berth.getByRole('button', {name:'Stop container'}).click()
     await berth.getByText('Stopped', {exact:true}).waitFor()

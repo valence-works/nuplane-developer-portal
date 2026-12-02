@@ -72,6 +72,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
 
   return <Inspector title={organizationRuntime ? 'Organization Berth' : 'Service Berth'} eyebrow="Container runtime" className={showHistory ? 'harbor-inspector harbor-history-inspector' : 'harbor-inspector'}>
     <p className="harbor-project-name"><EntityIcon kind={organizationRuntime ? 'organization' : 'project'} size={22}/>{projectName}</p>
+    {run?.launch.name && !vacant && !showHistory && <h3>{run.launch.name}</h3>}
     <div className="harbor-badges">
       {showHistory && <span>Current Berth</span>}
       <StatusBadge tone={phase === 'running' ? 'success' : phase === 'failed' || phase === 'dead' ? 'error' : phase === 'unavailable' || phase === 'unknown' ? 'warning' : 'neutral'}>{status}</StatusBadge>
@@ -93,6 +94,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
       showTab === 'Logs' ? <div className="harbor-log"><h3>Container output</h3>
       <pre aria-label="Container logs" role={displayedLog?.failed ? 'alert' : undefined}>{displayedLog?.text ?? 'Loading logs…'}</pre></div> :
       showTab === 'Config' ? <dl className="harbor-facts">
+        {run?.launch.source?.template && <OrchardFacts binding={run.launch.source.template} recorded/>}
         <dt>Execution target</dt><dd>Local Docker</dd>
         {run && <><dt>{vacant ? 'Last launch ID' : 'Launch ID'}</dt><dd><JournalLink href={historyHref?.(run.launch.id)} onOpen={() => openHistory(run.launch.id)}><code>{run.launch.id}</code></JournalLink></dd>
           {run.launch.publicationId && <><dt>Publication ID</dt><dd><code>{run.launch.publicationId}</code></dd></>}
@@ -100,7 +102,6 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
             <dt>Selected reference</dt><dd><code>{run.launch.source.reference}</code></dd>
             <dt>Source digest</dt><dd><code>{run.launch.source.sourceDigest}</code></dd>
             <dt>Platform</dt><dd>{run.launch.source.platform}</dd></>}
-          {run.launch.source?.template && <OrchardFacts binding={run.launch.source.template}/>}
           {run.launch.containerPort != null && <><dt>Container port</dt><dd>{run.launch.containerPort}/tcp</dd>
             <dt>App path</dt><dd><code>{run.launch.appPath}</code></dd></>}
           {run.containerName && <><dt>Container name</dt><dd><code>{run.containerName}</code></dd></>}

@@ -54,7 +54,7 @@ function RecordDetails({ record }: { record: LaunchRecord }) {
       {source && <><dt>Source reference</dt><dd><code>{source.registry}/{source.repository}</code> · <code>{source.reference}</code></dd>
         <dt>Source digest</dt><dd><code>{source.sourceDigest}</code></dd><dt>Platform</dt><dd>{source.platform}</dd>
         <dt>Verification</dt><dd>{source.verification}</dd></>}
-      {source?.template && <OrchardFacts binding={source.template}/>}
+      {source?.template && <OrchardFacts binding={source.template} recorded/>}
       <dt>Reviewed image</dt><dd><code>{separator < 0 ? run.image : run.image.slice(0, separator)}</code></dd>
       {digest && <><dt>Digest</dt><dd><code>{digest}</code></dd></>}
       <dt>Container port</dt><dd>{run.launch.containerPort == null ? 'No port requested' : run.launch.containerPort + '/tcp'}</dd>

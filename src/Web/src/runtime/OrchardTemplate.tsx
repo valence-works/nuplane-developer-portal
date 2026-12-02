@@ -9,9 +9,10 @@ type Description = Omit<OrchardBinding, 'volumeId'> & {
   containerPort: number; appPath: string
 }
 
-export function OrchardFacts({ binding }: { binding: OrchardBinding | Description }) {
+export function OrchardFacts({ binding, recorded = false }: { binding: OrchardBinding | Description; recorded?: boolean }) {
   return <>
-    <dt>Storage</dt><dd>{binding.storageState} · <code>{binding.volumeName}</code></dd>
+    <dt>Docker volume</dt><dd><code>{binding.volumeName}</code></dd>
+    <dt>{recorded ? 'Storage at review' : 'Storage status'}</dt><dd>{binding.storageState}</dd>
     <dt>Mounted at</dt><dd><code>{binding.mountPath}</code></dd>
     <dt>Database</dt><dd>{binding.database} · <code>{binding.databasePath}</code></dd>
     <dt>Setup recipe</dt><dd>{binding.recipe}</dd>
@@ -70,7 +71,7 @@ export function OrchardTemplate({ base, token, canLaunch, launching, launchError
         {draft && <><dt>Verification</dt><dd>{draft.review.verification} · external registry image</dd></>}
       </dl>
       <p>{binding.storageState === 'Retained' ? 'The replacement will reuse this volume and its site data.' :
-        'On first launch, complete setup in Orchard using SQLite and the Blog recipe.'} Removing the container retains its named volume.</p>
+        'The first launch opens Orchard setup. The template supplies SQLite and the Blog recipe.'} Removing the container retains its named volume.</p>
       {!detail.enabled ? <p role="status">This template is unavailable on the configured target.</p> :
         !detail.targetPlatform ? <p role="status">The configured local target is unavailable.</p> :
         !detail.compatible ? <p role="status">This image requires {detail.platform}. The selected target reports {detail.targetPlatform ?? 'an unknown platform'}.</p> :
