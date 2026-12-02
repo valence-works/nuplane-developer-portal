@@ -37,3 +37,9 @@ Four original ImageGen outputs supplied one terrain plate, a working-facility sh
 The component was exercised in Chromium using a 1000px-wide desktop stage and a 390px mobile viewport with a sample project and running observation. All eight ground targets could be selected. At 390px, the smallest footprint measured 47 × 47 CSS pixels and the page fit the viewport. The native selector, keyboard activation, scrollable enlarged map, nine-state gallery and reduced-motion fallback were exercised. An isolated 30-selection sample from click until the second animation frame measured 33.3ms median and 33.5ms at the 95th percentile on the local Mac. This measures a warm component, excluding network, service latency and image decode. The actual workspace route and Docker operations require separate evidence.
 
 For owner review, compare the stage in the actual workspace at both sizes, then open **Berth studies**. In particular, check the industrial silhouette at phone scale, the visibility of the empty pad versus a retained stopped crate, and whether the two project workshops remain distinct without labels.
+
+## Authenticated review captures
+
+These captures came from the SQLite browser suite with the Packboat branding, Workshop, runtime and Cargo review branches combined. The developer selected a published SHA-256 digest, confirmed the launch and received the sample application's HTTP response before opening the visual review. The inspector reads the same project and running instance. The mobile capture shows the review panel within a 390px viewport. The nine-state gallery uses labeled sample observations.
+
+[Desktop workspace](../../../../docs/reviews/artisan-harbor/desktop.jpg) · [Phone panel](../../../../docs/reviews/artisan-harbor/mobile.png) · [Berth comparison](../../../../docs/reviews/artisan-harbor/berth-states.png)
