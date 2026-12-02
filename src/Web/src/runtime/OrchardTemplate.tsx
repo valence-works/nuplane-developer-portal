@@ -60,6 +60,7 @@ export function OrchardTemplate({ base, token, canLaunch, launching, launchError
         disabled={pending} onChange={event => setName(event.target.value)} maxLength={80}/></label>}
       <dl className="harbor-facts">
         <dt>Upstream image</dt><dd><code>{detail.registry}/{detail.repository}</code> · {detail.version}</dd>
+        <dt>Source index digest</dt><dd><code>{draft?.review.sourceDigest ?? detail.sourceDigest}</code></dd>
         <dt>Deployment digest</dt><dd><code>{draft?.review.digest ?? detail.digest}</code></dd>
         <dt>Image platform</dt><dd>{detail.platform}</dd>
         <dt>Local target</dt><dd>{detail.targetPlatform ?? 'Unavailable'}</dd>
@@ -70,6 +71,7 @@ export function OrchardTemplate({ base, token, canLaunch, launching, launchError
       <p>{binding.storageState === 'Retained' ? 'The replacement will reuse this volume and its site data.' :
         'On first launch, complete setup in Orchard using SQLite and the Blog recipe.'} Removing the container retains its named volume.</p>
       {!detail.enabled ? <p role="status">This template is unavailable on the configured target.</p> :
+        !detail.targetPlatform ? <p role="status">The configured local target is unavailable.</p> :
         !detail.compatible ? <p role="status">This image requires {detail.platform}. The selected target reports {detail.targetPlatform ?? 'an unknown platform'}.</p> :
         !allowedStorage ? <p role="status">Storage needs attention before launch.</p> :
         !detail.canManage ? <p role="status">Your access permits inspection of this template.</p> :

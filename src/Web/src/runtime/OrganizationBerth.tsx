@@ -67,11 +67,11 @@ export default function OrganizationBerth({ organization, subject, token, route,
         <button aria-label="Zoom in" disabled={zoomIndex === scales.length - 1} onClick={() => magnify(zoomIndex + 1)}>+</button>
       </div>
     </section>
-    {error ? <Inspector title="Registry sources"><p role="alert">{error}</p><button className="secondary" onClick={() => setRetry(retry + 1)}>Retry</button></Inspector>
+    {route.template === 'orchard-core' ? <OrchardTemplate base={base} token={token} canLaunch={Boolean(runtime.state?.enabled && runtime.state.canManage && !runtime.error && !berthReserved(runtime.state.run))}
+          launching={runtime.busy} launchError={runtime.actionError} onLaunch={runtime.launch} onInspect={inspectBerth}/>
+      : error ? <Inspector title="Registry sources"><p role="alert">{error}</p><button className="secondary" onClick={() => setRetry(retry + 1)}>Retry</button></Inspector>
       : !sources ? <Inspector title="Organization Berth"><p role="status">Loading deployment target…</p></Inspector>
       : !sources.enabled ? <Inspector title="Organization deployments"><EmptyState icon="target" title="No deployment target available">A trusted local Docker target is required to deploy a registry image.</EmptyState></Inspector>
-      : route.template === 'orchard-core' ? <OrchardTemplate base={base} token={token} canLaunch={Boolean(runtime.state?.enabled && runtime.state.canManage && !runtime.error && !berthReserved(runtime.state.run))}
-          launching={runtime.busy} launchError={runtime.actionError} onLaunch={runtime.launch} onInspect={inspectBerth}/>
       : reviewing ? <RegistryImageReview base={base} token={token} sources={sources} launching={runtime.busy}
           canLaunch={canLaunch} launchError={runtime.actionError} onLaunch={runtime.launch} onInspect={() => setReviewing(false)}/>
       : <HarborRuntimeInspector historyScope={subject ? JSON.stringify([subject, organization.id, 'organization-berth']) : undefined}
