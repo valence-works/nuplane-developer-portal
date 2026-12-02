@@ -46,11 +46,11 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
         return host;
     }
 
-    public async Task<BerthRun?> ReadAsync(Guid org, Guid project, CancellationToken ct)
+    public async Task<BerthRun?> ReadAsync(Guid org, Guid project, CancellationToken ct, bool probeReadiness = true)
     {
         var berth = Get(org, project);
         await berth.Gate.WaitAsync(ct);
-        try { return await ReadAsync(berth, ct); }
+        try { return await ReadAsync(berth, ct, probeReadiness); }
         finally { berth.Gate.Release(); }
     }
 
@@ -190,7 +190,7 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
     private Berth Get(Guid org, Guid project) =>
         berths.GetOrAdd((org, project), key => new Berth(paths.Project(key.Item1, key.Item2), key.Item1, key.Item2));
 
-    private static async Task<BerthRun?> ReadAsync(Berth berth, CancellationToken ct)
+    private static async Task<BerthRun?> ReadAsync(Berth berth, CancellationToken ct, bool probeReadiness = true)
     {
         var run = berth.Read();
         if (run is null || run.Status == "Removed")
@@ -200,14 +200,14 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
             return run;
         }
         if (berth.Active) return run;
-        var observed = await ReconcileAsync(berth, run, ct);
-        if (observed != run) berth.Save(observed);
+        var observed = await ReconcileAsync(berth, run, ct, probeReadiness);
+        if (probeReadiness && observed != run) berth.Save(observed);
         return observed;
     }
 
-    private static async Task<BerthRun> ReconcileAsync(Berth berth, BerthRun run, CancellationToken ct)
+    private static async Task<BerthRun> ReconcileAsync(Berth berth, BerthRun run, CancellationToken ct, bool probeReadiness = true)
     {
-        var observed = await InspectAsync(berth, run, ct);
+        var observed = await InspectAsync(berth, run, ct, probeReadiness);
         if (observed is not null) return observed;
         return run with
         {
@@ -256,7 +256,7 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
         berth.Save(latest with { Error = failure is OperationCanceledException ? "The Docker operation was interrupted." : failure.Message });
     }
 
-    private static async Task<BerthRun?> InspectAsync(Berth berth, BerthRun run, CancellationToken ct)
+    private static async Task<BerthRun?> InspectAsync(Berth berth, BerthRun run, CancellationToken ct, bool probeReadiness = true)
     {
         var result = await DockerAsync(["container", "inspect", run.ContainerId ?? berth.Name(run.Launch)], ct);
         if (!result.Success)
@@ -289,7 +289,7 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
             var health = state.TryGetProperty("Health", out var check) && check.ValueKind == JsonValueKind.Object
                 ? check.GetProperty("Status").GetString() : null;
             string? readiness = null;
-            if (run.Launch.Source?.Template is not null)
+            if (probeReadiness && run.Launch.Source?.Template is not null)
             {
                 var probe = DeploymentTemplates.ForLaunch(berth.Organization, run.Launch)?.Definition.Readiness;
                 readiness = await TemplateReadiness.ObserveAsync(probe, hostPort, ct);

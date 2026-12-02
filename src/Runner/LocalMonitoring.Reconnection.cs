@@ -50,7 +50,8 @@ internal sealed partial class LocalMonitoring
         if (relay.State == "Succeeded" && started == claim.PreviousStart)
         {
             await LocalBerths.RequireAsync(["container", "stop", "--time", "2", claim.Receipt], "Docker did not acknowledge stopping the owned relay.", ct);
-            relay = await InspectAsync(plan, "connect", claim, ct, reconnecting: true);
+            // Starting the relay is a separate dispatch with a fresh placement and owner check.
+            return Report("RestartPending");
         }
         if (relay.State == "Stopped")
         {
@@ -63,6 +64,9 @@ internal sealed partial class LocalMonitoring
         }
         if (relay.State != "Succeeded" || relay.ProviderId != claim.Receipt || await StartedAsync(claim.Receipt, ct) == claim.PreviousStart)
             return Report("Unknown");
+        var latest = await ApplicationAsync(plan.Organization, plan.Endpoint.Slot, ct);
+        if (!SameApplication(latest, plan)) return Report("NeedsReview");
+        if (latest.Run!.Status != "Running") return Report("ApplicationStopped");
         if (await SandboxAsync(plan.Endpoint.RuntimeRevision, ct) != sandbox) return Report("ReconnectRequired");
         claim = claim with { Sandbox = sandbox, PendingSandbox = null, PreviousStart = null, ReconnectedUtc = DateTime.UtcNow };
         Save(marker, claim, true);

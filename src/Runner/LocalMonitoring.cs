@@ -14,8 +14,8 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
         group.MapPost("/monitoring/{action}/apply", (Guid org, Guid project, string action, MonitoringPlan plan,
             LocalMonitoring local, string? recordReceipt, CancellationToken ct) => local.StepAsync(org, project, plan, action, true, ct, recordReceipt));
         group.MapPost("/monitoring/connections/relay/{mode}", (Guid org, Guid project, string mode, MonitoringPlan plan, LocalMonitoring local, CancellationToken ct) =>
-            !Valid(org, project, plan) || plan.ReconnectionPolicy != MonitoringContract.SameInstanceReconnect || mode is not ("inspect" or "apply")
-                ? Task.FromResult(Results.BadRequest() as IResult) : local.RelayConnectionAsync(plan, mode == "apply", ct));
+            !Valid(org, project, plan) || plan.ReconnectionPolicy != MonitoringContract.SameInstanceReconnect || mode is not ("inspect" or "advance")
+                ? Task.FromResult(Results.BadRequest() as IResult) : local.RelayConnectionAsync(plan, mode == "advance", ct));
         group.MapPost("/monitoring/availability", async (Guid org, Guid project, MonitoringPlan plan, LocalMonitoring local, CancellationToken ct) =>
         {
             if (!Valid(org, project, plan)) return Results.BadRequest();
@@ -34,7 +34,8 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
     public async Task<LocalApplication> ApplicationAsync(Guid org, Guid slot, CancellationToken ct)
     {
         var target = await TargetAsync(org, ct);
-        var run = await berths.ReadAsync(org, slot, ct);
+        // Identifying a placement must never send a readiness request to a prospective replacement.
+        var run = await berths.ReadAsync(org, slot, ct, probeReadiness: false);
         var paths = new[] { run?.Launch.AppPath, run?.Launch.Source?.Template?.ReadinessPath }
             .Where(s => MonitoringContract.StaticPath(s)).OfType<string>().Distinct().ToArray();
         return new(target, run, paths);
@@ -198,7 +199,7 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
         if (File.Exists(bindingMarker))
         {
             var binding = PortalJson.Decode<Claim>(await File.ReadAllTextAsync(bindingMarker, ct));
-            var app = await berths.ReadAsync(p.Organization, p.Endpoint.Slot, ct);
+            var app = await berths.ReadAsync(p.Organization, p.Endpoint.Slot, ct, probeReadiness: false);
             if (app?.ContainerId != p.Endpoint.RuntimeRevision || app.Launch.Id != p.Endpoint.Launch) connection = "ApplicationChanged";
             else if (app.Status == "Running" && binding.Sandbox != null &&
                 await SandboxAsync(p.Endpoint.RuntimeRevision, ct) is { } currentSandbox && binding.Sandbox != currentSandbox)

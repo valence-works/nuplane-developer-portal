@@ -20,11 +20,12 @@ export type DeploymentPreview = {
 }
 
 export function endpointHealthTitle(connection?: string | null, unavailable = false) {
-  if (connection === 'ApplicationChanged') return 'Last sample for the original application'
+  if (connection === 'ApplicationChanged' || connection === 'PlacementChanged') return 'Last sample for the original application'
   return unavailable ? 'Last reported endpoint health' : 'Current endpoint health'
 }
 
 export function connectionChange(connection?: string | null, state?: string, policy?: string) {
+  if (connection === 'PlacementChanged') return 'The reviewed placement changed. These samples belong to the original deployment.'
   if (state === 'NeedsReview' && connection !== 'ApplicationChanged') return 'The reviewed deployment or its authorization changed. A new review is required.'
   if (connection === 'ApplicationRestarted' && policy) return 'The same application restarted. Packboat will reconnect its reviewed endpoint automatically.'
   if (connection === 'ApplicationChanged') return 'The reviewed application instance changed. Review the replacement and its endpoint.'

@@ -44,7 +44,8 @@ All paths below are relative to `/api/orgs/{organizationId}/system/monitoring`. 
 | `POST /reviews` | Resolve the selected environment, application, target, launch, release and path. Persist an immutable plan and return its ID, SHA-256 fingerprint and expiring review ticket. |
 | `GET /executions/open` | Read approved, unfinished executions in the organization. The result includes the application, environment, route and execution ID from each approved plan. This read uses the journal even when the runner is offline. |
 | `GET /executions/{id}` | Read the exact plan, action receipts, dependencies, execution state and separately timestamped endpoint health. The response includes `canResume` for the approving owner when the execution is failed or uncertain. |
-| `POST /executions/{id}/approve` | Confirm a current fingerprint and owner ticket. A duplicate confirmation of an accepted plan returns the same ID. |
+| `POST /executions/{id}/approval-review` | Recheck the existing plan and issue a fresh ticket to its original approver after Owner is restored. The execution advertises this action with `canRenew`. |
+| `POST /executions/{id}/approve` | Confirm a current fingerprint and owner ticket. A duplicate confirmation of an accepted plan returns the same ID. Renewing records `reapprovedUtc` and preserves the original approval and action receipts. |
 | `POST /executions/{id}/resume` | Ask the worker to reconcile a failed or uncertain execution. It rechecks owner permission, reviewed source revisions and scoped provider identities before writing. |
 
 An application can stop after its monitor starts. History continues recording unavailable samples. Once the same reviewed application is running, resuming the connection can complete without restarting the monitor. The plan retains the monitor receipt and volume and ties its endpoint relay to the reviewed launch, image, port and path. [Recovery scenario](../../tests/connected-monitoring.mjs)

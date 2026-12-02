@@ -311,6 +311,9 @@ namespace Persistence.Migrations.SqlServer
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("OwnerGeneration")
+                        .HasColumnType("int");
+
                     b.Property<int>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("int");
@@ -333,6 +336,9 @@ namespace Persistence.Migrations.SqlServer
 
                     b.Property<Guid>("ApplicationId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("ApprovedOwnerGeneration")
+                        .HasColumnType("int");
 
                     b.Property<DateTime?>("ApprovedUtc")
                         .HasColumnType("datetime2");
@@ -364,6 +370,9 @@ namespace Persistence.Migrations.SqlServer
                     b.Property<string>("Plan")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ReapprovedUtc")
+                        .HasColumnType("datetime2");
 
                     b.Property<Guid>("RequestedBy")
                         .HasColumnType("uniqueidentifier");

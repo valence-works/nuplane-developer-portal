@@ -14,7 +14,7 @@ type Action = { id: string; title: string; intent: string; dependsOn: string[] }
 type Plan = { application: string; environment: string; applicationName: string; environmentName: string; target: Target; template: Release;
   monitor: string; retention: string; reconnectionPolicy?: string; actions: Action[]; endpoint: { port: number; path: string; launch: string; digest: string } }
 type Receipt = { id: string; state: string; detail: string | null; attempts: number; providerId: string | null; completedUtc: string | null }
-type Execution = { canResume: boolean; connectionState?: string; lastReconnection?: {relayId:string; reconnectedUtc:string}; id: string; status: string; detail: string | null; fingerprint: string; plan: Plan; steps: Receipt[];
+type Execution = { canRenew: boolean; reapprovedUtc?: string; canResume: boolean; connectionState?: string; lastReconnection?: {relayId:string; reconnectedUtc:string}; id: string; status: string; detail: string | null; fingerprint: string; plan: Plan; steps: Receipt[];
   availability: { state: string; connection: string | null; httpStatus: number | null; observedAt: string | null } | null }
 type Ticket = { id: string; ticket: string }
 const ticketKey = (base: string, id: string) => 'monitoring-review:' + base + '/' + id
@@ -108,6 +108,7 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
     void read()
     return () => { controller.abort(); clearTimeout(timer) }
   }, [url, revision])
+  const [renewal, setRenewal] = useState<{id:string; ticket:string}>()
   if (!record) return loadError ? <div className="pb-panel dp-recovery"><p role="alert">{loadError}</p>
     <button className="dp-text-link" type="button" onClick={() => reload(value => value + 1)}>Retry deployment receipt</button></div>
     : <p role="status">Reading the reviewed deployment…</p>
@@ -119,14 +120,19 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
     if (!record) return
     setBusy(true); setError('')
     try {
-      if (status === 'Reviewed' && !ticket) {
+      if (record.canRenew) {
+        if (renewal?.id === id) {
+          await write(url + '/approve', token, { fingerprint:record.fingerprint, ticket:renewal.ticket })
+          setRenewal(undefined)
+        } else setRenewal(await write<Ticket>(url + '/approval-review', token, {}))
+      } else if (status === 'Reviewed' && !ticket) {
         const fresh = await write<Ticket>(base + '/monitoring/reviews', token, { application: plan.application, environment: plan.environment,
           target: plan.target.id, launch: plan.endpoint.launch, template: plan.template.id, version: plan.template.version, path: plan.endpoint.path })
         sessionStorage.setItem(ticketKey(base, fresh.id), fresh.ticket)
         if (fresh.id !== id) navigate({ ...route, preview: { ...choose.preview, execution: fresh.id } })
       } else await write(url + (status === 'Reviewed' ? '/approve' : '/resume'), token, { fingerprint: record.fingerprint, ticket })
       reload(n => n + 1)
-    } catch (e) { setError(reason(e)); if (status === 'Reviewed') sessionStorage.removeItem(ticketKey(base, id)) }
+    } catch (e) { setRenewal(undefined); setError(reason(e)); if (status === 'Reviewed') sessionStorage.removeItem(ticketKey(base, id)) }
     finally { setBusy(false) }
   }
   const needsRecovery = status === 'Failed' || status === 'Uncertain'
@@ -156,9 +162,11 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
     <aside className="pb-panel dp-inspector"><h2>{status === 'Reviewed' ? 'Review and approve' : 'Deployment progress'}</h2>
       <p role="status"><strong>{status}</strong>{status !== 'Reviewed' && ' · ' + steps.filter(s => s.state === 'Succeeded').length + ' of ' + steps.length + ' actions completed'}</p>
       {record.detail && <p>{record.detail}</p>}
-      {canManage && (status === 'Reviewed' || (needsRecovery && record.canResume)) && <button className="primary" type="button" disabled={busy || !!loadError} onClick={() => void act()}>
-        {status === 'Reviewed' ? ticket ? 'Approve deployment' : 'Refresh review' : 'Reconcile and resume'}</button>}
-      {needsRecovery && !(canManage && record.canResume) && <p>Only the owner who approved this deployment can reconcile and resume it.</p>}
+      {record.canRenew && <p>Fresh owner approval is required to continue. Packboat will keep the existing storage and completed action receipts.</p>}
+      {record.reapprovedUtc && <p>Approval renewed {new Date(record.reapprovedUtc).toLocaleString()}</p>}
+      {canManage && (record.canRenew || status === 'Reviewed' || (needsRecovery && record.canResume)) && <button className="primary" type="button" disabled={busy || !!loadError} onClick={() => void act()}>
+        {record.canRenew ? renewal?.id === id ? 'Approve continued monitoring' : 'Review continued monitoring' : status === 'Reviewed' ? ticket ? 'Approve deployment' : 'Refresh review' : 'Reconcile and resume'}</button>}
+      {needsRecovery && !record.canRenew && !(canManage && record.canResume) && <p>Only the owner who approved this deployment can reconcile and resume it.</p>}
       {!canManage && status === 'Reviewed' && <p>An organization owner can approve this plan.</p>}
       {(status === 'Reviewed' || status === 'NeedsReview') && <WorkspaceLink route={choose} navigate={navigate} className="dp-text-link">Review application and route</WorkspaceLink>}
       {(error || loadError) && <p role="alert">{error || loadError}</p>}
@@ -166,6 +174,7 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
         {record.availability.observedAt && <p><small>Sampled {new Date(record.availability.observedAt).toLocaleString()}</small></p>}
         {connectionNote && <p>{connectionNote}</p>}
         {record.lastReconnection && <p>Relay reconnected {new Date(record.lastReconnection.reconnectedUtc).toLocaleString()}</p>}
+        {canManage && record.availability.connection === 'PlacementChanged' && <WorkspaceLink route={choose} navigate={navigate}>Review current placement</WorkspaceLink>}
         {canManage && record.availability.connection === 'ApplicationChanged' && <WorkspaceLink route={choose} navigate={navigate} className="dp-text-link">Review replacement application</WorkspaceLink>}</div>}
       {status === 'Succeeded' && <WorkspaceLink className="dp-text-link" route={{ view:'business-map', organization:route.organization,
         project:route.project, business:{ environment:plan.environment, node:'placement:' + plan.monitor } }} navigate={navigate}>Inspect connected system</WorkspaceLink>}

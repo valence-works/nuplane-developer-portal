@@ -1,5 +1,11 @@
 # Implementation checkpoint
 
+## Owner restoration and relay repair
+
+The owner approved closing the two monitoring gaps reviewed at `664c557` before adding another component. A restored Owner can review and approve continued monitoring on the original execution. A placement change between relay stop, restart and receipt publication suspends the connection and retains the original history. [Operator decision and behavior](decisions/0004-connected-monitoring.md#renew-approval-and-recheck-placement-during-repair)
+
+The [signed-in Docker scenario](../../tests/monitoring-authority.mjs) holds real provider responses while another owner changes membership or the operator reassigns the placement. Each database lane produces `monitoring-authority-and-placement.json` with the execution and container IDs, completed receipts, retained sample and replacement access counts. The full scenario keeps the previously reviewed project container running while the placement moves to a separately launched HTTP request counter listening on the same port and route. The focused same-slot scenario replaces the container in its original Berth. [Implementation PR](https://github.com/valence-works/packboat/pull/89) · [SQLite and SQL Server qualification](https://github.com/valence-works/packboat/actions/runs/46986003487)
+
 ## Orchard outage severity and dependency impact · 2 December 2026
 
 [PR #88](https://github.com/valence-works/packboat/pull/88) shipped as [`7e6922df`](https://github.com/valence-works/packboat/commit/7e6922dfa9d3c65abd77a32387ee448f8b0e8577). A signed-in staging owner selected heartbeat #6 in Harbor and followed it through Workbench and the Business map. All three showed **Orchard Critical**, **Kuma reporting**, **HTTP dependency degraded** and **PostgreSQL unknown** at 22:04:54.303 UTC. The prior planned stop retained its own assessment. Heartbeat #7 and an independent title check verified Blog recovery on the same container. [Architecture review](decisions/0006-observed-severity-and-impact.md) · [Open the selected heartbeat on staging](https://nuplane-staging-portal.wittycoast-135561b3.westeurope.azurecontainerapps.io/?view=harbor-connected-services&organization=69ba51e9-d39d-4fec-97df-5a446edf79bc&project=bb8228fe-cdf8-416d-b42c-5ac81b096ea2&observation=cadd4fc6-9538-4dd7-b4bf-905bf9b62fb4&service=orchard&heartbeat=6)

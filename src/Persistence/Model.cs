@@ -15,6 +15,7 @@ public enum MembershipRole { Developer, Owner }
 
 public sealed class Membership
 {
+    public int OwnerGeneration { get; set; }
     public Guid OrganizationId { get; init; }
     public required string Issuer { get; init; }
     public required string Subject { get; init; }

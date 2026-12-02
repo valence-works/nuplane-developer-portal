@@ -78,6 +78,7 @@ internal static class OrganizationAccess
         if (target.Revision != request.Revision) return MemberChanged();
         if (role != MembershipRole.Owner && await IsLastOwnerAsync(db, target, ct)) return LastOwner();
 
+        if (target.Role == MembershipRole.Owner && role != MembershipRole.Owner) target.OwnerGeneration++;
         target.Role = role;
         target.CanBuild = role == MembershipRole.Owner || request.CanBuild.Value;
         target.CanPublish = role == MembershipRole.Owner || request.CanPublish.Value;

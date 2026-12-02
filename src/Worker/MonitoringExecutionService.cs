@@ -40,7 +40,8 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
                 .SetProperty(e => e.Status, "Executing").SetProperty(e => e.Revision, e => e.Revision + 1), ct);
         if (claimed == 0) return true;
         var runner = scope.ServiceProvider.GetRequiredService<MonitoringRunnerClient>();
-        var record = await db.MonitoringExecutions.Include(e => e.Steps).SingleAsync(e => e.OrganizationId == next.OrganizationId && e.Id == next.Id, ct);
+        var record = await db.MonitoringExecutions.Include(e => e.Steps).SingleOrDefaultAsync(e => e.OrganizationId == next.OrganizationId && e.Id == next.Id && e.Lease == lease, ct);
+        if (record == null) return true;
         var plan = PortalJson.Decode<MonitoringPlan>(record.Plan);
         if (MonitoringContract.Fingerprint(plan) != record.Fingerprint) throw new InvalidDataException("Invalid stored plan fingerprint.");
 
@@ -49,7 +50,7 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
         {
             var step = record.Steps.Single(s => s.ActionId == action.Id);
             var completed = step.State == "Succeeded";
-            if (!await AuthorizedAsync(db, plan, record.RequestedBy, ct))
+            if (!await MonitoringContract.AuthorizedOwners(db, plan, record).AnyAsync(ct))
             {
                 await StopAsync(db, record, completed ? null : step, "NeedsReview", "The approving membership, placement or target changed.", ct);
                 return true;
@@ -74,18 +75,23 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
                         await StopAsync(db, record, step, "Failed", "The target could not start this action. Existing resources were retained.", ct);
                         return true;
                     }
-                    if (!await AuthorizedAsync(db, plan, record.RequestedBy, ct))
-                    {
-                        await StopAsync(db, record, step, "NeedsReview", "Approval or placement changed during reconciliation.", ct);
-                        return true;
-                    }
-                    step.State = "Executing";
-                    step.Detail = null;
                     var unrecorded = observation.State == "Unrecorded" ? observation.ProviderId : null;
-                    if (unrecorded == null) step.Attempts++;
-                    record.LeaseUntilUtc = DateTime.UtcNow + LeaseDuration;
-                    record.Revision++;
-                    await db.SaveChangesAsync(ct);
+                    await using (var dispatch = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct))
+                    {
+                        if (!await MonitoringContract.AuthorizedOwners(db, plan, record).AnyAsync(ct))
+                        {
+                            await StopAsync(db, record, step, "NeedsReview", "Approval or placement changed during reconciliation.", ct);
+                            await dispatch.CommitAsync(ct);
+                            return true;
+                        }
+                        step.State = "Executing";
+                        step.Detail = null;
+                        if (unrecorded == null) step.Attempts++;
+                        record.LeaseUntilUtc = DateTime.UtcNow + LeaseDuration;
+                        record.Revision++;
+                        await db.SaveChangesAsync(ct);
+                        await dispatch.CommitAsync(ct);
+                    }
                     observation = await runner.MonitoringAsync(plan, action.Id, true, ct, unrecorded);
                     if (Failpoint(action.Id + "-unacknowledged")) throw new HttpRequestException("Acknowledgement unavailable.");
                 }
@@ -108,9 +114,11 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
             record.Revision++;
             await db.SaveChangesAsync(ct);
         }
-        if (!await AuthorizedAsync(db, plan, record.RequestedBy, ct))
+        await using var completion = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        if (!await MonitoringContract.AuthorizedOwners(db, plan, record).AnyAsync(ct))
         {
-            await StopAsync(db, record, null, "NeedsReview", "The application changed during execution.", ct);
+            await StopAsync(db, record, null, "NeedsReview", "Approval or placement changed during execution. Completed action receipts were retained.", ct);
+            await completion.CommitAsync(ct);
             return true;
         }
         var application = await db.ServicePlacements.AsNoTracking().SingleAsync(p => p.OrganizationId == plan.Organization && p.Id == plan.Application, ct);
@@ -127,6 +135,7 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
             record.ConnectionState = "Bound";
         }
         await StopAsync(db, record, null, "Succeeded", null, ct);
+        await completion.CommitAsync(ct);
         return true;
     }
 
@@ -147,6 +156,4 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
         await db.SaveChangesAsync(ct);
     }
 
-    private static Task<bool> AuthorizedAsync(PortalDb db, MonitoringPlan p, Guid owner, CancellationToken ct) =>
-        MonitoringContract.Approvers(db, p, owner).AnyAsync(ct);
 }
