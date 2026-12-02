@@ -84,7 +84,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
     {!showHistory && run?.error && <p className="harbor-feedback" role="alert">{run.error}</p>}
     {showHistory ? <BerthHistory base={base} scope={historyScope} launchId={onHistory ? launchId : localLaunch}
       href={historyHref} onOpen={id => onHistory ? onHistory(id, true) : setLocalLaunch(id)}
-      observation={JSON.stringify([run?.launch.id, run?.status, run?.containerId, Boolean(runtime.error)])}/> :
+      observation={JSON.stringify([run?.launch.id, run?.status, run?.containerId, runtime.error])}/> :
       showTab === 'Logs' ? <div className="harbor-log"><h3>Container output</h3>
       <pre aria-label="Container logs" role={displayedLog?.failed ? 'alert' : undefined}>{displayedLog?.text ?? 'Loading logs…'}</pre></div> :
       showTab === 'Config' ? <dl className="harbor-facts">

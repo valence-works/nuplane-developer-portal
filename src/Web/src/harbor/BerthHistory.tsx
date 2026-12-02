@@ -3,7 +3,11 @@ import { HttpError, request } from '../api'
 import { type BerthRun } from '../builds/WorkshopCargo'
 import './berth-history.css'
 
-type LaunchRecord = { isLatest: boolean; run: BerthRun & { finishedAt?: string | null } }
+type SavedLaunch = {
+  id: string; publicationId: string | null; containerPort: number | null; appPath: string | null
+  name?: string; source?: { registry: string; repository: string; reference: string; sourceDigest: string; platform: string; verification: string }
+}
+type LaunchRecord = { isLatest: boolean; run: Omit<BerthRun, 'launch'> & { launch: SavedLaunch; finishedAt?: string | null } }
 type JournalRead = { records: LaunchRecord[]; readAt: number }
 type Result = { key: string; data?: JournalRead; error?: string; unavailable?: boolean }
 
@@ -34,6 +38,7 @@ function JournalLink({ href, onOpen, children }: { href?: string; onOpen: () => 
 
 function RecordDetails({ record }: { record: LaunchRecord }) {
   const { run } = record
+  const source = run.launch.source
   const separator = run.image.lastIndexOf('@')
   const digest = separator < 0 ? undefined : run.image.slice(separator + 1)
   return <>
@@ -42,11 +47,15 @@ function RecordDetails({ record }: { record: LaunchRecord }) {
     {run.error && <div className="berth-history-diagnostic"><h4>Recorded diagnostic</h4><pre>{run.error}</pre></div>}
     <dl className="harbor-facts">
       <dt>Launch ID</dt><dd><code>{run.launch.id}</code></dd>
-      <dt>Publication ID</dt><dd><code>{run.launch.publicationId}</code></dd>
+      {run.launch.publicationId && <><dt>Publication ID</dt><dd><code>{run.launch.publicationId}</code></dd></>}
+      {run.launch.name && <><dt>Workload name</dt><dd>{run.launch.name}</dd></>}
+      {source && <><dt>Source reference</dt><dd><code>{source.registry}/{source.repository}</code> · <code>{source.reference}</code></dd>
+        <dt>Source digest</dt><dd><code>{source.sourceDigest}</code></dd><dt>Platform</dt><dd>{source.platform}</dd>
+        <dt>Verification</dt><dd>{source.verification}</dd></>}
       <dt>Reviewed image</dt><dd><code>{separator < 0 ? run.image : run.image.slice(0, separator)}</code></dd>
       {digest && <><dt>Digest</dt><dd><code>{digest}</code></dd></>}
-      <dt>Container port</dt><dd>{run.launch.containerPort}/tcp</dd>
-      <dt>App path</dt><dd><code>{run.launch.appPath}</code></dd>
+      <dt>Container port</dt><dd>{run.launch.containerPort == null ? 'No port requested' : run.launch.containerPort + '/tcp'}</dd>
+      {run.launch.appPath && <><dt>App path</dt><dd><code>{run.launch.appPath}</code></dd></>}
       <dt>Recorded occupancy</dt><dd>{run.containerId ? 'Container retained' : 'No container recorded'}</dd>
       {run.containerId && <><dt>Container ID</dt><dd><code>{run.containerId}</code></dd></>}
       {run.containerName && <><dt>Container name</dt><dd><code>{run.containerName}</code></dd></>}
