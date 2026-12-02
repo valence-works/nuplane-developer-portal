@@ -8,8 +8,10 @@ using Microsoft.Extensions.Hosting;
 [ShellFeature("Hello")]
 public sealed class HelloFeature : IWebShellFeature
 {
+    public string Greeting { get; set; } = "Hello from the Nuplane developer portal.";
+
     public void ConfigureServices(IServiceCollection services) { }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints, IHostEnvironment? environment) =>
-        endpoints.MapGet("/hello", () => "Hello from the Nuplane developer portal.");
+        endpoints.MapGet("/hello", () => Greeting);
 }

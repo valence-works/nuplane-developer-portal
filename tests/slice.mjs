@@ -18,6 +18,7 @@ import { proveConnectedSystem } from './connected-system.mjs'
 import { proveHarborContext } from './harbor-context.mjs'
 import { proveBlueprintReturn } from './blueprint-discovery.mjs'
 import { proveDistrictDiscovery } from './district-discovery.mjs'
+import { composeProfile } from './profile-composition.mjs'
 import { provePortalWorld } from './portal-world.mjs'
 import { proveHarborLaunchHistory } from './harbor-launch-history.mjs'
 import { proveWorkshopBuild } from './workshop-build.mjs'
@@ -195,6 +196,10 @@ with ZipFile(root / 'Acme.Hello.0.1.0.nupkg') as original, ZipFile(root / 'works
         if entry.filename == 'Acme.Hello.nuspec':
             data = data.replace(b'</group>', b'<dependency id="Acme.FeedOnly" version="[1.0.0]" /></group>', 1)
         package.writestr(entry, data)
+    package.writestr('elsa-package.json', '{"features":[{"id":"Acme.Hello.Hello","displayName":"Hello endpoint","extensions":{"cshellsFeatureName":"Hello"},"settings":[{"name":"Greeting","displayName":"Greeting text","jsonType":"string"}]}]}')
+with ZipFile(root / 'decisions.nupkg', 'w') as package:
+    package.writestr('Acme.Decisions.nuspec', '<package><metadata><id>Acme.Decisions</id><version>1.0.0-preview</version><authors>Test</authors><description>Profile package</description></metadata></package>')
+    package.writestr('lib/net10.0/_._', '')
 with ZipFile(root / 'feed-only.nupkg', 'w') as package:
     package.writestr('Acme.FeedOnly.nuspec', '<package><metadata><id>Acme.FeedOnly</id><version>1.0.0</version><authors>Test</authors><description>Private dependency</description></metadata></package>')
     package.writestr('lib/net10.0/_._', '')
@@ -209,6 +214,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
             package.writestr(entry, data)
 `, directory])
   const workspaceArchive = await readFile(resolve(directory, 'workspace-root.nupkg'))
+  const decisions = await readFile(resolve(directory, 'decisions.nupkg'))
   const feedOnly = await readFile(resolve(directory, 'feed-only.nupkg'))
   const watchArchives = new Map(await Promise.all(['0.1.2', '0.1.3']
     .map(async version => [version, await readFile(resolve(directory, `watch-${version}.nupkg`))])))
@@ -227,8 +233,17 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
       response.writeHead(401).end()
     } else if (request.url === prefix + '/v3/index.json') {
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
-        resources: [{ '@type': 'PackageBaseAddress/3.0.0', '@id': feedOrigin + prefix + '/packages/' }],
+        resources: [{ '@type': 'PackageBaseAddress/3.0.0', '@id': feedOrigin + prefix + '/packages/' },
+          { '@type': 'SearchQueryService', '@id': feedOrigin + prefix + '/query' }],
       }))
+    } else if (request.url.startsWith(prefix + '/query?')) {
+      const query = new URL(request.url, feedOrigin).searchParams
+      const found = query.get('prerelease') === 'true' && 'acme.decisions'.includes(query.get('q').toLowerCase())
+      response.writeHead(200).end(JSON.stringify({ data: found ? [{ id: 'Acme.Decisions', version: '1.0.0-preview' }] : [] }))
+    } else if (request.url === prefix + '/packages/acme.decisions/index.json') {
+      response.writeHead(200).end(JSON.stringify({ versions: ['1.0.0-preview'] }))
+    } else if (request.url === prefix + '/packages/acme.decisions/1.0.0-preview/acme.decisions.1.0.0-preview.nupkg') {
+      response.writeHead(200).end(decisions)
     } else if (request.url === prefix + '/packages/acme.hello/index.json') {
       const body = JSON.stringify({ versions: prefix ? ['0.1.0', ...watchVersions] : ['0.1.0'] })
       const send = () => response.writeHead(200, { 'Content-Type': 'application/json' }).end(body)
@@ -1063,13 +1078,17 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.ok(await managed.page.getByRole('button', { name: 'Build image' }).isDisabled())
   await electedNav.getByRole('link', { name: 'Packages', exact: true }).click()
   await managed.page.getByLabel('SHA-512 checksum').waitFor()
-  await managed.page.getByRole('button', { name: 'Plan from acme.hello 0.1.0' }).click()
+  await composeProfile(managed, portalUrl, configured.id, directory)
   const reviewed = await waitNewOperation(managed, stale)
   await waitStatus(managed, reviewed)
   const approved = await managed.context.request.get(managed.api + '/operations/' + reviewed + '/inputs')
   assert.equal(approved.status(), 200)
   const approvedFile = resolve(directory, 'offline-inputs.zip')
   await writeFile(approvedFile, await approved.body())
+  const recipe = JSON.parse(run(['unzip', '-p', approvedFile, 'recipe.json']))
+  assert.deepEqual(recipe.packages, { 'acme.hello': '0.1.0', 'acme.decisions': '1.0.0-preview' })
+  const shells = JSON.parse(run(['unzip', '-p', approvedFile, 'shells.json']))
+  assert.equal(shells.CShells.Shells.demo.Features.Hello.Greeting, 'Hello from the composed profile.')
   const evidence = JSON.parse(run(['unzip', '-p', approvedFile, 'package-sources.json']))
   const dependency = evidence.find(pkg => pkg.id === 'acme.feedonly')
   assert.equal(dependency.version, '1.0.0')
@@ -1094,7 +1113,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(await until(async () => {
     const response = await fetch(managedEndpoint)
     return response.ok && await response.text()
-  }, 'The workspace image did not serve the sample endpoint'), 'Hello from the Nuplane developer portal.')
+  }, 'The workspace image did not serve the sample endpoint'), 'Hello from the composed profile.')
   console.log(`${provider}: owner setup, private feed selection, project isolation, stale plan rejection, and publication to the reviewed destination passed.`)
 
   const accessPath = portalUrl + `/api/orgs/${owner.project.organizationId}/access`

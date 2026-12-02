@@ -52,6 +52,7 @@ public sealed class ImageProject
     public Guid Id { get; init; }
     public required string Name { get; set; }
     public required string BaseImage { get; set; }
+    public Guid? ProfilePlanId { get; set; }
     public required string ShellSettings { get; set; }
     public Guid? BaseImageId { get; set; }
     public Guid? FeedId { get; set; }
@@ -209,6 +210,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
             entity.HasKey(x => new { x.OrganizationId, x.Id });
             entity.Property(x => x.Name).HasMaxLength(120);
             entity.Property(x => x.Repository).HasMaxLength(200);
+            entity.Property(x => x.ProfilePlanId).IsConcurrencyToken();
             entity.Property(x => x.Revision).IsConcurrencyToken();
             entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId)
                 .OnDelete(DeleteBehavior.Restrict);

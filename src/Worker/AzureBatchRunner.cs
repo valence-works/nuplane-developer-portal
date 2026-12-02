@@ -63,6 +63,10 @@ internal sealed class AzureBatchRunner(HttpClient http, TokenCredential credenti
             new { httpUrl = ReadUrl(artifacts.Artifact(runnerPrefix + "/runner.tar")), filePath = "runner.tar" },
             new { httpUrl = ReadUrl(source), filePath = "source" }
         };
+        if (input.Kind == OperationKind.Plan)
+            foreach (var package in input.AdditionalPackages ?? [])
+                files.Add(new { httpUrl = ReadUrl(artifacts.Package(org, project, package.PackageId)),
+                    filePath = $"workspace/{org:N}/{project:N}/packages/{package.PackageId:N}.nupkg" });
         if (input.Kind == OperationKind.Plan && input.Automatic is { } automatic)
             files.Add(new { httpUrl = ReadUrl(artifacts.Job(org, project, automatic.BaselinePlanId, "inputs.zip")), filePath = "baseline.zip" });
         var job = new

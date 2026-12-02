@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { ProfileEditor } from './builds/ProfileEditor'
 import { BuildProject } from './builds/BuildProject'
 import { ProjectReleases } from './builds/ProjectReleases'
 import { HttpError, request, type Session, type Project, type Organization } from './api'
@@ -98,7 +99,7 @@ function App() {
   const organization = organizations.find(item => item.id === (locationState.organization ?? requestedProject?.organizationId)) ?? organizations[0]
   const organizationProjects = projects.filter(item => item.organizationId === organization?.id)
     .sort((left, right) => left.name.localeCompare(right.name))
-  const projectContext = isProjectView(locationState.view) || locationState.view === 'blueprint' || locationState.view === 'harbor-review' || locationState.view === 'packages' || locationState.view === 'workshop' || locationState.view === 'releases'
+  const projectContext = locationState.view === 'profile' || isProjectView(locationState.view) || locationState.view === 'blueprint' || locationState.view === 'harbor-review' || locationState.view === 'packages' || locationState.view === 'workshop' || locationState.view === 'releases'
   const unavailableOrganization = locationState.organization && !organizations.some(item => item.id === locationState.organization)
   const project = unavailableOrganization && projectContext ? undefined : requestedProject && requestedProject.organizationId === organization?.id ? requestedProject
     : !locationState.project || !projectContext ? organizationProjects[0] : undefined
@@ -140,6 +141,10 @@ function App() {
         harbor: { facility: 'yard', digest: candidate.digest, publication: candidate.id } }} navigate={navigate} className="project-text-link">Show in Harbor</WorkspaceLink>}
       owner={owner} selectedId={route.operation} onSelect={operation => navigate({ ...route, view: 'releases', operation })}
       back={<WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink>} />
+    : project && view === 'profile' && organization.canBuild ? <section className="panel grid max-w-3xl gap-5">
+      <h1>Edit profile</h1><ProfileEditor key={[project.id, route.operation].join('/')} project={project} subject={session.subject}
+        token={session.csrfToken} planId={route.operation} reviewed={operation => navigate({ ...route, view: 'project', operation })}/>
+    </section>
     : project && (isProjectView(view) || view === 'workshop' || view === 'packages') ? <BuildProject key={project.id} subject={session.subject} project={project} token={session.csrfToken}
       canBuild={organization.canBuild} canPublish={organization.canPublish}
       view={view} operationId={route.operation ?? null}
@@ -149,6 +154,7 @@ function App() {
         harbor: operation?.kind === 'Publish' && operation.result?.image
           ? { facility: 'yard', publication: operation.id, digest: operation.result.image.split('@')[1] }
           : { facility: 'workshop', resource: project.id } }} navigate={navigate} className="project-text-link">{operation ? `Show ${operation.kind === 'Publish' && operation.result?.image ? 'image' : operation.kind.toLowerCase()} in Harbor` : 'Show project in Harbor'}</WorkspaceLink>}
+      editProfile={plan => <WorkspaceLink route={{ ...route, view: 'profile', operation: plan }} navigate={navigate} className="secondary">Edit profile</WorkspaceLink>}
       packageAction={primary => <WorkspaceLink route={{ ...route, view: 'packages' }} navigate={navigate}
         className={primary ? 'primary' : 'secondary'}>Build a new version</WorkspaceLink>}
       releaseAction={operation => <WorkspaceLink route={{ ...route, view: 'releases', operation }} navigate={navigate}

@@ -11,6 +11,7 @@ namespace Nuplane.Portal.Persistence;
 public abstract class ArtifactStore
 {
     public abstract Task PutPackageAsync(Guid org, Guid project, Guid id, Stream package, CancellationToken ct);
+    public abstract Task<Stream> OpenPackageAsync(Guid org, Guid project, Guid id, CancellationToken ct);
     public abstract Task DeletePackageAsync(Guid org, Guid project, Guid id, CancellationToken ct);
     public abstract Task<Stream?> OpenAsync(Guid org, Guid project, Guid operation, string file, CancellationToken ct);
 
@@ -22,6 +23,9 @@ public abstract class ArtifactStore
 
 public sealed class FileArtifactStore(ArtifactPaths paths) : ArtifactStore
 {
+    public override Task<Stream> OpenPackageAsync(Guid org, Guid project, Guid id, CancellationToken ct) =>
+        Task.FromResult<Stream>(File.OpenRead(paths.Upload(org, project, id)));
+
     public override async Task PutPackageAsync(Guid org, Guid project, Guid id, Stream package, CancellationToken ct)
     {
         var file = paths.Upload(org, project, id);
@@ -74,6 +78,9 @@ public sealed class AzureArtifactStore(BlobServiceClient service) : ArtifactStor
 
     public override async Task PutPackageAsync(Guid org, Guid project, Guid id, Stream package, CancellationToken ct) =>
         await Package(org, project, id).UploadAsync(package, overwrite: false, cancellationToken: ct);
+
+    public override Task<Stream> OpenPackageAsync(Guid org, Guid project, Guid id, CancellationToken ct) =>
+        Package(org, project, id).OpenReadAsync(new BlobOpenReadOptions(false) { BufferSize = 64 * 1024 }, ct);
 
     public override async Task DeletePackageAsync(Guid org, Guid project, Guid id, CancellationToken ct) =>
         await Package(org, project, id).DeleteIfExistsAsync(cancellationToken: ct);

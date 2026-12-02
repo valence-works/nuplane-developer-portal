@@ -66,7 +66,7 @@ internal static class BlueprintEndpoint
         {
             var features = Property(shell.Value, "Features");
             var enabled = features.ValueKind == JsonValueKind.Object ? features.EnumerateObject()
-                .Where(entry => entry.Value.ValueKind == JsonValueKind.True).Select(entry => entry.Name).ToArray() : [];
+                .Where(entry => entry.Value.ValueKind is JsonValueKind.True or JsonValueKind.Object).Select(entry => entry.Name).ToArray() : [];
             var routing = Property(Property(shell.Value, "Configuration"), "WebRouting");
             return new Shell(shell.Name, String(routing, "Path"), enabled);
         }).ToArray();

@@ -29,27 +29,27 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         Func<ExecutionStage, CancellationToken, Task> reportStage, CancellationToken ct)
     {
         await reportStage(ExecutionStage.ResolvingPackages, ct);
-        var upload = paths.Upload(input.OrganizationId, input.ProjectId, input.PackageId);
+        var roots = input.DirectPackages();
         var feed = Directory.CreateDirectory(Path.Combine(directory, "feed"));
-        var archiveName = input.NuGetId + "." + input.Version + ".nupkg";
-        var archive = Path.Combine(feed.FullName, archiveName);
-        File.Copy(upload, archive);
-        await using (var stream = File.OpenRead(archive))
+        foreach (var root in roots)
         {
-            if (Convert.ToBase64String(await SHA512.HashDataAsync(stream, ct)) != input.Sha512)
-                throw new InvalidDataException("The uploaded archive differs from the approved package.");
+            var archive = Path.Combine(feed.FullName, ArchiveName(root.NuGetId, root.Version));
+            File.Copy(paths.Upload(input.OrganizationId, input.ProjectId, root.PackageId), archive);
+            await using var stream = File.OpenRead(archive);
+            if (Convert.ToBase64String(await SHA512.HashDataAsync(stream, ct)) != root.Sha512)
+                throw new InvalidDataException($"The archive for {root.NuGetId} differs from the approved package.");
         }
         var cache = Path.Combine(directory, "dependency-cache");
         try
         {
             await using var source = new PlanPackageSource(cache, input.FeedAccess, ct);
             var endpoint = await source.StartAsync();
-            var configuration = PlanConfiguration(input.NuGetId, endpoint);
+            var configuration = PlanConfiguration(roots, endpoint);
             var baseline = input.Automatic is null ? null : await StageBaselineAsync(input, feed.FullName, ct);
             var configPath = Path.Combine(directory, "NuGet.Config");
             await File.WriteAllTextAsync(configPath, (baseline is null ? configuration : BakedConfiguration()).ToString(), ct);
             await File.WriteAllTextAsync(Path.Combine(directory, "shells.json"), input.ShellSettings, ct);
-            var recipe = new ImageRecipe(1, input.BaseImage, "shells.json", new() { [input.NuGetId] = input.Version },
+            var recipe = new ImageRecipe(1, input.BaseImage, "shells.json", roots.ToDictionary(p => p.NuGetId, p => p.Version),
                 "NuGet.Config", PullBaseImage: true, Platform: input.Platform);
             var recipePath = Path.Combine(directory, "recipe.json");
             var lockPath = Path.Combine(directory, "recipe.lock.json");
@@ -60,7 +60,7 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
             catch (InvalidOperationException error) when (baseline is not null && DependencyFailure(error))
             {
                 usedFeed = true;
-                foreach (var package in baseline.Where(package => package.Id != input.NuGetId))
+                foreach (var package in baseline.Where(package => !roots.Any(root => root.NuGetId == package.Id)))
                     File.Delete(Path.Combine(feed.FullName, ArchiveName(package.Id, package.Version)));
                 await File.WriteAllTextAsync(configPath, configuration.ToString(), ct);
                 try { plan = await builder.PlanAsync(recipePath, lockPath, ct); }
@@ -94,7 +94,7 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
                     ? "This version changes the pinned dependency graph. Review an explicit build."
                     : usedFeed ? "The update could not be verified using only the pinned archives. Review an explicit build." : null,
                 DependencyChanges: changes.Length == 0 ? null : changes,
-                DeclaredRoutes: PackageRoutes.Read(Path.Combine(feed.FullName, ArchiveName(input.NuGetId, input.Version))));
+                DeclaredRoutes: roots.SelectMany(root => PackageRoutes.Read(Path.Combine(feed.FullName, ArchiveName(root.NuGetId, root.Version))) ?? []).Distinct().ToArray());
         }
         finally
         {
@@ -102,13 +102,13 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         }
     }
 
-    private static XElement PlanConfiguration(string root, Uri source) => new("configuration",
+    private static XElement PlanConfiguration(ProfilePackage[] roots, Uri source) => new("configuration",
         new XElement("packageSources", new XElement("clear"),
             new XElement("add", new XAttribute("key", "uploaded"), new XAttribute("value", "feed")),
             new XElement("add", new XAttribute("key", "resolved"), new XAttribute("value", source),
                 new XAttribute("allowInsecureConnections", "true"))),
         new XElement("packageSourceMapping",
-            new XElement("packageSource", new XAttribute("key", "uploaded"), new XElement("package", new XAttribute("pattern", root))),
+            new XElement("packageSource", new XAttribute("key", "uploaded"), roots.Select(root => new XElement("package", new XAttribute("pattern", root.NuGetId)))),
             new XElement("packageSource", new XAttribute("key", "resolved"), new XElement("package", new XAttribute("pattern", "*")))),
         new XElement("auditSources", new XElement("clear"),
             new XElement("add", new XAttribute("key", "nuget.org"), new XAttribute("value", PlanPackageSource.PublicSource))));
@@ -129,7 +129,7 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         await using var manifest = entry.Open();
         var packages = await JsonSerializer.DeserializeAsync<PackageEvidence[]>(manifest, PortalJson.Options, ct)
             ?? throw new InvalidDataException("The baseline package manifest is unavailable.");
-        foreach (var package in packages.Where(package => package.Id != input.NuGetId))
+        foreach (var package in packages.Where(package => !input.DirectPackages().Any(root => root.NuGetId == package.Id)))
         {
             if (!PackageIdentity.IsId(package.Id) || !PackageIdentity.IsVersion(package.Version))
                 throw new InvalidDataException("The baseline contains an invalid package identity.");
@@ -165,10 +165,8 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
         string feed, PlanPackageSource relay, PackageEvidence[]? baseline, CancellationToken ct)
     {
         var pinned = new Dictionary<(string Id, string Version), PackageEvidence>();
-        var names = new Dictionary<string, (string Id, string Version)>(StringComparer.Ordinal)
-        {
-            [ArchiveName(input.NuGetId, input.Version)] = (input.NuGetId, input.Version)
-        };
+        var roots = input.DirectPackages().ToDictionary(root => (root.NuGetId, root.Version));
+        var names = roots.Keys.ToDictionary(key => ArchiveName(key.NuGetId, key.Version), key => key, StringComparer.Ordinal);
         foreach (var framework in plan.NuGetLock.GetProperty("dependencies").EnumerateObject())
         foreach (var entry in framework.Value.EnumerateObject())
         {
@@ -187,11 +185,11 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
             if (!names.TryAdd(archive, (id, version)) && names[archive] != (id, version))
             {
                 var existing = names[archive];
-                throw new InvalidDataException($"Packages {existing.Id} {existing.Version} and {id} {version} have the same archive name.");
+                throw new InvalidDataException($"Packages {existing.NuGetId} {existing.Version} and {id} {version} have the same archive name.");
             }
             var path = Path.Combine(feed, archive);
-            var origin = input.SourceFeed ?? "upload";
-            if (id != input.NuGetId || version != input.Version)
+            var origin = roots.GetValueOrDefault((id, version))?.SourceFeed ?? "upload";
+            if (!roots.ContainsKey((id, version)))
             {
                 if (File.Exists(path))
                     origin = baseline!.Single(package => package.Id == id && package.Version == version).Source;
@@ -211,7 +209,7 @@ public sealed partial class ImageOperations(ArtifactPaths paths, string? registr
             if (contentHash != expected) throw new InvalidDataException($"The dependency {id} {version} differs from its NuGet lock hash.");
             pinned.Add((id, version), new(id, version, sha, contentHash, origin));
         }
-        if (!pinned.ContainsKey((input.NuGetId, input.Version)))
+        if (roots.Keys.Any(key => !pinned.ContainsKey(key)))
             throw new InvalidDataException("The selected package is missing from the NuGet lock.");
         return pinned.Values.OrderBy(package => package.Id, StringComparer.Ordinal).ThenBy(package => package.Version, StringComparer.Ordinal).ToArray();
     }
