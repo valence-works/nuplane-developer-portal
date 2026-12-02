@@ -6,7 +6,7 @@ import { openKumaDashboard } from '../tools/kuma-dashboard.mjs'
 
 const DashboardUser = 'packboat'
 async function signIn(page, url, password, setup = false) {
-  await page.goto(url)
+  await page.goto(url,{waitUntil:'domcontentloaded'})
   await page.getByPlaceholder('Username').fill(DashboardUser)
   if (setup) {
     await page.locator('#floatingPassword').fill(password)
