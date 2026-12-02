@@ -36,6 +36,11 @@ export function JournalLink({ href, onOpen, children }: { href?: string; onOpen:
   return href ? <a href={href} onClick={follow}>{children}</a> : <button type="button" onClick={onOpen}>{children}</button>
 }
 
+function recordedPhase(run: LaunchRecord['run']) {
+  const transitional = ['Pulling', 'Creating', 'Starting', 'Stopping', 'Removing', 'Restarting'].includes(run.status)
+  return run.error && transitional ? `Command error during ${run.status.toLowerCase()}` : run.status
+}
+
 function RecordDetails({ record }: { record: LaunchRecord }) {
   const { run } = record
   const source = run.launch.source
@@ -43,7 +48,7 @@ function RecordDetails({ record }: { record: LaunchRecord }) {
   const digest = separator < 0 ? undefined : run.image.slice(separator + 1)
   return <>
     <h3>Launch record</h3>
-    <p>{record.isLatest ? 'Latest recorded launch' : 'Archived launch'} · {run.status}</p>
+    <p>{record.isLatest ? 'Latest recorded launch' : 'Archived launch'} · {recordedPhase(run)}</p>
     {run.error && <div className="berth-history-diagnostic"><h4>Recorded diagnostic</h4><pre>{run.error}</pre></div>}
     <dl className="harbor-facts">
       <dt>Launch ID</dt><dd><code>{run.launch.id}</code></dd>
@@ -127,7 +132,7 @@ export function BerthHistory({ base, scope, launchId, href, onOpen, observation 
       read.data.records.length === 0 ? <p>No launches recorded at this Berth.</p> :
       <ol>{read.data.records.map(({ isLatest, run }) => <li key={run.launch.id}>
         <JournalLink href={href?.(run.launch.id)} onOpen={() => onOpen(run.launch.id)}>
-          <span>{run.status}{isLatest && ' · Latest'}</span><code>{run.launch.id}</code>
+          <span>{recordedPhase(run)}{isLatest && ' · Latest'}</span><code>{run.launch.id}</code>
         </JournalLink>
       </li>)}</ol>)}
   </section>
