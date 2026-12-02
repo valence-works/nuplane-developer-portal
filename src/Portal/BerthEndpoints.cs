@@ -55,14 +55,22 @@ internal static class BerthEndpoints
         });
         berth.MapGet("", ReadAsync);
         berth.MapPost("", LaunchAsync);
-        berth.MapPost("/{launch:guid}/stop", StopAsync);
+        foreach (var command in new[] { "stop", "restart", "remove" })
+        {
+            berth.MapPost("/{launch:guid}/" + command, (Guid launch, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
+                ChangeAsync(launch, command, http, client, ct));
+        }
         berth.MapGet("/{launch:guid}/logs", LogsAsync);
     }
 
-    private static Task<IResult> ReadAsync(HttpContext http, LocalBerthClient client, CancellationToken ct) => !client.Enabled
-        ? Task.FromResult(Results.Ok(new BerthState(false, false, null)))
-        : client.ForwardAsync<BerthState>(BuildEndpoints.Project(http), HttpMethod.Get, "", null,
-            state => Results.Ok(state with { CanManage = CanManage(http) }), ct);
+    private static async Task<IResult> ReadAsync(HttpContext http, LocalBerthClient client, ContainerRegistryReleases registries, CancellationToken ct)
+    {
+        if (!client.Enabled) return Results.Ok(new BerthState(false, false, null));
+        var project = BuildEndpoints.Project(http);
+        var destination = await registries.ResolveAsync(project, ct);
+        return await client.ForwardAsync<BerthState>(project, HttpMethod.Get, "", null,
+            state => Results.Ok(state with { CanManage = CanManage(http), CanLaunchHere = destination is not null && client.Accepts(destination) }), ct);
+    }
 
     private static async Task<IResult> LaunchAsync(BerthLaunch launch, HttpContext http, PortalDb db,
         ContainerRegistryReleases registries, LocalBerthClient client, CancellationToken ct)
@@ -79,9 +87,9 @@ internal static class BerthEndpoints
             new BerthRequest(launch, $"{destination.Image}@{candidate.Digest}"), run => Results.Accepted(value: run), ct);
     }
 
-    private static Task<IResult> StopAsync(Guid launch, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
+    private static Task<IResult> ChangeAsync(Guid launch, string command, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
         !CanManage(http) ? Task.FromResult(Results.StatusCode(StatusCodes.Status403Forbidden)) :
-        client.ForwardAsync<BerthRun>(BuildEndpoints.Project(http), HttpMethod.Post, $"{launch:D}/stop", null,
+        client.ForwardAsync<BerthRun>(BuildEndpoints.Project(http), HttpMethod.Post, $"{launch:D}/{command}", null,
             run => Results.Accepted(value: run), ct);
 
     private static Task<IResult> LogsAsync(Guid launch, HttpContext http, LocalBerthClient client, CancellationToken ct) =>

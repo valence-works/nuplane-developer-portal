@@ -49,7 +49,16 @@ jobs.MapGet("/", async (Guid org, Guid project, Guid operation, JobJournal journ
     await journal.ReadAsync(journal.DirectoryFor(org, project, operation), operation, ct) is { } result
         ? Results.Ok(result) : Results.NotFound());
 
-var berths = app.MapGroup("/berths/{org:guid}/{project:guid}").AddEndpointFilter(AuthorizeRunner);
+var berths = app.MapGroup("/berths/{org:guid}/{project:guid}").AddEndpointFilter(AuthorizeRunner)
+    .AddEndpointFilter(async (context, next) =>
+    {
+        try { return await next(context); }
+        catch (Exception error) when (error is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
+        {
+            app.Logger.LogWarning(error, "Unable to observe the local Docker berth");
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+    });
 berths.MapGet("/", async (Guid org, Guid project, LocalBerths service, CancellationToken ct) =>
     Results.Ok(new BerthState(true, true, await service.ReadAsync(org, project, ct))));
 berths.MapPost("/", async (Guid org, Guid project, BerthRequest request, LocalBerths service, CancellationToken ct) =>
@@ -59,8 +68,11 @@ berths.MapPost("/", async (Guid org, Guid project, BerthRequest request, LocalBe
     return await service.LaunchAsync(org, project, request, ct) is { } run
         ? Results.Accepted(value: run) : Results.Conflict();
 });
-berths.MapPost("/{launch:guid}/stop", async (Guid org, Guid project, Guid launch, LocalBerths service, CancellationToken ct) =>
-    await service.StopAsync(org, project, launch, ct) is { } run ? Results.Accepted(value: run) : Results.Conflict());
+foreach (var command in new[] { "stop", "restart", "remove" })
+{
+    berths.MapPost("/{launch:guid}/" + command, async (Guid org, Guid project, Guid launch, LocalBerths service, CancellationToken ct) =>
+        await service.ChangeAsync(org, project, launch, command, ct) is { } run ? Results.Accepted(value: run) : Results.Conflict());
+}
 berths.MapGet("/{launch:guid}/logs", async (Guid org, Guid project, Guid launch, LocalBerths service, CancellationToken ct) =>
     await service.LogsAsync(org, project, launch, ct) is { } logs ? Results.Ok(logs) : Results.NotFound());
 
