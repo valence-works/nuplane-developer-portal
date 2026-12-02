@@ -14,6 +14,10 @@ The opening view follows the empty-workspace reference. Its count and selection 
 
 These captures use the signed-in application and persisted SQLite records from a controlled deployment fixture. The owner can follow the exact recorded deployment. A developer can follow assigned feeds and registries to their configured consumers. Filtering by organization environment is independent of the personal Harbor layout. The phone capture is 320 CSS pixels wide. [Configured project dependencies](business-map-project.jpg) · [Phone layout](business-map-compact.jpg) · [Owner configuration](system-configuration.jpg) · [Typed REST contract](../../api/connected-system.md)
 
+## Register an existing Container App
+
+In **Workbench → Releases → Deployments**, the owner can inspect a configured app before any deployment is recorded. The [registration review](registration-review.jpg) shows which organization and provider resource will be linked. The [saved receipt](registration-receipt.jpg) records the owner and time. Both are actual signed-in SQL Server browser captures of a stopped Container App supplied by the controlled provider fixture. The test compares deployment history and provider writes before and after confirmation. [Operator instructions](../../../README.md#register-an-existing-container-app) · [Browser journey](../../../tests/hosted-registration.mjs)
+
 ## Harbor
 
 ![A modular coastal district and the inspector for its running Docker container](harbor.jpg)

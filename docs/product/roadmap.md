@@ -11,6 +11,12 @@ The next milestone lets an operator manage a system of connected services across
 | Provision registry and browse topology | [Azure integration](https://github.com/valence-works/packboat/pull/13), [controlled provider flow](https://github.com/valence-works/packboat/pull/38), [browser-local layout and actual project associations](../discovery/expandable-districts.md) |
 | Deploy to an authorized Container App and inspect provenance | [Hosted Berth and publication Blueprint](https://github.com/valence-works/packboat/pull/42), [lost confirmation and rollout overlap](https://github.com/valence-works/packboat/pull/43), [resulting-main CI](https://github.com/valence-works/packboat/actions/runs/46879431317) |
 
+## Current delivery state · 2 December 2026
+
+All six P0 issues have implementations on `main`. Owners can compare one service across environments, inspect its actual feed and registry assignments, and register an existing Container App after review. Orchard uses a versioned template, protected image distribution has a runnable local proof, and the host compatibility decision identifies the supported composition boundary. [Delivery evidence and review questions](checkpoint.md) · [Architecture decisions](decisions/README.md)
+
+The next deployment slice is [#50](https://github.com/valence-works/packboat/issues/50). It can now use the four delivered foundations to preview a dependency-ordered change set. [#51](https://github.com/valence-works/packboat/issues/51) will exercise it with connected services and persistent data. The independent capability proof [#53](https://github.com/valence-works/packboat/issues/53) shares the host audit and protected distribution prerequisites. The two-portal pilot and P2 recovery work follow their respective dependencies.
+
 ## Approved delivery order
 
 | Priority and work | Dependency and acceptance |
