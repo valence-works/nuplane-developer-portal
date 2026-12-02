@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { request, type Organization } from '../api'
+import { request, type Organization, type Project } from '../api'
+import { ProjectList } from './ProjectList'
 import { RegistryProvisioning } from './RegistryProvisioning'
+import type { WorkspaceLocation } from './navigation'
 
 type Kind = 'BaseImage' | 'Feed' | 'Registry'
 type Resource = { id: string; kind: Kind; name: string; address: string; managed?: boolean }
@@ -22,8 +24,9 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : 'The request could not be completed.'
 }
 
-export function OrganizationWorkspace({ organization, section, token, onOpenProject, onProjectsChanged }: {
-  organization: Organization; section: Section; token: string; onOpenProject: (id: string) => void; onProjectsChanged: () => void
+export function OrganizationWorkspace({ organization, section, token, projects, navigate, onProjectsChanged }: {
+  organization: Organization; section: Section; token: string; projects: Project[]
+  navigate: (next: WorkspaceLocation) => void; onProjectsChanged: () => void
 }) {
   const [workspace, setWorkspace] = useState<Workspace>()
   const [error, setError] = useState('')
@@ -55,13 +58,10 @@ export function OrganizationWorkspace({ organization, section, token, onOpenProj
     </header>
     {error ? <p className="notice" role="alert">{error}</p> : !workspace ? <p role="status">Loading organization…</p> :
       section === 'Projects' ? <>
-          {workspace.projects.length ? <ul className="panel divide-y divide-line">
-            {[...workspace.projects].sort((left, right) => left.name.localeCompare(right.name)).map(project => <li key={project.id} className="flex flex-wrap items-center gap-2 py-3">
-              <strong className="mr-auto wrap-anywhere">{project.name}</strong>
-              <button className="secondary" type="button" onClick={() => setEditing(project)} aria-label={`Configure ${project.name}`}>Configure</button>
-              <button className="secondary" type="button" onClick={() => onOpenProject(project.id)} aria-label={`Open ${project.name}`}>Open</button>
-            </li>)}
-          </ul> : <p className="text-muted">This organization has no image projects yet.</p>}
+          <ProjectList organization={organization.id} navigate={navigate} onConfigure={setEditing}
+            projects={[...workspace.projects].sort((left, right) => left.name.localeCompare(right.name)).map(project => ({
+              ...project, latestBuild: projects.find(item => item.id === project.id)?.latestBuild ?? null,
+            }))} />
           {editing && <ProjectForm key={editing === 'new' ? 'new' : `${editing.id}/${editing.revision}`} value={editing === 'new' ? undefined : editing}
             workspace={workspace} token={token} url={`${url}/projects`} onSave={projectSaved} onCancel={() => setEditing(undefined)} />}
         </> : <div className="workspace-columns">

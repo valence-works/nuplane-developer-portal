@@ -15,16 +15,17 @@ internal static class OperationProgress
     private static readonly TimeSpan ConnectionLifetime = TimeSpan.FromMinutes(2);
 
     internal static IResult Watch(HttpContext http, PortalDb db, ArtifactStore artifacts, TimeProvider clock,
-        string? operation, bool? log, CancellationToken ct)
+        string? operation, bool? log, string? kind, CancellationToken ct)
     {
         var project = BuildEndpoints.Project(http);
-        var selectedId = Guid.TryParse(operation, out var id) ? id : (Guid?)null;
+        var selectedId = operation is null ? (Guid?)null : Guid.TryParse(operation, out var id) ? id : Guid.Empty;
+        var historyKind = Enum.TryParse<OperationKind>(kind, out var parsedKind) ? parsedKind : (OperationKind?)null;
         http.Response.Headers["X-Accel-Buffering"] = "no";
-        return TypedResults.ServerSentEvents(WatchAsync(db, artifacts, clock, http.User, project, selectedId, log == true, ct));
+        return TypedResults.ServerSentEvents(WatchAsync(db, artifacts, clock, http.User, project, selectedId, historyKind, log == true, ct));
     }
 
     private static async IAsyncEnumerable<SseItem<string>> WatchAsync(PortalDb db, ArtifactStore artifacts,
-        TimeProvider clock, ClaimsPrincipal user, ImageProject project, Guid? selectedId, bool includeLog,
+        TimeProvider clock, ClaimsPrincipal user, ImageProject project, Guid? selectedId, OperationKind? historyKind, bool includeLog,
         [EnumeratorCancellation] CancellationToken ct)
     {
         var start = clock.GetTimestamp();
@@ -37,7 +38,7 @@ internal static class OperationProgress
                 !await PortalFeature.VisibleProjects(db, user).AnyAsync(
                     x => x.OrganizationId == project.OrganizationId && x.Id == project.Id, ct)) yield break;
 
-            var payload = PortalJson.Encode(await ReadAsync(db, artifacts, project, selectedId, includeLog, ct));
+            var payload = PortalJson.Encode(await ReadAsync(db, artifacts, project, selectedId, historyKind, includeLog, ct));
             if (payload != previous)
             {
                 previous = payload;
@@ -53,7 +54,7 @@ internal static class OperationProgress
     }
 
     private static async Task<WorkSnapshot> ReadAsync(PortalDb db, ArtifactStore artifacts, ImageProject project,
-        Guid? selectedId, bool includeLog, CancellationToken ct)
+        Guid? selectedId, OperationKind? historyKind, bool includeLog, CancellationToken ct)
     {
         var operations = BuildEndpoints.ProjectOperations(db, project);
         var items = from operation in operations
@@ -64,9 +65,16 @@ internal static class OperationProgress
                 Review = operation.AutomaticBaselineId != null && operation.Kind == OperationKind.Plan ? operation.ResultJson : null };
         var active = await items.Where(x => x.Status != OperationStatus.Succeeded && x.Status != OperationStatus.Failed)
             .OrderBy(x => x.CreatedUtc).ThenBy(x => x.Id).ToListAsync(ct);
-        var recent = await items.Where(x => x.Status == OperationStatus.Succeeded || x.Status == OperationStatus.Failed)
-            .OrderByDescending(x => x.CompletedUtc ?? x.CreatedUtc).ThenBy(x => x.Id).Take(10).ToListAsync(ct);
-        var summaries = active.Concat(recent).DistinctBy(x => x.Id).Select(x => new WorkItem(x.Id, x.Kind.ToString(),
+        var completed = items.Where(x => x.Status == OperationStatus.Succeeded || x.Status == OperationStatus.Failed);
+        var recent = await completed.OrderByDescending(x => x.CompletedUtc ?? x.CreatedUtc).ThenBy(x => x.Id).Take(10).ToListAsync(ct);
+        if (historyKind is { } kind)
+            recent.AddRange(await completed.Where(x => x.Kind == kind)
+                .OrderByDescending(x => x.CreatedUtc).ThenBy(x => x.Id).Take(10).ToListAsync(ct));
+        var work = active.Concat(recent).DistinctBy(x => x.Id).ToArray();
+        if (selectedId is null && historyKind is { } selectedKind)
+            selectedId = work.Where(x => x.Kind == selectedKind)
+                .OrderByDescending(x => x.CreatedUtc).ThenBy(x => x.Id).FirstOrDefault()?.Id;
+        var summaries = work.Select(x => new WorkItem(x.Id, x.Kind.ToString(),
             x.Status.ToString(), x.Stage?.ToString(), Utc(x.CreatedUtc), x.PackageId, x.Version,
             x.AutomaticBaselineId is not null, x.Review is { } result &&
                 PortalJson.Decode<OperationResult>(result).AutomaticReviewReason is not null)).ToArray();
@@ -97,10 +105,15 @@ internal static class OperationProgress
 }
 
 internal sealed record OperationDetails(Guid Id, Guid? ParentId, string Kind, string Status, string? Stage,
-    string? ExternalExecutionId, string? Error, OperationResult? Result, Guid PackageId, Guid? AutomaticBaselineId)
+    string? ExternalExecutionId, string? Error, OperationResult? Result, Guid PackageId, Guid? AutomaticBaselineId,
+    string? RootPackageId)
 {
-    internal static OperationDetails From(Operation operation) => new(operation.Id, operation.ParentId,
-        operation.Kind.ToString(), operation.Status.ToString(), operation.Stage?.ToString(), operation.ExternalExecutionId,
-        operation.Error, operation.ResultJson is null ? null : PortalJson.Decode<OperationResult>(operation.ResultJson),
-        operation.PackageId, operation.AutomaticBaselineId);
+    internal static OperationDetails From(Operation operation)
+    {
+        var result = operation.ResultJson is null ? null : PortalJson.Decode<OperationResult>(operation.ResultJson);
+        var rootPackageId = result?.Plan is not null ? PortalJson.Decode<OperationInput>(operation.InputJson).NuGetId : null;
+        return new(operation.Id, operation.ParentId, operation.Kind.ToString(), operation.Status.ToString(),
+            operation.Stage?.ToString(), operation.ExternalExecutionId, operation.Error, result,
+            operation.PackageId, operation.AutomaticBaselineId, rootPackageId);
+    }
 }

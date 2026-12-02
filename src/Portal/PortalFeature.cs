@@ -81,7 +81,15 @@ public sealed class PortalFeature : IWebShellFeature
     private static async Task<IResult> ProjectsAsync(PortalDb db, ClaimsPrincipal user, CancellationToken ct) =>
         Results.Ok(await (from project in VisibleProjects(db, user)
             join org in db.Organizations on project.OrganizationId equals org.Id
-            select new { project.Id, project.OrganizationId, Organization = org.Name, project.Name, project.Revision }).ToListAsync(ct));
+            select new
+            {
+                project.Id, project.OrganizationId, Organization = org.Name, project.Name, project.Revision,
+                LatestBuild = db.Operations.Where(op => op.OrganizationId == project.OrganizationId &&
+                        op.ProjectId == project.Id && op.Kind == OperationKind.Build)
+                    .OrderByDescending(op => op.CreatedUtc).ThenBy(op => op.Id)
+                    .Select(op => new { op.Id, Status = op.Status.ToString(), Stage = op.Stage == null ? null : op.Stage.ToString(),
+                        CreatedUtc = DateTime.SpecifyKind(op.CreatedUtc, DateTimeKind.Utc) }).FirstOrDefault()
+            }).ToListAsync(ct));
 }
 
 public sealed record PortalSession(string Name, string CsrfToken, bool CanProvisionOrganizations);

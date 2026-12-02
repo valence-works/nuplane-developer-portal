@@ -5,8 +5,10 @@ import { ProjectReleases } from './builds/ProjectReleases'
 import { HttpError, request, type Session, type Project, type Organization } from './api'
 import { AcceptInvitation, clearInvitation, OrganizationSetup, readInvitation } from './onboarding/Onboarding'
 import { MemberResources, OrganizationWorkspace } from './workspace/OrganizationWorkspace'
+import { ProjectList } from './workspace/ProjectList'
 import { EntryShell, WorkspaceLink, WorkspaceShell } from './workspace/WorkspaceShell'
-import { readWorkspaceLocation, resourceSections, sections, workspaceHref, type WorkspaceLocation, type ResourceView } from './workspace/navigation'
+import { isProjectView, readWorkspaceLocation, resourceSections, sections, viewForOperation, workspaceHref,
+  type WorkspaceLocation, type ResourceView } from './workspace/navigation'
 import './styles.css'
 
 function App() {
@@ -48,11 +50,24 @@ function App() {
     return () => controller.abort()
   }, [membershipRevision])
 
-  function navigate(next: WorkspaceLocation) {
+  const projectsListOpen = locationState.view === 'projects'
+  useEffect(() => {
+    if (!session || !projectsListOpen) return
+    const controller = new AbortController()
+    request<Project[]>('/api/projects', { signal: controller.signal }).then(visible => {
+      if (!controller.signal.aborted) setProjects(visible)
+    }, () => undefined)
+    return () => controller.abort()
+  }, [session, projectsListOpen, membershipRevision])
+
+  function navigate(next: WorkspaceLocation, replace = false) {
     const href = workspaceHref(next)
     if (href !== location.pathname + location.search) {
-      history.pushState(null, '', href)
-      window.scrollTo(0, 0)
+      if (replace) history.replaceState(null, '', href)
+      else {
+        history.pushState(null, '', href)
+        window.scrollTo(0, 0)
+      }
     }
     setLocationState(next)
   }
@@ -75,21 +90,17 @@ function App() {
   const organization = organizations.find(item => item.id === (locationState.organization ?? requestedProject?.organizationId)) ?? organizations[0]
   const organizationProjects = projects.filter(item => item.organizationId === organization?.id)
     .sort((left, right) => left.name.localeCompare(right.name))
+  const projectContext = isProjectView(locationState.view) || locationState.view === 'releases'
   const project = requestedProject && requestedProject.organizationId === organization?.id ? requestedProject
-    : !locationState.project || (locationState.view !== 'project' && locationState.view !== 'releases') ? organizationProjects[0] : undefined
+    : !locationState.project || !projectContext ? organizationProjects[0] : undefined
   const owner = organization?.role === 'Owner'
   const canManageAccess = session.canProvisionOrganizations || owner
   const view = !organization && canManageAccess ? 'access'
     : (locationState.view === 'access' && !canManageAccess) ||
-      ((locationState.view === 'project' || locationState.view === 'releases') && !project) ? 'projects' : locationState.view
+      (projectContext && !project) ? 'projects' : locationState.view
   const route: WorkspaceLocation = {
     view, organization: organization?.id, project: project?.id,
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
-  }
-
-  function openProject(id: string) {
-    navigate({ view: 'project', organization: organization?.id, project: id,
-      operation: id === route.project ? route.operation : undefined })
   }
 
   const resourceView = view in resourceSections ? view as ResourceView : undefined
@@ -103,32 +114,29 @@ function App() {
     </div> : !organization ? <p>Your account has no organization memberships.</p>
     : project && view === 'releases' ? <ProjectReleases key={project.id} project={project} token={session.csrfToken}
       owner={owner} selectedId={route.operation} onSelect={operation => navigate({ ...route, view: 'releases', operation })}
-      back={<WorkspaceLink route={{ ...route, view: 'project', operation: undefined }} navigate={navigate} className="secondary">Back to builds</WorkspaceLink>} />
-    : project && (view === 'project' || view === 'packages') ? <BuildProject key={project.id} project={project} token={session.csrfToken}
+      back={<WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink>} />
+    : project && (isProjectView(view) || view === 'packages') ? <BuildProject key={project.id} project={project} token={session.csrfToken}
       canBuild={organization.canBuild} canPublish={organization.canPublish}
-      view={view} operationId={route.operation ?? null} onSelect={operation => navigate({ ...route, view: 'project', operation })}
-      packageAction={<WorkspaceLink route={{ ...route, view: 'packages' }} navigate={navigate} className="primary">Build a new version</WorkspaceLink>}
+      view={view} operationId={route.operation ?? null}
+      onSelect={(kind, operation, replace) => navigate({ ...route, view: viewForOperation(kind), operation }, replace)}
+      packageAction={primary => <WorkspaceLink route={{ ...route, view: 'packages' }} navigate={navigate}
+        className={primary ? 'primary' : 'secondary'}>Build a new version</WorkspaceLink>}
       releaseAction={operation => <WorkspaceLink route={{ ...route, view: 'releases', operation }} navigate={navigate}
-        className="secondary inline-block">{operation ? 'Compare with stable' : 'Releases'}</WorkspaceLink>}
+        className="secondary inline-block">Compare with stable</WorkspaceLink>}
+      operationLink={(kind, operation, label) => <WorkspaceLink route={{ ...route, view: viewForOperation(kind), operation }}
+        navigate={navigate} className="project-text-link">{label}</WorkspaceLink>}
       projectPicker={<ProjectPicker projects={organizationProjects} project={project}
         choose={id => navigate({ ...route, project: id, operation: undefined })} />} />
     : owner && (view === 'projects' || resourceView) ? <OrganizationWorkspace key={organization.id} organization={organization}
       section={resourceView ? resourceSections[resourceView] : 'Projects'} token={session.csrfToken}
-      onOpenProject={openProject} onProjectsChanged={() => setMembershipRevision(value => value + 1)} />
+      projects={organizationProjects} navigate={navigate} onProjectsChanged={() => setMembershipRevision(value => value + 1)} />
     : resourceView && resourceLabel ? <MemberResources key={organization.id} organization={organization}
       kind={resourceSections[resourceView]} label={resourceLabel} />
     : view === 'packages' ? <><h1>Packages</h1><p className="mt-4 text-muted">Create an image project to upload or import packages.</p></>
     : <div className="grid gap-5">
       <h1>Projects</h1>
-      {locationState.view === 'project' && locationState.project && <p className="notice" role="status">This project is unavailable.</p>}
-      {organizationProjects.length ? <ul className="panel divide-y divide-line">
-        {organizationProjects.map(item => <li key={item.id} className="flex items-center justify-between gap-3 py-3">
-          <strong className="wrap-anywhere">{item.name}</strong>
-          <WorkspaceLink route={{ view: 'project', organization: organization.id, project: item.id,
-            operation: item.id === route.project ? route.operation : undefined }}
-            navigate={navigate} className="secondary">Open <span className="sr-only">{item.name}</span></WorkspaceLink>
-        </li>)}
-      </ul> : <p className="text-muted">This organization has no image projects yet.</p>}
+      {projectContext && locationState.project && <p className="notice" role="status">This project is unavailable.</p>}
+      <ProjectList projects={organizationProjects} organization={organization.id} navigate={navigate} />
     </div>}
   </WorkspaceShell>
 }
