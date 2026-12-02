@@ -23,5 +23,5 @@
 .pb-island {display:grid;justify-items:center;gap:4px;}
 .pb-island span {border:1px solid #658f82;background:#193e42eb;color:#f3f6e8;border-radius:5px;padding:4px 11px;font-size:.8rem;font-weight:650;}
 .pb-island[aria-pressed=true] span {background:#edc580;color:#263a36;}
-.pb-island-form {display:grid;gap:15px;margin-top:20px;}.pb-island-form label{display:grid;gap:4px;}
+.pb-island-form {display:grid;gap:15px;margin-top:20px;}.pb-island-form label,.pb-world-field{display:grid;gap:4px;}
 @media(max-width:800px){.pb-world{grid-template-columns:minmax(0,1fr);}.pb-sea{min-height:clamp(320px,47vh,530px)}.pb-world-foot{padding-top:16px}.pb-zoom{bottom:8px;left:9px}.pb-chart-ring{width:230px;height:157px}}

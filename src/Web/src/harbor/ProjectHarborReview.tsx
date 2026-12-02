@@ -11,7 +11,7 @@ function readPlacement(key?: string): WorkshopSocketIds {
 }
 
 export default function ProjectHarborReview({ project, projects, subject, token, navigate }: {
-  project: Project; projects: Project[]; subject?: string | null; organizationName: string; token: string; navigate: (next: WorkspaceLocation) => void
+  project: Project; projects: Project[]; subject?: string | null; token: string; navigate: (next: WorkspaceLocation) => void
 }) {
   const base = `/api/orgs/${project.organizationId}/projects/${project.id}`
   const runtime = useLocalBerth(base, token)

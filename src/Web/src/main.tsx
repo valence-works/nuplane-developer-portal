@@ -118,7 +118,7 @@ function App() {
       <World key={organization.id + session.subject} organization={organization} projects={organizationProjects} subject={session.subject} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><IngredientCatalog/></Suspense>
     : organization && project && view === 'harbor-review' ? <Suspense fallback={<p role="status">Opening Harbor…</p>}>
-      <ProjectHarborReview key={project.id} project={project} projects={organizationProjects} organizationName={organization.name} subject={session.subject} token={session.csrfToken}
+      <ProjectHarborReview key={project.id} project={project} projects={organizationProjects} subject={session.subject} token={session.csrfToken}
         navigate={next => navigate({ ...next, environment: route.environment })}/>
     </Suspense> : view === 'access' ? <div className="grid max-w-3xl gap-5">
       <h1>Organization access</h1>

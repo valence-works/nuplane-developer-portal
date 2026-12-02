@@ -72,7 +72,7 @@ export function World({ organization, projects, subject, route, navigate }: {
       <p className="pb-subtitle">{organization.name}</p>
       {drafting ? <form onSubmit={create} className="pb-island-form">
         <label>Environment name<input className="field" ref={nameInput} value={name} onChange={event => setName(event.target.value)} placeholder="Development" maxLength={70} required/></label>
-        <label>Project<select value={projectId} onChange={event => setProjectId(event.target.value)}>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <div className="pb-world-field"><label htmlFor="world-island-project">Project</label><select id="world-island-project" value={projectId} onChange={event => setProjectId(event.target.value)}>{projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
         <p className="pb-subtitle">This local layout opens the selected project’s Harbor. Infrastructure commands stay in the project.</p>
         <button className="primary" disabled={!name.trim() || !projectId}>Create preview island</button>
         <button type="button" className="secondary" onClick={() => setDrafting(false)}>Cancel</button>
