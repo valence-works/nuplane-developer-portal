@@ -45,9 +45,10 @@ export function OrchardTemplate({ base, token, canLaunch, launching, launchError
     setPending(true)
     setError('')
     try {
-      const reviewed = await request<ImageReview>(url + '/review', {method:'POST', headers:{'X-CSRF':token,'Content-Type':'application/json'}, body:'{}'})
+      const settings = { id: crypto.randomUUID(), name: name.trim() }
+      const reviewed = await request<ImageReview>(url + '/review', {method:'POST', headers:{'X-CSRF':token,'Content-Type':'application/json'}, body:JSON.stringify(settings)})
       if (!reviewed.template) throw new Error('The review is missing its storage binding.')
-      setDraft({id:crypto.randomUUID(), name:name.trim(), review:reviewed, containerPort:detail.containerPort, appPath:detail.appPath})
+      setDraft({...settings, review:reviewed, containerPort:detail.containerPort, appPath:detail.appPath})
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'The deployment could not be reviewed.') }
     finally { setPending(false) }
   }
