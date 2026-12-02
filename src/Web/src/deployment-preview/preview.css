@@ -1,5 +1,5 @@
 .dp-page { display: grid; gap: 1.15rem; min-width: 0; color: var(--pb-ink); }
-.dp-workbench-review > *, .dp-harbor-workspace > *, .dp-inputs label, .dp-chooser-heading > div { min-width: 0; }
+.dp-workbench-review > *, .dp-harbor-workspace > *, .dp-inputs > div, .dp-chooser-heading > div { min-width: 0; }
 .dp-page h1, .dp-page h2, .dp-page h3, .dp-page p, .dp-page dl { margin: 0; }
 .dp-page h1 { font-size: clamp(1.7rem, 3.2vw, 2.45rem); line-height: 1.15; letter-spacing: -.032em; }
 .dp-page h2 { font-size: 1.2rem; line-height: 1.35; }
@@ -19,7 +19,7 @@
   font-size: .94rem; line-height: 1.5; }
 .dp-chooser-heading p, .dp-help p, .dp-recovery p, .dp-step-copy p, .dp-selected-detail { color: var(--pb-muted); }
 .dp-inputs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem; }
-.dp-inputs label { display: grid; gap: .35rem; font-size: .88rem; font-weight: 650; }
+.dp-inputs > div { display: grid; gap: .35rem; font-size: .88rem; font-weight: 650; }
 .dp-inputs select { width: 100%; min-height: 2.7rem; font: inherit; font-weight: 450; color: var(--pb-ink); }
 .dp-inputs select:disabled { color: var(--pb-muted); opacity: .8; }
 .dp-submit { border-top: 1px solid var(--pb-line); padding-top: 1rem; flex-wrap: wrap; }
@@ -45,7 +45,8 @@
 .dp-step-copy { padding-top: .13rem; }
 .dp-step-title { justify-content: space-between; align-items: flex-start; }
 .dp-step-copy p { margin-top: .25rem; }
-.dp-step-copy small { display: block; margin-top: .22rem; color: var(--pb-muted); font-size: .78rem; }
+.dp-step-title h3 { font-weight: 650; }
+.dp-prerequisite { display: block; margin-top: .22rem; color: var(--pb-muted); font-size: .78rem; }
 .dp-action { display: inline-block; flex: none; border: 1px solid var(--pb-line); padding: .14rem .5rem; border-radius: .3rem;
   font-size: .73rem; font-weight: 700; line-height: 1.4; color: var(--pb-muted); background: var(--pb-inset); }
 .dp-action[data-action="Create"] { color: var(--pb-teal); background: var(--pb-selected); }
@@ -58,7 +59,9 @@
 .dp-impact-panel dd, .dp-evidence dd { margin: 0; overflow-wrap: anywhere; }
 .dp-requirements { border-inline-start: 3px solid var(--pb-warning); }
 .dp-requirements ul { list-style: disc; margin: 0; padding-inline-start: 1.05rem; }
-.dp-requirements li + li { margin-top: .45rem; }
+.dp-requirements li + li { margin-top: .65rem; }
+.dp-requirements li > strong { display: block; font-size: .86rem; }
+.dp-requirements li > span { display: block; }
 .dp-evidence { padding: .7rem 1rem; font-size: .9rem; }
 .dp-evidence summary { cursor: pointer; color: var(--pb-teal); font-weight: 650; }
 .dp-evidence code { overflow-wrap: anywhere; font-size: .8rem; }

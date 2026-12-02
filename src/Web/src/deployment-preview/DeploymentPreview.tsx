@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { HttpError, request, type Organization } from '../api'
 import { EmptyState, EntityIcon } from '../design/Primitives'
 import type { Placement, SystemInventory } from '../system/businessGraph'
@@ -52,6 +52,7 @@ function Choices({ inventory, route, navigate, base, onReload }: {
   inventory: SystemInventory; route: WorkspaceLocation; navigate: Navigate; base: string; onReload: () => void
 }) {
   const selection = route.preview ?? {}
+  const field = useId()
   const environment = inventory.environments.find(item => item.id === selection.environment)
   const services = new Map(inventory.services.map(item => [item.id, item.name]))
   const projects = new Map(inventory.projects.map(item => [item.id, item.name]))
@@ -103,20 +104,20 @@ function Choices({ inventory, route, navigate, base, onReload }: {
       <h2>Choose what to monitor</h2><p>Review how an HTTP monitor would connect to an application in a saved environment.</p>
     </div></div>
     <div className="dp-inputs">
-      <label>Environment<select className="field" value={selection.environment ?? ''} onChange={event => change({ environment: event.target.value || undefined })}>
+      <div><label htmlFor={field + '-environment'}>Environment</label><select id={field + '-environment'} className="field" value={selection.environment ?? ''} onChange={event => change({ environment: event.target.value || undefined })}>
         <option value="">Select an environment</option>{badEnvironment && <option value={selection.environment} disabled>Unavailable environment</option>}
         {inventory.environments.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </select></label>
-      <label>Application<select className="field" value={selection.application ?? ''} disabled={!environment || !placements.length}
+      </select></div>
+      <div><label htmlFor={field + '-application'}>Application</label><select id={field + '-application'} className="field" value={selection.application ?? ''} disabled={!environment || !placements.length}
         onChange={event => change({ ...selection, application: event.target.value || undefined, fingerprint: undefined })}>
         <option value="">Select an application</option>{badApplication && <option value={selection.application} disabled>Unavailable application</option>}
         {placements.map(item => <option key={item.id} value={item.id}>{label(item)}</option>)}
-      </select></label>
-      <label>Monitoring service<select className="field" value={selection.monitor ?? ''} disabled={!application}
+      </select></div>
+      <div><label htmlFor={field + '-monitor'}>Monitoring service</label><select id={field + '-monitor'} className="field" value={selection.monitor ?? ''} disabled={!application}
           onChange={event => change({ ...selection, monitor: event.target.value || undefined, fingerprint: undefined })}>
         <option value="">New monitoring service</option>{badMonitor && <option value={selection.monitor} disabled>Unavailable monitoring selection</option>}
         {monitors.map(item => <option key={item.id} value={item.id}>{label(item)}</option>)}
-      </select></label>
+      </select></div>
     </div>
     {(badEnvironment || badApplication || badMonitor) && <p className="notice" role="alert">
       {badEnvironment ? 'The selected environment is unavailable.' : badApplication ? 'The selected application is unavailable in this environment.'
@@ -136,28 +137,34 @@ function Action({ step }: { step: ChangeStep }) {
   return <span className="dp-action" data-action={step.action}>{step.action}</span>
 }
 
+function Prerequisites({ step, steps }: { step: ChangeStep; steps: ChangeStep[] }) {
+  if (!step.dependsOn.length) return null
+  const indices = step.dependsOn.map(id => steps.findIndex(item => item.id === id) + 1)
+  return <small className="dp-prerequisite">Requires {indices.length === 1 ? 'step' : 'steps'} {indices.join(' and ')}</small>
+}
+
 function Sequence({ preview, selected, onSelect }: { preview: DeploymentPreview; selected?: string; onSelect?: (id: string) => void }) {
-  const names = new Map(preview.steps.map(step => [step.id, step.title]))
   return <ol className={'dp-sequence' + (onSelect ? ' dp-compact-sequence' : '')} aria-label="Planned changes">
     {preview.steps.map((step, index) => <li key={step.id}>
       {onSelect ? <button type="button" aria-pressed={step.id === selected} onClick={() => onSelect(step.id)}>
         <span className="dp-index">{index + 1}</span><span>{step.title}</span><Action step={step}/></button>
         : <><span className="dp-index" aria-hidden="true">{index + 1}</span><div className="dp-step-copy">
           <div className="dp-step-title"><h3>{step.title}</h3><Action step={step}/></div>
-          <p>{step.detail}</p>{step.dependsOn.length > 0 && <small>After {step.dependsOn.map(id => names.get(id) ?? id).join(' and ')}</small>}
+          <p>{step.detail}</p><Prerequisites step={step} steps={preview.steps}/>
         </div></>}
     </li>)}
   </ol>
 }
 
 function Impact({ preview }: { preview: DeploymentPreview }) {
+  const requirements = { HttpEndpoint: 'Application endpoint', MonitorArtifact: 'Monitoring image', RetainedStorage: 'Persistent storage' }
   return <div className="dp-impact">
     <section className="dp-impact-panel" aria-label="Data and access"><h2>Data and access</h2>
       <dl><dt>Monitoring data</dt><dd>{preview.dataPolicy}</dd><dt>Credentials</dt>
-        <dd>{preview.secretReferences.length ? preview.secretReferences.join(', ') : 'None requested for this HTTP check.'}</dd></dl>
+        <dd>{preview.secretReferences.length ? <ul>{preview.secretReferences.map(ref => <li key={ref.resource + ':' + ref.id}>{ref.resource} · <code>{ref.id}</code></li>)}</ul> : 'None requested for this HTTP check.'}</dd></dl>
     </section>
     <section className="dp-impact-panel dp-requirements" aria-label="Unresolved requirements"><h2>Before deployment</h2>
-      {preview.requirements.length ? <ul>{preview.requirements.map(text => <li key={text}>{text}</li>)}</ul> : <p>No outstanding requirements were reported.</p>}
+      {preview.requirements.length ? <ul>{preview.requirements.map(item => <li key={item.kind + item.resource}><strong>{requirements[item.kind]}</strong><span>{item.detail}</span></li>)}</ul> : <p>No outstanding requirements were reported.</p>}
     </section>
   </div>
 }
@@ -176,17 +183,22 @@ function Evidence({ preview }: { preview: DeploymentPreview }) {
 function Reviewed({ preview, harbor, selection, setSelection, children }: { preview: DeploymentPreview; harbor: boolean;
   selection: string; setSelection: (id: string) => void; children: ReactNode }) {
   const step = preview.steps.find(item => item.id === selection) ?? preview.steps[0]
+  const focusHeading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (document.activeElement === document.body) focusHeading.current?.focus({ preventScroll: true })
+  }, [])
   return <>
     <div className="dp-review-context"><div><EntityIcon kind="environment" size={25}/><strong>{preview.environment.name}</strong>
       <span aria-hidden="true">/</span><strong>{preview.application.name}</strong><span>({preview.application.projectName})</span></div>{children}</div>
     {harbor ? <><div className="dp-harbor-workspace">
       <div className="dp-construction"><HarborConstruction preview={preview} selectedStep={step.id} onSelectStep={setSelection}/></div>
       <aside className="pb-panel dp-inspector" aria-label="Change inspector"><p className="pb-kicker">Change inspector</p>
-        <h2>{step.title}</h2><Action step={step}/><p className="dp-selected-detail" aria-live="polite">{step.detail}</p>
+        <h2 ref={focusHeading} tabIndex={-1}>{step.title}</h2><Action step={step}/><p className="dp-selected-detail" aria-live="polite">{step.detail}</p>
+        <Prerequisites step={step} steps={preview.steps}/>
         <h3>Planned changes</h3><Sequence preview={preview} selected={step.id} onSelect={setSelection}/>
       </aside>
     </div><Impact preview={preview}/></> : <div className="dp-workbench-review">
-      <section className="pb-panel dp-plan"><h2>Planned changes</h2><Sequence preview={preview}/></section><Impact preview={preview}/>
+      <section className="pb-panel dp-plan"><h2 ref={focusHeading} tabIndex={-1}>Planned changes</h2><Sequence preview={preview}/></section><Impact preview={preview}/>
     </div>}
     <Evidence preview={preview}/>
   </>
