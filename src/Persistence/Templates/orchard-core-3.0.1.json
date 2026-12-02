@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "orchard-core",
+  "name": "Orchard Core CMS",
+  "version": "3.0.1",
+  "artifact": {
+    "registry": "docker.io",
+    "repository": "orchardproject/orchardcore-cms-linux",
+    "reference": "3.0.1",
+    "sourceDigest": "sha256:2085462dbeb1f77dc7e4425f3ed711c1328395ee1cde1ef32fc71ce7ed2931cf",
+    "digest": "sha256:e07ef83b08db727bcfb024b9ed5a1f3650c0146835498a29206fa5a0c89756d2",
+    "platform": "linux/amd64"
+  },
+  "settings": {
+    "containerPort": 80,
+    "appPath": "/",
+    "setupRecipeSetting": "OrchardCore__Default__RecipeName",
+    "environment": {
+      "HOME": "/app/App_Data",
+      "OrchardCore__Default__DatabaseProvider": "Sqlite",
+      "OrchardCore__Default__RecipeName": "Blog",
+      "OrchardCore__Default__Features__0": "OrchardCore.HealthChecks"
+    }
+  },
+  "requirements": {
+    "target": "NativeLocalDocker",
+    "volume": { "id": "app-data", "nameSuffix": "orchard-data", "claimFile": "orchard-storage.json", "mountPath": "/app/App_Data", "driver": "local" }
+  },
+  "dependencies": {
+    "embeddedDatabase": { "name": "SQLite", "volume": "app-data", "file": "/app/App_Data/Sites/Default/OrchardCore.db" }
+  },
+  "readiness": {
+    "path": "/health/live",
+    "mediaType": "text/plain",
+    "responses": [
+      { "status": 200, "body": "Healthy", "state": "Healthy" },
+      { "status": 503, "body": "Unhealthy", "state": "Unhealthy" },
+      { "status": 200, "body": "Degraded", "state": "Degraded" }
+    ]
+  },
+  "provenance": {
+    "publisher": "OrchardCMS",
+    "releaseUrl": "https://github.com/OrchardCMS/OrchardCore/releases/tag/v3.0.1",
+    "verification": "Unknown"
+  },
+  "lifecycle": { "stop": "KeepContainer", "restart": "SameContainer", "remove": "RetainVolume", "replace": "ReviewRetainedVolume" }
+}

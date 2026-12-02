@@ -130,7 +130,7 @@ function ownedVolume() {
   return true
 }
 
-async function nativeLifecycle() {
+async function nativeLifecycle(contractDigest) {
   const first = review()
   const running = await confirm(first)
   verifyMount(running)
@@ -160,7 +160,7 @@ async function nativeLifecycle() {
   assert.deepEqual((await target()).storage, { state: 'Retained', volumeId: id })
   assert.equal((await send('', 'POST', review())).status, 409, 'A stale New review cannot adopt retained storage')
   assert.equal((await send('', 'POST', review({ ...binding, storageState: 'Retained', volumeId: randomUUID() }))).status, 409)
-  const second = review({ ...binding, storageState: 'Retained' })
+  const second = review({ ...binding, storageState: 'Retained', schemaVersion: 1, contractDigest })
   const replacement = await confirm(second)
   assert.notEqual(replacement.containerId, running.containerId)
   verifyMount(replacement)
@@ -169,6 +169,7 @@ async function nativeLifecycle() {
   docker('exec', replacement.containerId, 'test', '-s', binding.databasePath)
   const history = await (await send('/launches')).json()
   assert.deepEqual(history.map(entry => entry.run.launch.source.template.storageState), ['Retained', 'New'])
+  assert.deepEqual(history.map(entry => entry.run.launch.source.template.contractDigest), [contractDigest, undefined])
   await command(second.launch, 'stop', 'Stopped')
   await command(second.launch, 'remove', 'Removed')
   assert.ok(ownedVolume())
@@ -221,10 +222,14 @@ try {
   await startRunner()
   const template = await target()
   assert.deepEqual(template.storage, { state: 'New', volumeId: null })
+  assert.match(template.contractDigest, /^sha256:[0-9a-f]{64}$/)
+  assert.equal((await send('/templates/missing')).status, 404)
   assert.equal((await fetch(berth + '/templates/orchard-core')).status, 401)
   const other = origin + '/berths/' + randomUUID() + '/' + slot
   assert.equal((await send('', 'POST', review(), other)).status, 400)
-  for (const change of [{ volumeName: 'unexpected-volume' }, { mountPath: '/tmp' }, { recipe: 'Agency' }, { database: 'PostgreSQL' }])
+  for (const change of [{ volumeName: 'unexpected-volume' }, { mountPath: '/tmp' }, { recipe: 'Agency' }, { database: 'PostgreSQL' },
+    { schemaVersion: 2, contractDigest: template.contractDigest }, { schemaVersion: 1, contractDigest: artifact.digest },
+    { schemaVersion: 1 }, { contractDigest: template.contractDigest }])
     assert.equal((await send('', 'POST', review({ ...binding, ...change }))).status, 400)
   const changedImage = review()
   changedImage.launch.source.reference = 'latest'
@@ -235,6 +240,16 @@ try {
   const scopedDirectory = join(artifacts, compact(org), compact(slot))
   const marker = join(scopedDirectory, 'orchard-storage.json')
   await mkdir(scopedDirectory, { recursive: true })
+  // Old installations stored only the reviewed Orchard fields. Read an untouched archived record on every platform.
+  const legacy = review()
+  const archive = join(scopedDirectory, 'berth-history', compact(legacy.launch.id) + '.json')
+  await mkdir(join(scopedDirectory, 'berth-history'))
+  await writeFile(archive, JSON.stringify({ launch: legacy.launch, image, status: 'Removed' }))
+  const archived = await (await send('/launches/' + legacy.launch.id)).json()
+  assert.equal(archived.isLatest, false)
+  assert.deepEqual(archived.run.launch.source.template, binding)
+  assert.equal(archived.run.status, 'Removed')
+  await rm(archive)
   await writeFile(marker, JSON.stringify({ id }))
   assert.equal((await target()).storage.state, 'Conflict')
   await rm(marker)
@@ -266,10 +281,11 @@ try {
   }
 
   if (template.platform === artifact.platform) {
-    await nativeLifecycle()
+    await nativeLifecycle(template.contractDigest)
     console.log('PASS native linux/amd64 reviewed Orchard launch, setup, readiness, stop/restart, retained replacement and missing-volume guard')
   } else {
     assert.equal((await send('', 'POST', review())).status, 409)
+    assert.equal((await send('', 'POST', review({ ...binding, schemaVersion: 1, contractDigest: template.contractDigest }))).status, 409)
     assert.equal((await (await send('')).json()).run, null)
     assert.equal(ownedVolume(), false)
     console.log('PASS scoped storage, ownership, tamper and incompatible target checks on ' + template.platform + '. Native linux/amd64 lifecycle requires linux/amd64.')

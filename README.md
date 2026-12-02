@@ -2,7 +2,7 @@
 
 Packboat turns your development workspace into an interactive harbor. Build and verify images from NuGet packages and CShells settings, or deploy an existing OCI image directly from an authorized registry. Both paths let you review the exact digest and operate the resulting container at its Berth.
 
-[Run locally](#run-locally) · [See the running application](docs/reviews/handcrafted-portal/README.md) · [Product roadmap](https://github.com/valence-works/packboat/issues/15) · [Azure deployment guide](deploy/azure/README.md)
+[Run locally](#run-locally) · [See the running application](docs/reviews/handcrafted-portal/README.md) · [Product and architecture reviews](docs/product/README.md) · [Roadmap](docs/product/roadmap.md) · [Azure deployment guide](deploy/azure/README.md)
 
 ![Packboat’s Artisan Harbor in the running portal, with a selected Docker Berth and its inspector](docs/reviews/handcrafted-portal/harbor.jpg)
 
@@ -99,6 +99,8 @@ Automatic builds need a baseline with archived dependency checksums. Verify a fr
 Aspire runs the React and Tailwind UI, the ASP.NET Core and CShells API, the Wolverine worker, and the image runner. Keycloak handles sign-in. EF Core uses SQLite by default, and local data and build artifacts live under `.artifacts/dev`. The local registry is unauthenticated and listens on loopback. The local runner shares your Docker daemon and is intended for trusted development inputs.
 
 ### Inspect or provision a registry from the Harbor
+
+For the loopback proof of separate publisher and reader permissions, see [Protected image distribution](docs/protected-distribution.md).
 
 Open **Cargo Yard → Registry facilities** to see registered hosts and the projects configured to use each repository. Owners can see all organization registries. Members see registries assigned to their visible projects.
 

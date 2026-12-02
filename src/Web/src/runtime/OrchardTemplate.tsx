@@ -6,11 +6,12 @@ import type { ExternalLaunch, ImageReview, OrchardBinding } from './registryImag
 type Description = Omit<OrchardBinding, 'volumeId'> & {
   name: string; registry: string; repository: string; reference: string; digest: string; sourceDigest: string
   platform: string; targetPlatform: string | null; compatible: boolean; enabled: boolean; canManage: boolean
-  containerPort: number; appPath: string
+  containerPort: number; appPath: string; contractAvailable: boolean; contractDigest: string
 }
 
 export function OrchardFacts({ binding, recorded = false }: { binding: OrchardBinding | Description; recorded?: boolean }) {
   return <>
+    {binding.contractDigest && <><dt>Template contract</dt><dd><code>{binding.contractDigest}</code></dd></>}
     <dt>Docker volume</dt><dd><code>{binding.volumeName}</code></dd>
     <dt>{recorded ? 'Storage at review' : 'Storage status'}</dt><dd>{binding.storageState}</dd>
     <dt>Mounted at</dt><dd><code>{binding.mountPath}</code></dd>
@@ -47,7 +48,8 @@ export function OrchardTemplate({ base, token, canLaunch, launching, launchError
     setError('')
     try {
       const settings = { id: crypto.randomUUID(), name: name.trim() }
-      const reviewed = await request<ImageReview>(url + '/review', {method:'POST', headers:{'X-CSRF':token,'Content-Type':'application/json'}, body:JSON.stringify(settings)})
+      const reviewed = await request<ImageReview>(url + '/review', {method:'POST', headers:{'X-CSRF':token,'Content-Type':'application/json'},
+        body: JSON.stringify({...settings, version:detail.version, contractDigest:detail.contractDigest})})
       if (!reviewed.template) throw new Error('The review is missing its storage binding.')
       setDraft({...settings, review:reviewed, containerPort:detail.containerPort, appPath:detail.appPath})
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'The deployment could not be reviewed.') }
@@ -61,7 +63,7 @@ export function OrchardTemplate({ base, token, canLaunch, launching, launchError
       {draft ? <h3>{draft.name}</h3> : <label className="grid gap-1">Deployment name<input className="field" value={name}
         disabled={pending} onChange={event => setName(event.target.value)} maxLength={80}/></label>}
       <dl className="harbor-facts">
-        <dt>Upstream image</dt><dd><code>{detail.registry}/{detail.repository}</code> · {detail.version}</dd>
+        <dt>Upstream image</dt><dd><code>{detail.registry}/{detail.repository}</code> · {detail.reference}</dd>
         <dt>Source index digest</dt><dd><code>{draft?.review.sourceDigest ?? detail.sourceDigest}</code></dd>
         <dt>Deployment digest</dt><dd><code>{draft?.review.digest ?? detail.digest}</code></dd>
         <dt>Image platform</dt><dd>{detail.platform}</dd>
@@ -75,6 +77,7 @@ export function OrchardTemplate({ base, token, canLaunch, launching, launchError
       {!detail.enabled ? <p role="status">This template is unavailable on the configured target.</p> :
         !detail.targetPlatform ? <p role="status">The configured local target is unavailable.</p> :
         !detail.compatible ? <p role="status">This image requires {detail.platform}. The selected target reports {detail.targetPlatform ?? 'an unknown platform'}.</p> :
+        !detail.contractAvailable ? <p role="status">The selected template contract is unavailable on the local runner.</p> :
         !allowedStorage ? <p role="status">Storage needs attention before launch.</p> :
         !detail.canManage ? <p role="status">Your access permits inspection of this template.</p> :
         !canLaunch ? <p role="status">An available organization Berth is required.</p> : null}
@@ -84,7 +87,7 @@ export function OrchardTemplate({ base, token, canLaunch, launching, launchError
             onClick={async () => { if (await onLaunch(draft)) onInspect() }}>Confirm Orchard deployment</button>
           <button type="button" disabled={launching} onClick={() => { setDraft(undefined); setRefresh(value => value + 1) }}>Edit inputs</button>
         </> : <button type="button" className="harbor-primary-action"
-            disabled={!detail.enabled || !detail.compatible || !detail.canManage || !allowedStorage || !canLaunch || !name.trim() || pending}
+            disabled={!detail.enabled || !detail.compatible || !detail.contractAvailable || !detail.canManage || !allowedStorage || !canLaunch || !name.trim() || pending}
             onClick={() => void review()}>{pending ? 'Resolving deployment…' : 'Review Orchard deployment'}</button>}
       </div>
     </>}

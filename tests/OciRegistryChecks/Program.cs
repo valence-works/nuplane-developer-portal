@@ -10,8 +10,15 @@ using Microsoft.EntityFrameworkCore;
 using Nuplane.Portal;
 using Nuplane.Portal.Persistence;
 
+if (args is ["--protected-reader"])
+{
+    await ProtectedReader.CheckAsync();
+    return;
+}
+
 // Exercise the real metadata resolver with scoped SQLite credentials and controlled
 // Distribution responses. All HTTP traffic, including the private token service, stays in memory.
+TemplateChecks.Run();
 var org = Guid.NewGuid();
 var other = Guid.NewGuid();
 var resource = Guid.NewGuid();
@@ -89,9 +96,10 @@ if (args.Contains("--upstream-orchard", StringComparer.Ordinal))
     // independently by the production review and launch endpoints.
     using var upstream = new HttpClient(WorkspaceNetwork.CreateHandler(env, config, developmentLoopback: false));
     var resolver = new OciRegistry(new ClientFactory(upstream), new ContainerRegistryReleases(upstream, db, credentials, config, env, new(config, []), new(config, env)));
-    var source = OrchardTemplate.Source;
-    var artifact = await resolver.ReviewAsync(org, source, source.Namespace, OrchardTemplate.Version, OrchardTemplate.Platform, default);
-    Check(artifact is not null && OrchardTemplate.MatchesArtifact(artifact));
+    var template = DeploymentTemplates.ById("orchard-core")!;
+    var source = template.Source;
+    var artifact = await resolver.ReviewAsync(org, source, source.Namespace, template.Definition.Artifact.Reference, template.Definition.Artifact.Platform, default);
+    Check(artifact is not null && template.MatchesArtifact(artifact));
     Console.WriteLine("Official Orchard index, platform manifest and config match the curated release.");
 }
 var priv = await registry.ReviewAsync(org, grant, "team/api", "stable", "linux/amd64", default);
