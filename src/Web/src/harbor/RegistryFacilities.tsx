@@ -46,7 +46,7 @@ export function RegistryFacilities({ organization, token, selected, route, navig
             <li key={project.id}><WorkspaceLink route={{view:'project',organization:organization.id,project:project.id}}
               navigate={navigate} className="project-text-link">{project.name}</WorkspaceLink> <code>{project.repository}</code></li>)}</ul> : 'No project is assigned.'}</dd>
         </dl>
-        {owner && facility.managed && <RegistryProvisioning workspaceUrl={workspace} token={token} onRegistryCreated={reload} facilityId={facility.id}/>}
+        {owner && facility.managed && <RegistryProvisioning key={facility.id} workspaceUrl={workspace} token={token} onRegistryCreated={reload} facilityId={facility.id}/>}
       </> : selected === 'list' ? <>
         {facilities.length ? <ul className="entity-list">{facilities.map(item =>
           <li key={item.id}><WorkspaceLink className="entity-list-row" route={destination(item.id)} navigate={navigate}>

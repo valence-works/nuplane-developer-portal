@@ -3,7 +3,7 @@ import { request } from '../api'
 
 type Connection = { id: string; name: string; provider: string; account: string; group: string; region: string; app?: string }
 type RegistryOperation = {
-  id: string; connectionId: string; target: string; status: string; scopeChanged?: boolean; error?: string;
+  id: string; actor: string; connectionId: string; target: string; status: string; scopeChanged?: boolean; error?: string;
   input: { name: string; registryName: string }; description?: string; host?: string; preview?: { changes: Record<string, number> }
 }
 type RegistryState = { connections: Connection[]; operations: RegistryOperation[] }
@@ -88,21 +88,27 @@ export function RegistryProvisioning({ workspaceUrl, token, onRegistryCreated, f
       {jobs.map(job => {
         const source = state?.connections.find(item => item.id === job.connectionId)
         return <li key={job.id} className="grid gap-2 py-3 last:pb-0">
-        <p className="wrap-anywhere"><strong>{job.input.name}</strong> · {statusLabels[job.status] ?? job.status}</p>
-        <code className="text-sm text-muted wrap-anywhere">{job.host ?? job.input.registryName}</code>
-        {source && !job.scopeChanged && <p className="text-sm text-muted">{source.provider} · {source.region}</p>}
-        {job.scopeChanged && <p className="notice">The cloud connection changed after this operation was requested.</p>}
+          <p className="wrap-anywhere"><strong>{job.input.name}</strong> · {statusLabels[job.status] ?? job.status}</p>
+          <code className="text-sm text-muted wrap-anywhere">{job.host ?? job.input.registryName}</code>
+          {source && !job.scopeChanged && <p className="text-sm text-muted">{source.provider} · {source.region}</p>}
+          {job.scopeChanged && <p className="notice">The cloud connection changed after this operation was requested.</p>}
           {job.status === 'ReadyToApply' && <>
-          {job.description && <p>{job.description}</p>}
-          <code className="text-sm text-muted wrap-anywhere">{job.target}</code>
-          <p className="text-sm">Pulumi preview: {Object.entries(job.preview?.changes ?? {}).map(([action, count]) => `${count} ${action.toLowerCase()}`).join(', ') || 'No changes'}</p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="primary" disabled={pending || job.scopeChanged} onClick={() => void submit(`/${job.id}/apply`)}>Approve and create</button>
-            <button type="button" className="secondary" disabled={pending} onClick={() => void submit(`/${job.id}/discard`)}>Discard preview</button>
-          </div>
-        </>}
-        {job.error && <p className="notice" role="alert">{job.error} <code>{job.id}</code></p>}
-      </li>})}
+            {job.description && <p>{job.description}</p>}
+            <code className="text-sm text-muted wrap-anywhere">{job.target}</code>
+            <p className="text-sm">Pulumi preview: {Object.entries(job.preview?.changes ?? {}).map(([action, count]) => `${count} ${action.toLowerCase()}`).join(', ') || 'No changes'}</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="primary" disabled={pending || job.scopeChanged} onClick={() => void submit(`/${job.id}/apply`)}>Approve and create</button>
+              <button type="button" className="secondary" disabled={pending} onClick={() => void submit(`/${job.id}/discard`)}>Discard preview</button>
+            </div>
+          </>}
+          {job.error && <p className="notice" role="alert">{job.error} <code>{job.id}</code></p>}
+          {facilityId && <dl className="harbor-facts">
+            <dt>Operation ID</dt><dd><code>{job.id}</code></dd>
+            <dt>Requested by</dt><dd>{job.actor}</dd>
+            <dt>Provider target</dt><dd><code>{job.target}</code></dd>
+          </dl>}
+        </li>
+      })}
     </ul>}
   </section>
 }
