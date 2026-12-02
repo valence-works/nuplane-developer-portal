@@ -10,6 +10,7 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { proveAzureProvisioning } from './azure-provisioning.mjs'
+import { proveOrchardMarketplace } from './orchard-marketplace.mjs'
 import { proveExternalImage } from './external-image.mjs'
 import { proveHarborContext } from './harbor-context.mjs'
 import { provePortalWorld } from './portal-world.mjs'
@@ -43,6 +44,7 @@ const token = randomBytes(24).toString('hex')
 const services = []
 const containers = []
 const localImages = []
+const volumes = []
 
 function run(args, ensureSuccess = true) {
   const [program, ...rest] = args
@@ -401,6 +403,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const ownerSession = await (await acme.context.request.get(portalUrl + '/api/session')).json()
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
   await proveExternalImage({ owner, other: contoso, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory })
+  await proveOrchardMarketplace({ owner, other:contoso, portalUrl, provider, docker, until, containers, volumes, directory })
   assert.equal(owner.project.organizationId, ownerInvite.organizationId)
   assert.equal((await command(operator, replacePath, { email: orgBody.ownerEmail })).status(), 404)
   assert.equal((await command(owner, redeemPath, { token: ownerInvite.token })).status(), 410)
@@ -1365,6 +1368,13 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await browser?.close()
   for (const child of services) await stop(child, 'SIGKILL')
   for (const containerId of containers) run(['docker', 'rm', '-f', containerId], false)
+  for (const volume of volumes) {
+    const labels = run(['docker', 'volume', 'inspect', '--format', '{{json .Labels}}', volume.name], false)
+    if (!labels) continue
+    const owner = JSON.parse(labels)
+    if (owner?.['io.packboat.organization'] === volume.org && owner['io.packboat.volume'] === volume.id && owner['io.packboat.template'] === 'orchard-core')
+      run(['docker', 'volume', 'rm', volume.name], false)
+  }
   for (const image of localImages) run(['docker', 'image', 'rm', image], false)
   console.log('Test logs: ' + directory)
 }

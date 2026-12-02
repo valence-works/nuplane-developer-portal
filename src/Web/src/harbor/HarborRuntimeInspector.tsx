@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { request } from '../api'
 import { berthReserved, useLocalBerth } from '../builds/WorkshopCargo'
 import { EntityIcon, Inspector, StatusBadge } from '../design/Primitives'
+import { OrchardFacts } from '../runtime/OrchardTemplate'
 import { BerthHistory, JournalLink } from './BerthHistory'
 import { phaseLabels, type BerthObservation } from './BerthArtwork'
 
@@ -74,7 +75,8 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
     <div className="harbor-badges">
       {showHistory && <span>Current Berth</span>}
       <StatusBadge tone={phase === 'running' ? 'success' : phase === 'failed' || phase === 'dead' ? 'error' : phase === 'unavailable' || phase === 'unknown' ? 'warning' : 'neutral'}>{status}</StatusBadge>
-      {running && <StatusBadge tone={readiness === 'healthy' ? 'success' : readiness === 'unhealthy' ? 'error' : 'neutral'}>
+      {running && run.launch.source?.template && <StatusBadge tone={run.readiness === 'Healthy' ? 'success' : run.readiness === 'Unhealthy' ? 'warning' : 'neutral'}>HTTP probe · {run.readiness ?? 'Unknown'}</StatusBadge>}
+      {running && (readiness || !run.launch.source?.template) && <StatusBadge tone={readiness === 'healthy' ? 'success' : readiness === 'unhealthy' ? 'error' : 'neutral'}>
         {readiness ? `Health: ${readiness}` : 'Readiness unknown'}
       </StatusBadge>}
     </div>
@@ -98,6 +100,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
             <dt>Selected reference</dt><dd><code>{run.launch.source.reference}</code></dd>
             <dt>Source digest</dt><dd><code>{run.launch.source.sourceDigest}</code></dd>
             <dt>Platform</dt><dd>{run.launch.source.platform}</dd></>}
+          {run.launch.source?.template && <OrchardFacts binding={run.launch.source.template}/>}
           {run.launch.containerPort != null && <><dt>Container port</dt><dd>{run.launch.containerPort}/tcp</dd>
             <dt>App path</dt><dd><code>{run.launch.appPath}</code></dd></>}
           {run.containerName && <><dt>Container name</dt><dd><code>{run.containerName}</code></dd></>}
@@ -123,7 +126,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
         {running && <button type="button" disabled={!canAct} onClick={() => void runtime.stop(run.launch.id)}>Stop container</button>}
         {restartable && <button type="button" disabled={!canAct} onClick={() => void runtime.restart(run.launch.id)}>{run.status === 'Created' ? 'Start container' : 'Restart container'}</button>}
         {removable && !removing && <button type="button" disabled={!canAct} onClick={() => setRemovingId(run.launch.id)}>Remove container</button>}
-        {removable && removing && <div className="harbor-confirm"><p>Remove this container and its writable data? {organizationRuntime ? 'The source image stays in its registry.' : 'The published image stays in the Cargo Yard.'}</p>
+        {removable && removing && <div className="harbor-confirm"><p>Remove this container and its writable data? {run.launch.source?.template && <>The named volume <code>{run.launch.source.template.volumeName}</code> and its site data will be retained. </>}{organizationRuntime ? 'The source image stays in its registry.' : 'The published image stays in the Cargo Yard.'}</p>
           <button type="button" disabled={!canAct} onClick={async () => { if (await runtime.remove(run.launch.id)) setRemovingId(undefined) }}>Confirm removal</button>
           <button type="button" onClick={() => setRemovingId(undefined)}>Cancel</button></div>}
       </>}

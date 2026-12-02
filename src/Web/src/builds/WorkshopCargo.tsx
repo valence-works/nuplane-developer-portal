@@ -21,6 +21,7 @@ export type BerthRun = {
     | 'Removing' | 'Removed' | 'Dead' | 'Paused' | 'Restarting' | 'Unknown'
   containerId?: string | null
   containerName?: string | null
+  readiness?: string | null
   health?: string | null
   hostPort?: number
   exitCode?: number
