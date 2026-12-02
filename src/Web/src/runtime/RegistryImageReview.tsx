@@ -24,10 +24,12 @@ export function RegistryImageReview({ base, token, sources, canLaunch, launching
     setPending(true)
     setError('')
     try {
+      const settings = { id: crypto.randomUUID(), name: name.trim(), containerPort: publishEndpoint ? Number(port) : null,
+        appPath: publishEndpoint ? appPath.trim() : null }
       const result = await request<ImageReview>(base + '/review', { method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRF': token },
-        body: JSON.stringify({sourceId: source.id, repository: repository.trim(), reference: reference.trim()}) })
-      setReview({ id: crypto.randomUUID(), name: name.trim(), containerPort: publishEndpoint ? Number(port) : null, appPath: publishEndpoint ? appPath.trim() : null, review: result })
+        body: JSON.stringify({...settings, sourceId: source.id, repository: repository.trim(), reference: reference.trim()}) })
+      setReview({ ...settings, review: result })
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not resolve this image.') }
     finally { setPending(false) }
   }
