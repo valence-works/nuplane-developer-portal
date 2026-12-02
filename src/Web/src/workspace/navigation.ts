@@ -6,6 +6,7 @@ export const sections = [
   { view: 'packages', label: 'Packages' },
   { view: 'feeds', label: 'Package feeds' },
   { view: 'registries', label: 'Container registries' },
+  { view: 'deployments', label: 'Deployments' },
 ] as const
 
 export const projectViews = [
@@ -46,6 +47,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
     environment: query.get('environment') ?? undefined,
     operation: query.get('operation')?.toLowerCase(),
     ...(view === 'harbor-review' && { harbor: readHarborLocation(query) }),
+    ...(view === 'deployments' && { harbor: { launch: query.get('launch') ?? undefined, berthTab: query.get('berthTab') === 'history' ? 'history' : undefined } }),
   }
 }
 
@@ -82,6 +84,10 @@ export function workspaceHref(route: WorkspaceLocation) {
     }
     if (zoom) query.set('zoom', String(zoom))
     if (study) query.set('study', study)
+  }
+  if (route.view === 'deployments' && route.harbor) {
+    if (route.harbor.launch) query.set('launch', route.harbor.launch)
+    if (route.harbor.berthTab) query.set('berthTab', route.harbor.berthTab)
   }
   const search = query.toString()
   return location.pathname + (search ? `?${search}` : '')

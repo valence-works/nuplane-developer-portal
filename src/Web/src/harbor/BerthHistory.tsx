@@ -110,7 +110,7 @@ export function BerthHistory({ base, scope, launchId, href, onOpen, observation 
         if (!unavailable && scope) forgetScope(scope)
         const error = unavailable ? 'The runner journal is unavailable.'
           : status === 401 ? 'Sign in to read this launch journal.'
-          : status === 403 || status === 404 ? 'This launch journal or record is unavailable to this project.'
+          : status === 403 || status === 404 ? 'This launch journal or record is unavailable in this workspace.'
           : 'Could not read the launch journal.'
         setResult({ key, error, unavailable, data: unavailable && scope ? recent.get(key) : undefined })
       }
@@ -129,7 +129,7 @@ export function BerthHistory({ base, scope, launchId, href, onOpen, observation 
       {read.unavailable && <button type="button" onClick={() => refresh(value => value + 1)}>Check journal again</button>}
     </div>}
     {read?.data && (launchId ? <RecordDetails record={read.data.records[0]}/> :
-      read.data.records.length === 0 ? <p>No launches recorded for this project.</p> :
+      read.data.records.length === 0 ? <p>No launches recorded at this Berth.</p> :
       <ol>{read.data.records.map(({ isLatest, run }) => <li key={run.launch.id}>
         <JournalLink href={href?.(run.launch.id)} onOpen={() => onOpen(run.launch.id)}>
           <span>{recordedPhase(run)}{isLatest && ' · Latest'}</span><code>{run.launch.id}</code>

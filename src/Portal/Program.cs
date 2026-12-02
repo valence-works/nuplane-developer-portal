@@ -22,6 +22,10 @@ builder.Services.AddCShellsAspNetCore(shells => shells
     .WithWebRouting(options => options.EnablePathRouting = true));
 builder.Services.AddMinimalEndpoints();
 builder.Services.AddHttpClient<ConfiguredFeed>().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+builder.Services.AddScoped<OciRegistry>();
+builder.Services.AddHttpClient(OciRegistry.PublicClient, client => client.Timeout = TimeSpan.FromSeconds(15)).RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(services => WorkspaceNetwork.CreateHandler(services.GetRequiredService<IWebHostEnvironment>(),
+        services.GetRequiredService<IConfiguration>(), developmentLoopback: false));
 builder.Services.AddHttpClient(WorkspaceNetwork.Client).RedactLoggedHeaders(_ => true).ConfigurePrimaryHttpMessageHandler(services =>
     WorkspaceNetwork.CreateHandler(services.GetRequiredService<IWebHostEnvironment>(), services.GetRequiredService<IConfiguration>()));
 builder.Services.AddSingleton(TimeProvider.System);

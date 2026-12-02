@@ -29,7 +29,7 @@ export function WorkspaceLink({ route, navigate, children, current, className }:
   return <a href={workspaceHref(route)} onClick={follow} className={className} aria-current={current ? 'page' : undefined}>{children}</a>
 }
 
-const sectionIcons = { projects: 'project', 'base-images': 'baseImage', packages: 'package', feeds: 'feed', registries: 'registry', access: 'organization' } as const
+const sectionIcons = { projects: 'project', 'base-images': 'baseImage', packages: 'package', feeds: 'feed', registries: 'registry', deployments: 'deployment', access: 'organization' } as const
 const projectNavigation = [...projectViews, { view: 'workshop', label: 'Release Workshop' }, { view: 'releases', label: 'Releases' }] as const
 
 export function WorkspaceShell({ session, organization, organizations, projects, project, route, navigate, children }: {
@@ -49,6 +49,7 @@ export function WorkspaceShell({ session, organization, organizations, projects,
     {label:'Marketplace',view:'marketplace',current:route.view==='marketplace'},
   ]
   function navigateTo(view: WorkspaceView): WorkspaceLocation {
+    if (view === 'deployments') return { view, organization: route.organization }
     return { view, organization: route.organization, project: project?.id, environment: route.environment }
   }
 

@@ -15,12 +15,31 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
     public bool Enabled => Endpoint is not null;
     public bool Accepts(ReleaseDestination destination) => Enabled && destination.Host == config["Workspace:DevelopmentRegistry"];
 
-    public async Task<IResult> ForwardAsync<T>(ImageProject project, HttpMethod method, string path, object? body,
+    public Task<IResult> ForwardAsync<T>(ImageProject project, HttpMethod method, string path, object? body,
+        Func<T, IResult> success, CancellationToken ct, string unavailable = "The local Docker runtime is unavailable.") =>
+        ForwardAsync(project.OrganizationId, project.Id, method, path, body, success, ct, unavailable);
+
+    public async Task<T?> ReadAsync<T>(Guid org, Guid slot, string path, CancellationToken ct) where T : class
+    {
+        using var request = Message(org, slot, HttpMethod.Get, path);
+        using var response = await http.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct);
+    }
+
+    private HttpRequestMessage Message(Guid org, Guid slot, HttpMethod method, string path)
+    {
+        var request = new HttpRequestMessage(method, new Uri(Endpoint!, $"berths/{org:D}/{slot:D}/{path}"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+        return request;
+    }
+
+    public async Task<IResult> ForwardAsync<T>(Guid org, Guid slot, HttpMethod method, string path, object? body,
         Func<T, IResult> success, CancellationToken ct, string unavailable = "The local Docker runtime is unavailable.")
     {
-        if (Endpoint is not { } endpoint) return Results.NotFound();
-        using var request = new HttpRequestMessage(method, new Uri(endpoint, $"berths/{project.OrganizationId:D}/{project.Id:D}/{path}"));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token);
+        if (!Enabled) return Results.NotFound();
+        using var request = Message(org, slot, method, path);
         if (body is not null) request.Content = JsonContent.Create(body);
         try
         {
@@ -83,12 +102,12 @@ internal static class BerthEndpoints
         ContainerRegistryReleases registries, LocalBerthClient client, CancellationToken ct)
     {
         if (!CanManage(http)) return Results.StatusCode(StatusCodes.Status403Forbidden);
-        if (!launch.IsValid()) return Results.BadRequest(new { error = "Enter a valid container port and an app path beginning with /." });
+        if (!launch.IsValid() || launch.Source is not null || launch.PublicationId is not { } publication) return Results.BadRequest(new { error = "Enter a valid container port and an app path beginning with /." });
         var project = BuildEndpoints.Project(http);
         var destination = await registries.ResolveAsync(project, ct);
         if (destination is null || !client.Accepts(destination))
             return Results.Conflict(new { error = "Local Docker can launch only images published to the local registry." });
-        if (await ReleaseEndpoints.FindCandidateAsync(db, project, destination, launch.PublicationId, ct) is not { } candidate)
+        if (await ReleaseEndpoints.FindCandidateAsync(db, project, destination, publication, ct) is not { } candidate)
             return Results.NotFound();
         return await client.ForwardAsync<BerthRun>(project, HttpMethod.Post, "",
             new BerthRequest(launch, $"{destination.Image}@{candidate.Digest}"), run => Results.Accepted(value: run), ct);
@@ -102,6 +121,6 @@ internal static class BerthEndpoints
     private static Task<IResult> LogsAsync(Guid launch, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
         client.ForwardAsync<BerthLog>(BuildEndpoints.Project(http), HttpMethod.Get, $"{launch:D}/logs", null, value => Results.Ok(value), ct);
 
-    private static bool CanManage(HttpContext http) =>
+    internal static bool CanManage(HttpContext http) =>
         http.Items[typeof(Membership)] is Membership { Role: MembershipRole.Owner } or Membership { CanBuild: true };
 }
