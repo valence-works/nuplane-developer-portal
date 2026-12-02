@@ -1,4 +1,13 @@
-import quay from './art/quay-terraces.webp'
+import sky from './art/sky.webp'
+import sea from './art/open-water.webp'
+import upland from './art/upland-homes.webp'
+import headland from './art/workshop-headland.webp'
+import utilityTerrace from './art/utility-terrace.webp'
+import garden from './art/garden-lane.webp'
+import apron from './art/cargo-apron.webp'
+import quay from './art/loading-quay.webp'
+import lighthouse from './art/lighthouse-island.webp'
+import boats from './art/harbor-boats.webp'
 import workshopTerracotta from './art/workshop-terracotta.webp'
 import workshopSage from './art/workshop-sage.webp'
 import loadingDock from './art/loading-dock.webp'
@@ -12,7 +21,7 @@ import runner from './art/runner.webp'
 
 // Ground anchors are normalized to each export. A 2:1 tile measures 64 × 32 scene units.
 export const artwork = {
-  quay: { src: quay, width: 1774, height: 887, layer: 'terrain', anchor: [0, 0] },
+  quay: { src: quay, width: 667, height: 381, layer: 'terrain', anchor: [0.35, 0.79] },
   workshop: { src: workshopTerracotta, width: 430, height: 442, layer: 'structure', anchor: [0.5, 1] },
   secondWorkshop: { src: workshopSage, width: 375, height: 385, layer: 'structure', anchor: [0.5, 1] },
   dock: { src: loadingDock, width: 375, height: 365, layer: 'structure', anchor: [0.5, 1] },
@@ -24,24 +33,58 @@ export const artwork = {
   runner: { src: runner, width: 230, height: 237, layer: 'structure', anchor: [0.5, 1] },
 } as const
 
-// Position terrain modules by their upper-left corner on the full panorama. The alpha matte
-// includes coping, cat, tires and ladders. The local polygon describes the walkable deck.
-const servicePier = {
-  id: 'service-pier', district: 'service-pier', src: servicePierImage,
-  width: 1060, height: 316, x: 714 / 1774 * 100, y: 545 / 887 * 100,
-  w: 1060 / 1774 * 100, h: 316 / 887 * 100,
-  anchor: [50, 66],
-  polygon: [[2.1, 37.3], [87.8, 7.3], [100, 32], [100, 43.1], [6.8, 79.5],
-    [1.9, 71.8], [5.1, 66.5], [0.9, 51.3], [1, 46.5], [2, 43]],
-} as const
+export const worldSize = { width: 1774, height: 887 } as const
 
-export const terrainModules = [servicePier] as const
+type Point = readonly [number, number]
+type TerrainDistrict = 'workshop-lane' | 'utilities' | 'cargo-waterfront' | 'service-pier'
 
-// This pad belongs to the pier. The world values below are derived from these local values
-// for overview sorting and camera targeting; moving the terrain moves its attached Berth.
-const berthOnPier = { x: 52.8, y: 61.63, width: 41.34 } as const
+export type TerrainModule = {
+  id: string; src: string; order: number; width: number; height: number
+  x: number; y: number; w: number; h: number
+  anchor: Point; district?: TerrainDistrict; polygon?: readonly Point[]
+}
 
-const pierGround = servicePier.polygon.map(([x, y]) =>
+function terrain(id: string, src: string, order: number,
+  bounds: readonly [number, number, number, number], anchor: Point,
+  district?: TerrainDistrict, polygon?: readonly Point[]): TerrainModule {
+  const [left, top, width, height] = bounds
+  return { id, src, order, width, height, anchor, district, polygon,
+    x: left / worldSize.width * 100, y: top / worldSize.height * 100,
+    w: width / worldSize.width * 100, h: height / worldSize.height * 100 }
+}
+
+// Module bounds are source pixels, then converted once to world percentages. Polygon points
+// and ground anchors are percentages local to that module. Water and sky are separate planes.
+const workshopLand = terrain('workshop-headland', headland, 4, [0, 210, 704, 264], [40, 76], 'workshop-lane',
+  [[8,55],[26,42],[41,36],[60,37],[68,27],[92,22],[96,36],[86,42],[72,50],[65,69],[44,76],[19,78]])
+const utilityLand = terrain('utility-terrace', utilityTerrace, 5, [664, 140, 1021, 315], [46, 65], 'utilities',
+  [[4,46],[22,40],[43,35],[54,41],[72,47],[79,51],[83,59],[83,75],[74,71],[61,64],[53,67],[37,76],[17,76],[5,68]])
+const inventoryLand = terrain('cargo-apron', apron, 7, [811, 297, 738, 274], [54, 68], 'cargo-waterfront',
+  [[7,45],[55,25],[74,32],[94,51],[96,55],[27,82],[12,64],[6,55]])
+const loadingLand = terrain('loading-quay', quay, 8, [0, 506, 667, 381], [36, 78], 'cargo-waterfront',
+  [[2,42],[19,40],[35,33],[61,25],[77,27],[86,35],[91,41],[89,48],[63,59],[54,66],[29,74],[22,79],[2,87]])
+const pierDeck = [[2.1,37.3],[87.8,7.3],[100,32],[100,43.1],[6.8,79.5],[1.9,71.8],[5.1,66.5],[0.9,51.3],[1,46.5],[2,43]] as const
+const servicePier = terrain('service-pier', servicePierImage, 10, [714, 545, 1060, 316], [50,66], 'service-pier', pierDeck)
+
+export const terrainModules: readonly TerrainModule[] = [
+  terrain('sky', sky, 0, [0,0,1774,104], [50,100]),
+  terrain('open-water', sea, 1, [0,102,1774,785], [50,100]),
+  terrain('upland-homes', upland, 2, [0,0,1532,284], [36,88]),
+  terrain('lighthouse-island', lighthouse, 3, [1392,13,382,170], [60,89]),
+  workshopLand, utilityLand,
+  terrain('garden-lane', garden, 6, [0,300,993,434], [68,57]),
+  inventoryLand, loadingLand,
+  terrain('harbor-boats', boats, 9, [1610,209,164,273], [72,87]),
+  servicePier,
+]
+
+function onTerrain(module: TerrainModule, x: number, y: number, width: number) {
+  return { x, y, width, terrainModule: module.id, local: {
+    x: (x - module.x) / module.w * 100, y: (y - module.y) / module.h * 100, width: width / module.w * 100,
+  } }
+}
+
+const pierGround = pierDeck.map(([x, y]) =>
   [servicePier.x + x / 100 * servicePier.w, servicePier.y + y / 100 * servicePier.h] as const)
 
 // Camera bounds include the height of buildings. Ground polygons follow paving and shore
@@ -66,16 +109,14 @@ export type DistrictId = typeof districts[number]['id']
 // Ground contacts follow the upper workshop lane, lower marked cargo apron and near service pier.
 // Proposed tile footprints describe visual clearance only.
 export const sites = [
-  { id: 'archive', district: 'utilities', title: 'Archive', type: 'Database service', x: 59, y: 28, width: 11.3, tiles: [2, 2] },
-  { id: 'runner', district: 'utilities', title: 'Runner house', type: 'Compute capacity', x: 74.4, y: 32.5, width: 12, tiles: [2, 2] },
-  { id: 'secondWorkshop', district: 'workshop-lane', title: 'Sage workshop', type: 'Project', x: 34.1, y: 35, width: 15.6, tiles: [3, 3] },
-  { id: 'supply', district: 'utilities', title: 'Supply depot', type: 'NuGet feed', x: 47.8, y: 41.3, width: 12.2, tiles: [2, 2] },
-  { id: 'workshop', district: 'workshop-lane', title: 'Workshop', type: 'Project', x: 15.2, y: 44.6, width: 19.2, tiles: [3, 3] },
-  { id: 'yard', district: 'cargo-waterfront', title: 'Cargo Yard', type: 'Container registry', x: 67.7, y: 56.9, width: 33.3, tiles: [4, 3] },
-  { id: 'dock', district: 'cargo-waterfront', title: 'Loading Dock', type: 'Package intake', x: 11.2, y: 83.5, width: 19.2, tiles: [3, 2] },
-  { id: 'berth', district: 'service-pier', title: 'Service Berth', type: 'Container runtime', x: servicePier.x + berthOnPier.x / 100 * servicePier.w,
-    y: servicePier.y + berthOnPier.y / 100 * servicePier.h, width: berthOnPier.width / 100 * servicePier.w,
-    terrainModule: servicePier.id, local: berthOnPier, tiles: [3, 2] },
+  { id: 'archive', district: 'utilities', title: 'Archive', type: 'Database service', ...onTerrain(utilityLand, 59, 28, 11.3), tiles: [2, 2] },
+  { id: 'runner', district: 'utilities', title: 'Runner house', type: 'Compute capacity', ...onTerrain(utilityLand, 74.4, 32.5, 12), tiles: [2, 2] },
+  { id: 'secondWorkshop', district: 'workshop-lane', title: 'Sage workshop', type: 'Project', ...onTerrain(workshopLand, 34.1, 35, 15.6), tiles: [3, 3] },
+  { id: 'supply', district: 'utilities', title: 'Supply depot', type: 'NuGet feed', ...onTerrain(utilityLand, 47.8, 41.3, 12.2), tiles: [2, 2] },
+  { id: 'workshop', district: 'workshop-lane', title: 'Workshop', type: 'Project', ...onTerrain(workshopLand, 15.2, 44.6, 19.2), tiles: [3, 3] },
+  { id: 'yard', district: 'cargo-waterfront', title: 'Cargo Yard', type: 'Container registry', ...onTerrain(inventoryLand, 67.7, 56.9, 33.3), tiles: [4, 3] },
+  { id: 'dock', district: 'cargo-waterfront', title: 'Loading Dock', type: 'Package intake', ...onTerrain(loadingLand, 11.2, 83.5, 19.2), tiles: [3, 2] },
+  { id: 'berth', district: 'service-pier', title: 'Service Berth', type: 'Container runtime', ...onTerrain(servicePier, 71.8, 83.4, 24.7), tiles: [3, 2] },
 ] as const
 
 export type SiteId = typeof sites[number]['id']
