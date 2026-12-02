@@ -1,8 +1,10 @@
 # Implementation checkpoint
 
-## Assess an Orchard heartbeat · 2 December 2026
+## Orchard outage severity and dependency impact · 2 December 2026
 
-At `0e9e869`, the retained #51 run recorded a planned stop, subsequent HTTP recovery and the database table count across replacement. [Decision 0006](decisions/0006-observed-severity-and-impact.md) defines how to inspect those facts at one instant and how independently observed process exit and Blog checks change the assessment. Use **Connected services → Heartbeat history** to select the same sample across the three views. [Issue #52](https://github.com/valence-works/packboat/issues/52)
+[PR #88](https://github.com/valence-works/packboat/pull/88) shipped as [`7e6922df`](https://github.com/valence-works/packboat/commit/7e6922dfa9d3c65abd77a32387ee448f8b0e8577). A signed-in staging owner selected heartbeat #6 in Harbor and followed it through Workbench and the Business map. All three showed **Orchard Critical**, **Kuma reporting**, **HTTP dependency degraded** and **PostgreSQL unknown** at 22:04:54.303 UTC. The prior planned stop retained its own assessment. Heartbeat #7 and an independent title check verified Blog recovery on the same container. [Architecture review](decisions/0006-observed-severity-and-impact.md) · [Open the selected heartbeat on staging](https://nuplane-staging-portal.wittycoast-135561b3.westeurope.azurecontainerapps.io/?view=harbor-connected-services&organization=69ba51e9-d39d-4fec-97df-5a446edf79bc&project=bb8228fe-cdf8-416d-b42c-5ac81b096ea2&observation=cadd4fc6-9538-4dd7-b4bf-905bf9b62fb4&service=orchard&heartbeat=6)
+
+The outage ran on controlled Docker. Azure staging served the recorded observations. Both Linux database suites passed and inspection generated zero API writes. The portal served all staging traffic. The worker and the existing Hello service retained their revisions. [Staging screenshots for all three views](../reviews/orchard-severity/README.md#signed-in-staging-review) · [Release and event receipt](../reviews/orchard-severity/staging.json) · [Qualification](https://github.com/valence-works/packboat/actions/runs/46983730596)
 
 ## Orchard, PostgreSQL and Uptime Kuma in three views · 2 December 2026
 
