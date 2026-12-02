@@ -43,6 +43,7 @@ internal static class ConnectedSystemEndpoints
             return Results.Ok(new { Available = true, Target = local.Target.Id, Launch = run.Launch.Id, Name = run.Launch.Source.Image });
         });
         system.MapMonitoring();
+        system.MapConnectedServiceRuns();
         system.MapGet("/deployment-previews/http-monitor/v1", HttpMonitoringPreviewV1.ReadAsync);
         system.MapPut("/environments/{id:guid}", PutIdentityAsync<ServiceEnvironment>);
         system.MapPut("/services/{id:guid}", PutIdentityAsync<LogicalService>);
