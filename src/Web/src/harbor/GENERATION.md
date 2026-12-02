@@ -6,7 +6,15 @@ The facility artwork was generated with the built-in ImageGen tool on 2 December
 
 > Precise object-removal edit to this supplied original digital painting. Return the SAME TWO-TO-ONE WIDE PANORAMA with the SAME framing and camera, the same richly saturated Mediterranean town brushwork and scale; exact setting is critical. Produce a production background plate for the identical illustration after removing its interactive objects. Preserve all CIVIL INFRASTRUCTURE not named for removal. Keep the olive tree and square planted garden left of center, the compass mosaic below it, flowers, street lamps, stone staircases, sandstone terrace edges, aqueduct, background houses, distant hills, additional small homes behind the workshop lane if revealed, the watchtower on the RIGHT, lighthouse on the island, foreground turquoise water channel, boat next to the loading dock on LEFT, fishing boats on right, the identical long stone foreground berth pier with the GINGER CAT sleeping on its front-left lip, mooring posts and tires. Inpaint ONLY these interactive landmarks with clean ground of the same perspective and lighting where their feet stood: (1) the two substantial open-front workshop buildings at upper left and left-middle, (2) the smaller open storage hall in the center, (3) the rear tanks/archive plant and compute/server workshop behind it, (4) the inventory crane AND all cobalt cargo crates in the lower-right-center yard, RETAIN THE PAINTED YARD BORDER AND FLOOR COLOR, (5) the loading shed and parcel stacks on lower LEFT, keep its broad stone landing stage, steps and nearby boat, (6) all three foreground Berth gantries, all cabinets, ALL containers/marked bases and their shadows on the foreground pier; leave continuous stone pier with cat and enough space for independent equipment overlays. Preserve the reference's geographic placement of town terraces, cargo apron and near wharf. Do not generate any new primary buildings, utility buildings, cranes, cabinets or cargo. No angular empty cartoon game tiles, no map labels or text. This must feel like the supplied original identical sunny, inhabited waterfront with its placeable working facilities cleanly erased, not a new layout, not a generic blank plaza. Uncropped exact ratio 2:1, panoramic.
 
-The shipping terrain export is the environmental layer of the revised composition. The studio, cargo, loading and service locations remain independent transparent artwork. ImageGen input provenance is the owner's clipboard attachment with SHA-256 `75109e834a3411cda9c7898fe795c44f7b0d6fbec851fa995b99eb6ee5dc731f`.
+The first edit supplied the registered scene and the source pixels for the detachable service pier. The studio, cargo, loading and service locations remain independent transparent artwork. ImageGen input provenance is the owner's clipboard attachment with SHA-256 `75109e834a3411cda9c7898fe795c44f7b0d6fbec851fa995b99eb6ee5dc731f`.
+
+## Independent service pier
+
+The second edit used the revised terrain as its single input.
+
+> Precise object-removal / inpainting edit, exactly same framing and TWO-TO-ONE aspect. REMOVE THE ENTIRE FRONT-RIGHT DETACHED SANDSTONE PIER from this supplied original background: its stone deck, masonry faces, cat, tires, bollards and shadow below. Replace every pixel of that foreground pier and its reflection with uninterrupted sunlit teal/blue Mediterranean harbor water that connects perfectly to the water already on either side of it. Show ONLY WATER from the channel out to the bottom/right edges in the area where that one detached pier stood. Keep ALL the rest absolutely unchanged, pixel-registered: shoreline of the town, boat at lower left, curved stairs and central tree, stone loading landing at left, cargo apron with yellow painted lines, right-side watchtower, town buildings and distant island. Do not remove any other stone land sections. No substitutes whatsoever for the foreground pier, no pontoons, no floats and no new structures. We will reinsert a transparent detachable pier as a separate layer later. Preserve camera, scale, hue, 2:1 1774x887 frame, water highlights and lighting.
+
+Only the water patch from this edit is composited into the first plate. The independent pier uses a connected foreground matte extracted from the first edit around its stone edges and mooring equipment, with a lightly antialiased edge. The separate layer can be hidden or translated with its attached Berth, exposing water underneath. Its far-right boundary meets the original artwork edge.
 
 ## Workshops, dock and yard
 
@@ -26,7 +34,8 @@ Source rectangles use pixel coordinates measured from top left. Output dimension
 
 | Source sheet dimensions | Export | X, Y, width, height |
 |---|---|---|
-| Terrain 1774 × 887 | quay-terraces | 0, 0, 1774, 887 |
+| Terrain/water composite 1774 × 887 | quay-terraces | 0, 0, 1774, 887 |
+| Terraced setting 1774 × 887 | service-pier | 714, 545, 1060, 316 |
 | Facilities 1254 × 1254 | workshop-terracotta | 0, 0, 627, 644 |
 | Facilities | workshop-sage | 627, 0, 627, 644 |
 | Facilities | loading-dock | 0, 644, 627, 610 |
