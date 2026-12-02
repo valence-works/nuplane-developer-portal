@@ -26,9 +26,10 @@ RUNNER = ROOT / "src/Runner/bin/Debug/net10.0/Nuplane.Portal.Runner.dll"
 
 def run(*args, cwd=None, env=None):
     command = [str(arg) for arg in args]
-    result = subprocess.run(command, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
     if result.returncode:
-        raise RuntimeError(f"{command[0]} {command[1]} exited {result.returncode}\n{result.stdout[-3000:]}")
+        diagnostics = (result.stdout + "\n" + result.stderr).strip()
+        raise RuntimeError(f"{command[0]} {command[1]} exited {result.returncode}\n{diagnostics[-3000:]}")
     return result.stdout.strip()
 
 
