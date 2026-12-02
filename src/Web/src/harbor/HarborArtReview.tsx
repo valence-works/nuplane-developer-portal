@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { request, type Operation, type Project } from '../api'
+import { request, type Operation, type Organization, type Project } from '../api'
 import { CargoYard, berthReserved, type CargoReviewTarget, type Candidate } from '../builds/WorkshopCargo'
 import { useWorkshopSelection } from '../builds/workshopSelection'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
@@ -11,9 +11,11 @@ import type { HarborWorkshopLayout } from './harborOccupancy'
 import { observeBerth } from './observeBerth'
 import { DistrictMap, scales, type MapSite } from './district/DistrictMap'
 import { buildDistrict, extendQuay, initialDistrict, MAX_QUAY_BAYS, restoreDistrict } from './district/scene'
+import { RegistryFacilities, useRegistryFacilities } from './RegistryFacilities'
 import './district/district.css'
 
 type HarborProps = {
+  organization: Organization; token: string;
   project: Project; workshopLayout: HarborWorkshopLayout; layoutScope: string; base: string; runtime: HarborRuntime
   registry?: string | null; registryError?: string; feed?: { enabled: boolean; name: string | null }
   route: WorkspaceLocation; navigate: (next: WorkspaceLocation, replace?: boolean) => void
@@ -22,7 +24,9 @@ const origin = { x: 0, y: 0 }
 function readLayout(key: string) {
   try { return restoreDistrict(localStorage.getItem(key)) } catch { return initialDistrict() }
 }
-export function HarborArtReview({ project, workshopLayout, layoutScope, base, runtime, registry, registryError, feed, route, navigate }: HarborProps) {
+export function HarborArtReview({ organization, token, project, workshopLayout, layoutScope, base, runtime, registry, registryError, feed, route, navigate }: HarborProps) {
+  const inventory = useRegistryFacilities(organization)
+  const hasYard = Boolean(registry || inventory.facilities?.length)
   const key = 'packboat.construction.v1.' + layoutScope
   const [layout, setLayout] = useState(() => readLayout(key))
   const [storageError, setStorageError] = useState(false)
@@ -49,13 +53,13 @@ export function HarborArtReview({ project, workshopLayout, layoutScope, base, ru
       return occupant ? [{ placement, title: occupant.project.name, label: occupant.project.name, description: 'Project, linked project', projectId: occupant.project.id }] : []
     }
     if (placement.kind === 'supply') return [{ placement, title: 'Supply Depot', label: 'Supply Depot', description: 'Package feed' }]
-    if (placement.kind === 'yard') return registry ? [{ placement, title: 'Cargo Yard', label: 'Cargo Yard', description: 'Container registry' }] : []
+    if (placement.kind === 'yard') return hasYard ? [{ placement, title: 'Cargo Yard', label: 'Cargo Yard', description: 'Container registry' }] : []
     if (placement.planned) {
       const title = 'Quay bay ' + (Number(placement.id.slice(6)) + 1)
       return [{ placement, title, label: title, description: 'Layout only' }]
     }
     return enabled === false ? [] : [{ placement, title: 'Service Berth', label: 'Service Berth · ' + status, description: 'Container runtime, ' + status }]
-  }), [scene, workshopLayout, registry, enabled, status])
+  }), [scene, workshopLayout, hasYard, enabled, status])
   const selected = sites.find(site => site.placement.id === selectedId) ??
     (!harbor.facility && !harbor.resource && !harbor.launch && !harbor.berthTab ? sites[0] : undefined)
   const linkedProject = selected?.projectId
@@ -69,6 +73,11 @@ export function HarborArtReview({ project, workshopLayout, layoutScope, base, ru
   function choose(id: string) {
     const site = sites.find(item => item.placement.id === id)
     if (!site) return
+    if (id === 'yard' && !registry && inventory.facilities?.length) {
+      goHarbor({ facility: 'yard', registry: 'list', zoom: harbor.zoom })
+      setPan(origin)
+      return
+    }
     goHarbor({ facility: id === 'berth-0' ? 'berth' : id, resource: site.projectId, zoom: harbor.zoom, study: harbor.study })
     setPan(origin)
   }
@@ -122,6 +131,8 @@ export function HarborArtReview({ project, workshopLayout, layoutScope, base, ru
         <h3>{layout.quayBays} quay {layout.quayBays === 1 ? 'bay' : 'bays'}</h3><p>{storageError ? 'Layout for this visit.' : 'Layout saved in this browser.'} An extension adds an unassigned waterfront footprint.</p>
         <button type="button" disabled={layout.quayBays >= MAX_QUAY_BAYS} onClick={() => changeBays(true)}>Extend quay</button>
         {layout.quayBays > 1 && <button type="button" onClick={() => changeBays(false)}>Remove last extension</button>}
+        <WorkspaceLink route={{...route, operation:undefined, harbor:{facility:'yard',registry:organization.role === 'Owner' ? 'new' : 'list'}}}
+          navigate={navigate}>{organization.role === 'Owner' ? 'Draft registry facility' : 'Registry facilities'}</WorkspaceLink>
         <button type="button" onClick={() => setStudy('studies')}>Berth studies</button>
         {workshopLayout.overflow.length > 0 && <details><summary>More projects ({workshopLayout.overflow.length})</summary>
           {workshopLayout.overflow.map(item => <WorkspaceLink key={item.id} route={workbench('project', item.id)} navigate={navigate}>{item.name}</WorkspaceLink>)}</details>}
@@ -130,7 +141,8 @@ export function HarborArtReview({ project, workshopLayout, layoutScope, base, ru
         <button type="button" aria-label="Recenter map at 100%" onClick={() => magnify(1)}>{zoom}%</button>
         <button type="button" aria-label="Zoom in" disabled={zoom === scales.at(-1)} onClick={() => magnify(scales.indexOf(zoom as typeof scales[number]) + 1)}>+</button></div>
     </section>
-    {selected?.placement.id === 'berth-0' ? <HarborRuntimeInspector key={project.id} projectName={project.name} base={base} runtime={runtime}
+    {harbor.facility === 'yard' && harbor.registry ? <RegistryFacilities inventory={inventory} key={organization.id} organization={organization} token={token} selected={harbor.registry} route={route} navigate={navigate}/> :
+      selected?.placement.id === 'berth-0' ? <HarborRuntimeInspector key={project.id} projectName={project.name} base={base} runtime={runtime}
       observed={observed} onWorkshop={() => navigate(workbench('workshop'))} {...historyProps}/> :
       selected?.placement.kind === 'yard' ? <aside className="pb-inspector harbor-inspector harbor-cargo" aria-label="Cargo Yard inspector">
         {runtime.actionError && <p role="alert" className="harbor-feedback">{runtime.actionError}</p>}
@@ -152,6 +164,7 @@ export function HarborArtReview({ project, workshopLayout, layoutScope, base, ru
           sourceBuildLink={id => <WorkspaceLink route={workbench('builds', project.id, id)} navigate={navigate} className="project-text-link">View source build</WorkspaceLink>}
           releaseAction={id => <WorkspaceLink route={workbench('releases', project.id, id)} navigate={navigate} className="secondary">Compare with stable</WorkspaceLink>}/>
         <WorkspaceLink route={workbench('releases')} navigate={navigate} className="project-text-link">Open releases</WorkspaceLink>
+        <WorkspaceLink route={{ ...route, operation:undefined, harbor:{facility:'yard',registry:'list'} }} navigate={navigate} className="project-text-link">Registry facilities</WorkspaceLink>
       </aside> : linkedProject ? <Inspector eyebrow="Project" title={linkedProject.name} className="harbor-inspector">
         <EntityIcon kind="project" size={48}/><dl className="harbor-facts"><dt>Project ID</dt><dd><code>{linkedProject.id}</code></dd></dl>
         {route.operation && linkedProject.id === project.id ? <OperationContext key={base + route.operation} base={base} id={route.operation}

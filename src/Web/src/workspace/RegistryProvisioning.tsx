@@ -3,7 +3,7 @@ import { request } from '../api'
 
 type Connection = { id: string; name: string; provider: string; account: string; group: string; region: string; app?: string }
 type RegistryOperation = {
-  id: string; connectionId: string; target: string; status: string; error?: string;
+  id: string; connectionId: string; target: string; status: string; scopeChanged?: boolean; error?: string;
   input: { name: string; registryName: string }; description?: string; host?: string; preview?: { changes: Record<string, number> }
 }
 type RegistryState = { connections: Connection[]; operations: RegistryOperation[] }
@@ -13,10 +13,11 @@ const statusLabels: Record<string, string> = {
   Succeeded: 'Ready to use', Failed: 'Failed', Discarded: 'Discarded',
 }
 
-export function RegistryProvisioning({ workspaceUrl, token, onRegistryCreated }: {
-  workspaceUrl: string; token: string; onRegistryCreated: () => void
+export function RegistryProvisioning({ workspaceUrl, token, onRegistryCreated, facilityId, showUnavailable }: {
+  workspaceUrl: string; token: string; onRegistryCreated: () => void; facilityId?: string; showUnavailable?: boolean
 }) {
   const url = `${workspaceUrl}/registry-provisioning`
+  const historyUrl = facilityId ? url + '?resource=' + encodeURIComponent(facilityId) : url
   const [state, setState] = useState<RegistryState>()
   const [connectionId, setConnectionId] = useState('')
   const [error, setError] = useState('')
@@ -29,11 +30,12 @@ export function RegistryProvisioning({ workspaceUrl, token, onRegistryCreated }:
     let previous: RegistryOperation[] | undefined
     async function read() {
       try {
-        const value = await request<RegistryState>(url, { signal: abort.signal })
+        const value = await request<RegistryState>(historyUrl, { signal: abort.signal })
         if (abort.signal.aborted) return
         if (value.operations.some(job => job.status === 'Succeeded' && previous?.find(old => old.id === job.id)?.status !== 'Succeeded'))
           onRegistryCreated()
         previous = value.operations
+        setError('')
         setState(value)
         if (value.operations.some(job => job.status === 'PreviewQueued' || job.status === 'ApplyQueued')) timer = setTimeout(() => void read(), 2000)
       } catch (reason) {
@@ -42,7 +44,7 @@ export function RegistryProvisioning({ workspaceUrl, token, onRegistryCreated }:
     }
     void read()
     return () => { abort.abort(); clearTimeout(timer) }
-  }, [url, refresh, onRegistryCreated])
+  }, [historyUrl, refresh, onRegistryCreated])
 
   async function submit(path: string, data?: object) {
     setError('')
@@ -62,11 +64,16 @@ export function RegistryProvisioning({ workspaceUrl, token, onRegistryCreated }:
   }
 
   const connection = state?.connections.find(item => item.id === connectionId) ?? state?.connections[0]
-  if (!connection && !state?.operations.length && !error) return null
+  if (!connection && !state?.operations.length && !error) {
+    if (!facilityId && !showUnavailable) return null
+    const message = facilityId ? 'No provider operation is recorded for this registry.' : 'No cloud connection is configured for this organization.'
+    return <p className="text-sm text-muted" role="status">{state ? message : 'Loading provider history…'}</p>
+  }
 
+  const jobs = (state?.operations ?? []).filter(job => !facilityId || job.id === facilityId)
   return <section className="panel grid min-w-0 gap-4" aria-labelledby="create-registry">
-    <h2 id="create-registry">Create a container registry</h2>
-    {connection && <form className="grid gap-3" onSubmit={preview}>
+    <h2 id="create-registry">{facilityId ? 'Provider history' : 'Create a container registry'}</h2>
+    {connection && !facilityId && <form className="grid gap-3" onSubmit={preview}>
       <label className="grid gap-1">Cloud connection<select name="connectionId" value={connection.id} onChange={event => setConnectionId(event.target.value)}>
         {state?.connections.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
       </select></label>
@@ -76,21 +83,26 @@ export function RegistryProvisioning({ workspaceUrl, token, onRegistryCreated }:
       <button className="secondary justify-self-start" disabled={pending}>Preview with Pulumi</button>
     </form>}
     {error && <p className="notice" role="alert">{error}</p>}
-    {!!state?.operations.length && <ul className="divide-y divide-line" aria-live="polite">
-      {state.operations.map(job => <li key={job.id} className="grid gap-2 py-3 last:pb-0">
+    {facilityId && state && !jobs.length && <p className="text-sm text-muted">No provider operation is recorded for this registry.</p>}
+    {!!jobs.length && <ul className="divide-y divide-line" aria-live="polite">
+      {jobs.map(job => {
+        const source = state?.connections.find(item => item.id === job.connectionId)
+        return <li key={job.id} className="grid gap-2 py-3 last:pb-0">
         <p className="wrap-anywhere"><strong>{job.input.name}</strong> · {statusLabels[job.status] ?? job.status}</p>
         <code className="text-sm text-muted wrap-anywhere">{job.host ?? job.input.registryName}</code>
-        {job.status === 'ReadyToApply' && <>
+        {source && !job.scopeChanged && <p className="text-sm text-muted">{source.provider} · {source.region}</p>}
+        {job.scopeChanged && <p className="notice">The cloud connection changed after this operation was requested.</p>}
+          {job.status === 'ReadyToApply' && <>
           {job.description && <p>{job.description}</p>}
           <code className="text-sm text-muted wrap-anywhere">{job.target}</code>
           <p className="text-sm">Pulumi preview: {Object.entries(job.preview?.changes ?? {}).map(([action, count]) => `${count} ${action.toLowerCase()}`).join(', ') || 'No changes'}</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="primary" disabled={pending} onClick={() => void submit(`/${job.id}/apply`)}>Approve and create</button>
+            <button type="button" className="primary" disabled={pending || job.scopeChanged} onClick={() => void submit(`/${job.id}/apply`)}>Approve and create</button>
             <button type="button" className="secondary" disabled={pending} onClick={() => void submit(`/${job.id}/discard`)}>Discard preview</button>
           </div>
         </>}
         {job.error && <p className="notice" role="alert">{job.error} <code>{job.id}</code></p>}
-      </li>)}
+      </li>})}
     </ul>}
   </section>
 }

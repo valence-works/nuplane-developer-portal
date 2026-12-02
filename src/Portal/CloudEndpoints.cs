@@ -23,10 +23,12 @@ internal static class CloudEndpoints
         deployments.MapPost("", RequestDeploymentAsync);
     }
 
-    private static async Task<IResult> ReadRegistriesAsync(Guid org, PortalDb db, CloudConnections connections, CancellationToken ct)
+    private static async Task<IResult> ReadRegistriesAsync(Guid org, Guid? resource, PortalDb db, CloudConnections connections, CancellationToken ct)
     {
         var allowed = connections.ForOrganization(org).ToDictionary(connection => connection.Id);
-        var operations = await Operations(db, org, CloudOperationKind.Registry).Take(50).ToListAsync(ct);
+        var query = Operations(db, org, CloudOperationKind.Registry);
+        if (resource is not null) query = query.Where(job => job.Id == resource);
+        var operations = await query.Take(50).ToListAsync(ct);
         var readyIds = operations.Where(job => job.Status == CloudOperationStatus.Succeeded).Select(job => job.Id).ToArray();
         var resources = await db.Resources.AsNoTracking().Where(row => row.OrganizationId == org && readyIds.Contains(row.Id))
             .ToListAsync(ct);
@@ -41,10 +43,11 @@ internal static class CloudEndpoints
             {
                 var input = PortalJson.Decode<RegistryProvisionInput>(job.Input);
                 var target = allowed.GetValueOrDefault(job.ConnectionId)?.Scope.RegistryTarget(input.RegistryName);
+                var changed = allowed.GetValueOrDefault(job.ConnectionId)?.ScopeHash != job.ScopeHash;
                 return new
                 {
                     job.Id, job.ConnectionId, job.Target, Status = job.Status.ToString(), job.Error, job.Actor,
-                    Input = input, Description = target?.Description, Host = target?.Host,
+                    Input = input, ScopeChanged = changed, Description = changed ? null : target?.Description, Host = changed ? null : target?.Host,
                     Preview = job.Status == CloudOperationStatus.ReadyToApply && job.Result is not null ? PortalJson.Decode<CloudPreview>(job.Result) : null,
                     Resource = resources.Find(row => row.Id == job.Id) is { } resource ? WorkspaceEndpoints.PublicResource(resource) : null
                 };
