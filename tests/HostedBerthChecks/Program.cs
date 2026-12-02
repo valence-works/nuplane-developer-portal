@@ -48,6 +48,15 @@ using var http = new HttpClient(new RoutingHandler(request =>
 }));
 var client = new AzureContainerApp(http);
 Task<HostedObservation> Read() => client.ObserveAsync(scope, target, token, CancellationToken.None);
+properties["provisioningState"] = "Failed";
+Check(await client.ObserveRolloutAsync(scope, target, token, "hosted--replacement", image, default) is null);
+bool applicationFailed = false;
+try { await client.ObserveRolloutAsync(scope, target, token, ready, image, default); }
+catch (HostedTargetException) { applicationFailed = true; }
+Check(applicationFailed);
+properties["provisioningState"] = "Succeeded";
+Check(await client.ObserveRolloutAsync(scope, target, token, ready, image, default) == new DeploymentResult(ready, image));
+calls.Clear();
 var initial = await Read();
 Check(initial is { State: "Serving", Revision: ready, Image: image, Health: "Healthy", Endpoint: "https://hosted.env.example/", Version.Length: 64 });
 Check(calls.SequenceEqual([path, path + "/revisions/" + ready]));

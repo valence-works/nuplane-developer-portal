@@ -104,20 +104,8 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
         while (true)
         {
             await Task.Delay(TimeSpan.FromSeconds(4), ct);
-            var live = (await app.TargetAsync(connection.AzureScope(), target, credential, ct)).Properties;
-            if (live["provisioningState"]?.GetValue<string>() is "Failed" or "Canceled")
-                throw new CloudOperationException("Azure reported that the Container App rollout failed.");
-            if (live["latestRevisionName"]?.GetValue<string>() != revision) continue;
-            var revisionProperties = await app.RevisionAsync(path, revision, credential, ct);
-            if (revisionProperties is null) continue;
-            if (revisionProperties["provisioningState"]?.GetValue<string>() is "ProvisioningFailed" or "Failed" ||
-                revisionProperties["runningState"]?.GetValue<string>() is "Failed" or "Degraded")
-                throw new CloudOperationException("The new Container App revision did not become healthy. Check its Azure logs.");
-            if (live["latestReadyRevisionName"]?.GetValue<string>() != revision ||
-                revisionProperties["active"]?.GetValue<bool>() != true || revisionProperties["healthState"]?.GetValue<string>() != "Healthy") continue;
-            if (AzureContainerApp.Container(revisionProperties["template"]!, target.Container)["image"]?.GetValue<string>() != input.Image)
-                throw new CloudOperationException("The ready Container App revision does not match the approved image digest.");
-            return new(revision, input.Image);
+            if (await app.ObserveRolloutAsync(connection.AzureScope(), target, credential, revision, input.Image, ct) is { } result)
+                return result;
         }
     }
 

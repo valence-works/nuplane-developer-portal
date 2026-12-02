@@ -38,6 +38,7 @@ public sealed record AzureAppSnapshot(JsonObject Body, EntityTagHeaderValue? Eta
         // Use the actual deployment configuration. ARM can reorder named lists or return a new
         // ETag on an equivalent response. The latest wire ETag is used separately for If-Match.
         var reviewed = new JsonArray((string?)Properties["latestRevisionName"], ReadyRevision, (string?)Properties["runningStatus"],
+            (string?)Body["location"], (string?)Properties["environmentId"], (string?)Properties["managedEnvironmentId"], (string?)Properties["workloadProfileName"],
             Canonical(Body["identity"], "identity"), Canonical(Properties["configuration"], "configuration"),
             Canonical(Properties["template"], "template"), state, revision, image, health, failedLatest);
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(reviewed.ToJsonString())));
@@ -138,6 +139,27 @@ public sealed class AzureContainerApp(HttpClient http)
                 "Azure reports a failed revision. A reviewed deployment can replace this revision.");
         }
         return new("NotReady", null, null, health, null, null, "Azure has not confirmed an active serving revision or a stable failed revision.");
+    }
+
+    public async Task<DeploymentResult?> ObserveRolloutAsync(AzureCloudScope scope, ContainerAppTarget target, TokenCredential credential,
+        string expectedRevision, string expectedImage, CancellationToken ct)
+    {
+        var current = (await TargetAsync(scope, target, credential, ct)).Properties;
+        // An accepted replacement may take time to appear. A failed prior revision is precisely
+        // the baseline a recovery is authorized to replace, not the outcome of that new rollout.
+        if ((string?)current["latestRevisionName"] != expectedRevision) return null;
+        if ((string?)current["provisioningState"] is "Failed" or "Canceled")
+            throw new HostedTargetException("Azure reported that the requested Container App rollout failed.");
+        var revision = await RevisionAsync(scope.AppId(target), expectedRevision, credential, ct);
+        if (revision is null) return null;
+        if ((string?)revision["provisioningState"] is "Failed" or "ProvisioningFailed" || (string?)revision["runningState"] is "Failed" or "Degraded")
+            throw new HostedTargetException("The new Container App revision did not become healthy. Check its Azure logs.");
+        if ((string?)current["latestReadyRevisionName"] != expectedRevision || (bool?)revision["active"] != true ||
+            (string?)revision["healthState"] != "Healthy" || (string?)current["runningStatus"] is "Stopped" or "Stopping" ||
+            current["configuration"]?["ingress"] is not null && revision["trafficWeight"] is { } traffic && (int)traffic != 100) return null;
+        if ((string?)Container(revision["template"], target.Container)["image"] != expectedImage)
+            throw new HostedTargetException("The ready Container App revision does not match the approved image digest.");
+        return new(expectedRevision, expectedImage);
     }
 
     public async Task RequireBaselineAsync(AzureCloudScope scope, ContainerAppTarget target, TokenCredential credential,
