@@ -15,7 +15,7 @@ export function AccountControls({ session }: { session?: Session | null }) {
 }
 
 function Brand() {
-  return <span className="workspace-brand"><span className="workspace-mark" aria-hidden="true"><i /><i /><i /></span>Nuplane</span>
+  return <span className="workspace-brand"><span className="workspace-mark" aria-hidden="true"><i /><i /><i /></span>Packboat</span>
 }
 
 export function WorkspaceLink({ route, navigate, children, current, className }: {
