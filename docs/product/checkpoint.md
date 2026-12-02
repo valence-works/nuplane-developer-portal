@@ -1,10 +1,10 @@
 # Implementation checkpoint
 
-## Task-first Build Plan · 2 December 2026
+## Independent releases with a shared Aster capability
 
-The owner approved stable-only discovery for new searches, preservation of existing prerelease pins and four independently navigable composition sections. The Build plan now exposes Add packages directly in its header, opens discovery in one click, and keeps its project tab active during composition. [#72](https://github.com/valence-works/packboat/issues/72) implements those choices in Workbench and the Supply Depot entry. The broader [#64](https://github.com/valence-works/packboat/issues/64) remains separate.
+Beacon Dispatch and Linden Suppliers shared **29 package IDs and versions**. The four application builds carried the same Aster.Core archive and loaded the same assembly. Beacon published a driver handover through direct activation. Linden published its checklist through two finished Elsa workflows. [Architecture review](decisions/0007-two-business-portals.md) · [Implementation PR #91](https://github.com/valence-works/packboat/pull/91)
 
-The signed-in browser selected Hello 0.1.0 while its source offered 0.1.3, retained Acme.Decisions 1.0.0-preview after switching back to stable-only, configured the demo shell, recovered from a failed resolution, and reviewed the resolved manifest. The existing runner verified the image offline. A separate local-registry publication was pulled by digest and served the configured greeting at `/demo/hello`. [Before and after, build receipts and qualification scope](../reviews/build-plan/implementation.md) · [Approved design](../reviews/build-plan/README.md)
+On Azure staging, each portal reopened its own record after an independent upgrade. While Beacon moved to Release 2, Linden continued serving its original revision and data. Its later upgrade left Beacon's revision and active handover intact. The pilot used two dedicated databases and both portals refused each other's write credentials. [Staging screenshots and release evidence](../reviews/two-business-portals/README.md#azure-staging-releases) · [Exact package sets and runtime hashes](../reviews/two-business-portals/staging.json)
 
 ## Owner restoration and relay repair
 
@@ -45,6 +45,12 @@ An organization member can find approved, unfinished executions in **Open monito
 From a placement in the Business map, select **Add monitoring to this application**. Select the running local deployment, template and route, then choose **Review deployment**. Approval starts a durable execution. The receipt links back to the resulting configured relationship.
 
 The [decision](decisions/0004-connected-monitoring.md) records the approved network boundary and [interaction design](../reviews/connected-monitoring/interaction-review.png). [Application qualification](../reviews/connected-monitoring/applications/README.md) demonstrates real Orchard to PostgreSQL communication and retained Uptime Kuma history after replacement. Local HTTP monitoring and upstream Kuma setup have different configuration contracts. Hosted multi-resource deployment is outside this increment. The Build Plan design in [#72](https://github.com/valence-works/packboat/issues/72) retains priority over [#64](https://github.com/valence-works/packboat/issues/64).
+
+## Task-first Build Plan · 2 December 2026
+
+The owner approved stable-only discovery for new searches, preservation of existing prerelease pins and four independently navigable composition sections. The Build plan now exposes Add packages directly in its header, opens discovery in one click, and keeps its project tab active during composition. [#72](https://github.com/valence-works/packboat/issues/72) implements those choices in Workbench and the Supply Depot entry. The broader [#64](https://github.com/valence-works/packboat/issues/64) remains separate.
+
+The signed-in browser selected Hello 0.1.0 while its source offered 0.1.3, retained Acme.Decisions 1.0.0-preview after switching back to stable-only, configured the demo shell, recovered from a failed resolution, and reviewed the resolved manifest. The existing runner verified the image offline. A separate local-registry publication was pulled by digest and served the configured greeting at `/demo/hello`. [Before and after, build receipts and qualification scope](../reviews/build-plan/implementation.md) · [Approved design](../reviews/build-plan/README.md)
 
 ## HTTP monitoring change preview · 2 December 2026
 
