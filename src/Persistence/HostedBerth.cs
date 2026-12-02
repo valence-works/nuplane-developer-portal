@@ -15,7 +15,25 @@ public interface IHostedBerthObserver
 }
 
 // Version stays inside the protected review and worker journal. It does not expose ARM configuration.
-public sealed record HostedObservation(string State, string? Revision, string? Image, string? Health, string? Endpoint, string? Version, string? Detail = null);
+public sealed record HostedObservation(string State, string? Revision, string? Image, string? Health, string? Endpoint, string? Version, string? Detail = null,
+    string? ResourceVersion = null);
+// A local reference to a provider-owned app. This record grants no provider permissions.
+public sealed class HostedResourceRegistration
+{
+    public Guid OrganizationId { get; init; }
+    public Guid Id { get; init; }
+    public Guid FromProjectId { get; init; }
+    public Guid ConnectionId { get; init; }
+    public required string Provider { get; init; }
+    public required string ResourceId { get; init; }
+    public required string ScopeHash { get; init; }
+    public required string ObservedVersion { get; init; }
+    public Guid ActorId { get; init; }
+    public required string Actor { get; init; }
+    public DateTime ObservedUtc { get; init; }
+    public DateTime RegisteredUtc { get; init; }
+}
+
 public sealed class HostedTargetException(string message) : Exception(message);
 
 public sealed class AzureHostedBerthObserver(HttpClient http, AzureCloudAuthentication authentication) : IHostedBerthObserver
@@ -98,7 +116,12 @@ public sealed class AzureContainerApp(HttpClient http)
     public async Task<HostedObservation> ObserveAsync(AzureCloudScope scope, ContainerAppTarget target, TokenCredential credential, CancellationToken ct)
     {
         var snapshot = await TargetAsync(scope, target, credential, ct);
-        return await ObserveAsync(scope, target, credential, snapshot, ct);
+        var observation = await ObserveAsync(scope, target, credential, snapshot, ct);
+        // Resource identity is verified by TargetAsync even when the app is stopped and
+        // there is no runtime revision. A changing provider configuration cannot be registered.
+        var provisioning = (string?)snapshot.Properties["provisioningState"];
+        return observation with { ResourceVersion = provisioning is "Succeeded" or "Failed" or "Canceled"
+            ? snapshot.Version("Resource", scope.AppId(target), target.Container, provisioning, false) : null };
     }
 
     public async Task<HostedObservation> ObserveAsync(AzureCloudScope scope, ContainerAppTarget target, TokenCredential credential,
