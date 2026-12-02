@@ -12,4 +12,11 @@
     <PackageReference Include="Aster.Persistence.SqliteJson" Version="[$(AsterVersion)]" />
     <PackageReference Include="CShells.AspNetCore" Version="[0.0.31]" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(BusinessPilot)' == 'true'">
+    <DefineConstants>$(DefineConstants);BUSINESS_PILOT</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(BusinessPilot)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)pilot/BusinessPortal.cs" Link="BusinessPortal.cs" />
+    <PackageReference Include="Aster.Persistence.SqlServerJson" Version="[$(AsterVersion)]" />
+  </ItemGroup>
 </Project>

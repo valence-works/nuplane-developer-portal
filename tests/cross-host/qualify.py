@@ -46,7 +46,7 @@ def config(path, feed=None):
     ET.ElementTree(root).write(path)
 
 
-def pack(work, env):
+def pack(work, env, *, business_pilot=False):
     checkout = work / "aster"
     checkout.mkdir()
     run("git", "init", "-q", cwd=checkout)
@@ -57,7 +57,10 @@ def pack(work, env):
     config(work / "public.config")
     feed = work / "feed"
     feed.mkdir()
-    for project in ["core/Aster.Core", "persistence/Aster.Persistence.SqliteJson", "integrations/Aster.Elsa"]:
+    projects = ["core/Aster.Core", "persistence/Aster.Persistence.SqliteJson", "integrations/Aster.Elsa"]
+    if business_pilot:
+        projects.append("persistence/Aster.Persistence.SqlServerJson")
+    for project in projects:
         run("dotnet", "pack", checkout / "src" / project, "-c", "Release", "-o", feed,
             f"-p:RestoreConfigFile={work / 'public.config'}", f"-p:Version={VERSION}", "-p:ContinuousIntegrationBuild=true", env=env)
     config(work / "consumer.config", feed)
@@ -70,11 +73,12 @@ def pack(work, env):
     return package
 
 
-def image(work, name, tenant, channel, registry, platform, package, sha512, env, images):
+def build_base(work, name, registry, platform, env, images, *, business_pilot=False):
     assembly = "Custom" if name == "Custom" else "WorkflowHost"
     output = work / (name + "-publish")
     run("dotnet", "publish", work / "consumer" / name, "-c", "Release", "-r", platform.replace("/", "-").replace("amd64", "x64"),
-        "--self-contained", "false", "-o", output, "-p:UseAppHost=false", f"-p:RestoreConfigFile={work / 'consumer.config'}", env=env)
+        "--self-contained", "false", "-o", output, "-p:UseAppHost=false", f"-p:RestoreConfigFile={work / 'consumer.config'}",
+        f"-p:BusinessPilot={str(business_pilot).lower()}", env=env)
     graph = json.loads((output / (assembly + ".deps.json")).read_text())["libraries"]
     assert f"Aster.Core/{VERSION}" in graph and f"Aster.Persistence.SqliteJson/{VERSION}" in graph
     if name == "Custom":
@@ -96,13 +100,15 @@ ENTRYPOINT ["dotnet","{assembly}.dll"]
     run("docker", "build", "--platform", platform, "-t", tag, output)
     run("docker", "push", tag)
     reference = json.loads(run("docker", "image", "inspect", tag))[0]["RepoDigests"][0]
+    packages = {key.lower() for key, metadata in graph.items() if metadata["type"] == "package"}
+    return reference, packages
+
+
+def build_profile(work, reference, platform, package, sha512, profile, env, images):
     org, project, upload, plan, build = (uuid4() for _ in range(5))
     area = work / "jobs" / org.hex / project.hex
     (area / "packages").mkdir(parents=True)
     shutil.copyfile(package, area / "packages" / (upload.hex + ".nupkg"))
-    shell = {"Features": {"Capability": True}, "Configuration": {"WebRouting": {"Path": "site"},
-            "Capability": {"Tenant": tenant, "Channel": channel}}}
-    profile = {"CShells": {"Shells": {"Consumer": shell}}}
     data = {"organizationId": str(org), "projectId": str(project), "packageId": str(upload), "nuGetId": "aster.core", "version": VERSION,
             "sha512": sha512, "baseImage": reference, "platform": platform, "shellSettings": json.dumps(profile)}
     candidate = "nuplane-local/candidate:" + build.hex
@@ -123,7 +129,22 @@ ENTRYPOINT ["dotnet","{assembly}.dll"]
     assert root["version"] == VERSION and root["sha512"] == sha512
     built = json.loads((area / "jobs" / build.hex / "result.json").read_text())["result"]["image"]
     assert json.loads(run("docker", "inspect", candidate))[0]["Id"] == built
-    return {"tenant": tenant, "channel": channel, "image": built, "base": reference, "package": root, "elsa": name == "Elsa"}
+    return {"image": built, "candidate": candidate, "base": reference, "package": root,
+            "planId": str(plan), "buildId": str(build), "projectId": str(project),
+            "archive": area / "jobs" / build.hex / "verified-image.tar"}
+
+
+def shell_profile(tenant, channel, path, **configuration):
+    shell = {"Features": {"Capability": True}, "Configuration": {"WebRouting": {"Path": path},
+             "Capability": {"Tenant": tenant, "Channel": channel}, **configuration}}
+    return {"CShells": {"Shells": {"Consumer": shell}}}
+
+
+def image(work, name, tenant, channel, registry, platform, package, sha512, env, images):
+    reference, _ = build_base(work, name, registry, platform, env, images)
+    result = build_profile(work, reference, platform, package, sha512, shell_profile(tenant, channel, "site"), env, images)
+    return {**{key:result[key] for key in ("image", "base", "package")},
+            "tenant": tenant, "channel": channel, "elsa": name == "Elsa"}
 
 
 def http(url, method="GET", token=None, body=None, expected=200):
@@ -141,7 +162,7 @@ def http(url, method="GET", token=None, body=None, expected=200):
     return json.loads(data) if data else None
 
 
-def start(image, data, token, containers):
+def start(image, data, token, containers, *, path="site"):
     container = run("docker", "run", "-d", "-p", "127.0.0.1::8080", "--user", f"{os.getuid()}:{os.getgid()}",
                     "-e", "HOME=/tmp", "-e", "PROOF_TOKEN", "--mount", f"type=bind,source={data},target=/data", image,
                     env={**os.environ, "PROOF_TOKEN": token})
@@ -150,7 +171,7 @@ def start(image, data, token, containers):
     for _ in range(100):
         try:
             http(origin + "/health/ready")
-            return container, origin + "/site/resources"
+            return container, origin + "/" + path + "/resources"
         except (URLError, AssertionError, TimeoutError, ConnectionError):
             time.sleep(.25)
     raise RuntimeError(run("docker", "logs", "--tail", "30", container))
