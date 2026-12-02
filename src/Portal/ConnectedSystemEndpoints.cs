@@ -1,0 +1,180 @@
+using System.Text.Json.Serialization;
+using Microsoft.Data.SqlClient;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Nuplane.Portal.Persistence;
+
+namespace Nuplane.Portal;
+
+internal static class ConnectedSystemEndpoints
+{
+    private sealed record NameInput(string? Name, int? ExpectedRevision);
+    private sealed record PlacementInput(Guid ServiceId, Guid EnvironmentId, Guid ProjectId,
+        [property: JsonRequired] Guid? HostedDeploymentId, int? ExpectedRevision);
+    private sealed record DeploymentView(Guid Id, string Image, string Digest, string Revision, Guid PublicationId, DateTime CompletedUtc);
+
+    public static void MapConnectedSystem(this RouteGroupBuilder api)
+    {
+        var system = api.MapGroup("/orgs/{org:guid}/system").AddEndpointFilter(async (context, next) =>
+        {
+            var http = context.HttpContext;
+            http.Response.Headers.CacheControl = "no-store";
+            var org = Guid.Parse((string)http.Request.RouteValues["org"]!);
+            var membership = await OnboardingEndpoints.MembershipsFor(http.RequestServices.GetRequiredService<PortalDb>(), http.User)
+                .AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == org, http.RequestAborted);
+            if (membership is null) return Results.NotFound();
+            http.Items[typeof(Membership)] = membership;
+            if (HttpMethods.IsGet(http.Request.Method)) return await next(context);
+            if (membership.Role != MembershipRole.Owner) return Results.StatusCode(403);
+            return await OnboardingEndpoints.ValidateRequestAsync(context, next);
+        });
+        system.MapGet("", ReadAsync);
+        system.MapPut("/environments/{id:guid}", PutIdentityAsync<ServiceEnvironment>);
+        system.MapPut("/services/{id:guid}", PutIdentityAsync<LogicalService>);
+        system.MapPut("/placements/{id:guid}", PutPlacementAsync);
+        system.MapDelete("/placements/{id:guid}", DetachAsync);
+    }
+
+    private static async Task<IResult> ReadAsync(Guid org, HttpContext http, PortalDb db, CancellationToken ct)
+    {
+        var canManage = ((Membership)http.Items[typeof(Membership)]!).Role == MembershipRole.Owner;
+        var visible = PortalFeature.VisibleProjects(db, http.User).Where(project => project.OrganizationId == org);
+        var projects = await visible.OrderBy(project => project.Name).ThenBy(project => project.Id)
+            .Select(project => new { project.Id, project.Name, project.FeedId, project.RegistryId }).ToListAsync(ct);
+        var resources = await db.Resources.AsNoTracking().Where(resource => resource.OrganizationId == org &&
+                (resource.Kind == ResourceKind.Feed && visible.Any(project => project.FeedId == resource.Id) ||
+                 resource.Kind == ResourceKind.Registry && visible.Any(project => project.RegistryId == resource.Id)))
+            .OrderBy(row => row.Name).ThenBy(row => row.Id).Select(row => new { row.Id, row.Name, Kind = row.Kind.ToString() }).ToListAsync(ct);
+        var placements = await db.ServicePlacements.AsNoTracking().Where(row => row.OrganizationId == org && !row.Detached &&
+                visible.Any(project => project.Id == row.ProjectId)).OrderBy(row => row.Id).ToListAsync(ct);
+        var operations = new Dictionary<Guid, CloudOperation>();
+        if (canManage)
+        {
+            var ids = placements.Where(row => row.HostedDeploymentId.HasValue).Select(row => row.HostedDeploymentId!.Value).Distinct().ToArray();
+            if (ids.Length > 0) operations = await RecordedDeployments(db, org).Where(row => ids.Contains(row.Id)).ToDictionaryAsync(row => row.Id, ct);
+        }
+        var environments = await Identities<ServiceEnvironment>(db, org, ct);
+        var services = await Identities<LogicalService>(db, org, ct);
+        return Results.Ok(new { OrganizationId = org, CanManage = canManage, Environments = environments.Select(Identity), Services = services.Select(Identity),
+            Projects = projects, Resources = resources, Placements = placements.Select(row => Placement(row,
+                row.HostedDeploymentId is { } id && operations.TryGetValue(id, out var operation) ? Evidence(operation, row.ProjectId) : null)) });
+    }
+
+    private static Task<List<T>> Identities<T>(PortalDb db, Guid org, CancellationToken ct) where T : class, ISystemIdentity =>
+        db.Set<T>().AsNoTracking().Where(row => row.OrganizationId == org).OrderBy(row => row.NameKey).ThenBy(row => row.Id).ToListAsync(ct);
+
+    private static object Identity(ISystemIdentity row) => new { row.Id, row.Name, row.Revision, UpdatedUtc = Utc(row.UpdatedUtc) };
+    private static object Placement(ServicePlacement row, DeploymentView? evidence) =>
+        new { row.Id, row.ServiceId, row.EnvironmentId, row.ProjectId, row.Revision, UpdatedUtc = Utc(row.UpdatedUtc), Deployment = evidence };
+    private static DateTime Utc(DateTime instant) => DateTime.SpecifyKind(instant, DateTimeKind.Utc);
+
+    private static IQueryable<CloudOperation> RecordedDeployments(PortalDb db, Guid org) => db.CloudOperations.AsNoTracking()
+        .Where(row => row.OrganizationId == org && row.Kind == CloudOperationKind.Deployment &&
+            row.Status == CloudOperationStatus.Succeeded && row.CompletedUtc != null && row.Result != null);
+
+    // This is the immutable worker receipt for one project. Reading a receipt does not query any live provider.
+    private static DeploymentView? Evidence(CloudOperation operation, Guid project)
+    {
+        var input = PortalJson.Decode<DeploymentInput>(operation.Input);
+        if (input.ProjectId != project || input.PublicationId == Guid.Empty || !ContainerRegistryReleases.IsDigest(input.Digest) ||
+            !input.Image.EndsWith("@" + input.Digest, StringComparison.Ordinal)) return null;
+        var result = PortalJson.Decode<DeploymentResult>(operation.Result!);
+        return result.Image == input.Image && !string.IsNullOrWhiteSpace(result.Revision)
+            ? new(operation.Id, result.Image, input.Digest, result.Revision, input.PublicationId, Utc(operation.CompletedUtc!.Value)) : null;
+    }
+
+    private static async Task<IResult> PutIdentityAsync<T>(Guid org, Guid id, NameInput input, HttpContext http, PortalDb db,
+        TimeProvider clock, CancellationToken ct) where T : class, ISystemIdentity, new()
+    {
+        var name = input.Name?.Trim();
+        if (id == Guid.Empty || input.ExpectedRevision is not >= 0 || name is not { Length: > 0 and <= 120 } || name.Any(char.IsControl))
+            return Bad("Enter a name of up to 120 characters and the revision you reviewed.");
+        var rows = db.Set<T>().Where(row => row.OrganizationId == org && row.Id == id);
+        var row = await rows.SingleOrDefaultAsync(ct);
+        var creating = row is null;
+        if (row is not null && row.Name == name && input.ExpectedRevision <= row.Revision) return Results.Ok(Identity(row));
+        if (input.ExpectedRevision != (row?.Revision ?? 0)) return Changed();
+        if (row is null)
+        {
+            row = new T { Id = id, OrganizationId = org };
+            db.Add(row);
+        }
+        row.Name = name;
+        row.NameKey = name.ToUpperInvariant();
+        row.Revision++;
+        row.UpdatedUtc = clock.GetUtcNow().UtcDateTime;
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException error) when (ConflictingWrite(error))
+        {
+            var saved = await rows.AsNoTracking().SingleOrDefaultAsync(ct);
+            return saved?.Name == name ? Results.Ok(Identity(saved)) : Conflict("This name is already in use or the identity changed. Refresh and review.");
+        }
+        return creating ? Results.Created(http.Request.Path, Identity(row)) : Results.Ok(Identity(row));
+    }
+
+    private static async Task<IResult> PutPlacementAsync(Guid org, Guid id, PlacementInput input, HttpContext http, PortalDb db,
+        TimeProvider clock, CancellationToken ct)
+    {
+        if (id == Guid.Empty || input.ServiceId == Guid.Empty || input.EnvironmentId == Guid.Empty || input.ProjectId == Guid.Empty ||
+            input.HostedDeploymentId == Guid.Empty || input.ExpectedRevision is not >= 0)
+            return Bad("Select a service, environment, source project and reviewed revision.");
+        if (!await db.LogicalServices.AnyAsync(row => row.OrganizationId == org && row.Id == input.ServiceId, ct) ||
+            !await db.ServiceEnvironments.AnyAsync(row => row.OrganizationId == org && row.Id == input.EnvironmentId, ct) ||
+            !await PortalFeature.VisibleProjects(db, http.User).AnyAsync(row => row.OrganizationId == org && row.Id == input.ProjectId, ct)) return Results.NotFound();
+        DeploymentView? evidence = null;
+        if (input.HostedDeploymentId is { } receipt)
+        {
+            var operation = await RecordedDeployments(db, org).SingleOrDefaultAsync(row => row.Id == receipt, ct);
+            if (operation is null || (evidence = Evidence(operation, input.ProjectId)) is null) return Results.NotFound();
+        }
+        var rows = db.ServicePlacements.Where(row => row.OrganizationId == org && row.Id == id);
+        var row = await rows.SingleOrDefaultAsync(ct);
+        var creating = row is null;
+        if (row is not null)
+        {
+            if (row.Detached || row.ServiceId != input.ServiceId || row.EnvironmentId != input.EnvironmentId)
+                return Conflict("This placement identity is retired or belongs to another service and environment.");
+            if (Matches(row, input) && input.ExpectedRevision <= row.Revision) return Results.Ok(Placement(row, evidence));
+        }
+        if (input.ExpectedRevision != (row?.Revision ?? 0)) return Changed();
+        if (row is null)
+        {
+            row = new() { OrganizationId = org, Id = id, ServiceId = input.ServiceId, EnvironmentId = input.EnvironmentId };
+            db.ServicePlacements.Add(row);
+        }
+        row.ProjectId = input.ProjectId;
+        row.HostedDeploymentId = input.HostedDeploymentId;
+        row.UpdatedUtc = clock.GetUtcNow().UtcDateTime;
+        row.Revision++;
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException error) when (ConflictingWrite(error))
+        {
+            var saved = await rows.AsNoTracking().SingleOrDefaultAsync(ct);
+            return saved is not null && Matches(saved, input) ? Results.Ok(Placement(saved, evidence)) :
+                Conflict("This service already has a placement in that environment, or its configuration changed. Refresh and review.");
+        }
+        return creating ? Results.Created(http.Request.Path, Placement(row, evidence)) : Results.Ok(Placement(row, evidence));
+    }
+
+    private static bool Matches(ServicePlacement row, PlacementInput input) => !row.Detached && row.ServiceId == input.ServiceId &&
+        row.EnvironmentId == input.EnvironmentId && row.ProjectId == input.ProjectId && row.HostedDeploymentId == input.HostedDeploymentId;
+
+    private static async Task<IResult> DetachAsync(Guid org, Guid id, int? expectedRevision, PortalDb db, TimeProvider clock, CancellationToken ct)
+    {
+        if (id == Guid.Empty || expectedRevision is not > 0) return Bad("Supply the placement revision you reviewed.");
+        var rows = db.ServicePlacements.Where(row => row.OrganizationId == org && row.Id == id);
+        var now = clock.GetUtcNow().UtcDateTime;
+        var updated = await rows.Where(row => !row.Detached && row.Revision == expectedRevision).ExecuteUpdateAsync(set => set
+            .SetProperty(row => row.Detached, true).SetProperty(row => row.Revision, row => row.Revision + 1).SetProperty(row => row.UpdatedUtc, now), ct);
+        if (updated > 0) return Results.NoContent();
+        var saved = await rows.AsNoTracking().SingleOrDefaultAsync(ct);
+        if (saved is null) return Results.NotFound();
+        return saved.Detached && saved.Revision - 1 == expectedRevision ? Results.NoContent() : Changed();
+    }
+
+    private static bool ConflictingWrite(DbUpdateException error) => error is DbUpdateConcurrencyException ||
+        error.InnerException is SqlException { Number: 2601 or 2627 or 547 } or SqliteException { SqliteExtendedErrorCode: 1555 or 2067 or 787 };
+    private static IResult Changed() => Conflict("The configuration changed. Refresh and review the current revision.");
+    private static IResult Bad(string error) => Results.BadRequest(new { error });
+    private static IResult Conflict(string error) => Results.Conflict(new { error });
+}

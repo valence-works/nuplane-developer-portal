@@ -24,6 +24,7 @@ public sealed class PortalFeature : IWebShellFeature
         api.MapOnboarding();
         api.MapOrganizationAccess();
         api.MapWorkspace();
+        api.MapConnectedSystem();
         api.MapOciRuntime();
 
         var project = api.MapGroup("/orgs/{org:guid}/projects/{project:guid}");
