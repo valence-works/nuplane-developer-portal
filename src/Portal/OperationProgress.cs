@@ -106,14 +106,16 @@ internal static class OperationProgress
 
 internal sealed record OperationDetails(Guid Id, Guid? ParentId, string Kind, string Status, string? Stage,
     string? ExternalExecutionId, string? Error, OperationResult? Result, Guid PackageId, Guid? AutomaticBaselineId,
-    string? RootPackageId)
+    string? RootPackageId, IReadOnlyList<string>? DirectPackageIds, string? ShellSettings, bool IsProfile)
 {
     internal static OperationDetails From(Operation operation)
     {
         var result = operation.ResultJson is null ? null : PortalJson.Decode<OperationResult>(operation.ResultJson);
-        var rootPackageId = result?.Plan is not null ? PortalJson.Decode<OperationInput>(operation.InputJson).NuGetId : null;
+        var input = PortalJson.Decode<OperationInput>(operation.InputJson);
         return new(operation.Id, operation.ParentId, operation.Kind.ToString(), operation.Status.ToString(),
             operation.Stage?.ToString(), operation.ExternalExecutionId, operation.Error, result,
-            operation.PackageId, operation.AutomaticBaselineId, rootPackageId);
+            operation.PackageId, operation.AutomaticBaselineId, result?.Plan is null ? null : input.NuGetId,
+            result?.Plan is null ? null : input.DirectPackages().Select(p => p.NuGetId).ToArray(),
+            result?.Plan is null ? null : input.ShellSettings, input.AdditionalPackages is not null);
     }
 }

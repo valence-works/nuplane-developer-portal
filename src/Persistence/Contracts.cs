@@ -9,7 +9,14 @@ public sealed record OperationInput(
     Guid? ParentId, string NuGetId, string Version, string Sha512,
     string BaseImage, string ShellSettings, string Platform, string? SourceFeed = null,
     int ProjectRevision = 0, PublicationTarget? Destination = null, Guid? DependencyFeedId = null,
-    RunnerFeedAccess? FeedAccess = null, AutomaticBuild? Automatic = null);
+    RunnerFeedAccess? FeedAccess = null, AutomaticBuild? Automatic = null,
+    ProfilePackage[]? AdditionalPackages = null, Guid[]? AdditionalFeedIds = null, string? ProjectSettingsHash = null)
+{
+    public ProfilePackage[] DirectPackages() =>
+        [new(PackageId, NuGetId, Version, Sha512, SourceFeed), .. AdditionalPackages ?? []];
+}
+
+public sealed record ProfilePackage(Guid PackageId, string NuGetId, string Version, string Sha512, string? SourceFeed);
 
 public sealed record AutomaticBuild(Guid BaselineBuildId, Guid BaselinePlanId, int WatchRevision);
 public sealed record DependencyChange(string PackageId, string? PreviousVersion, string? ProposedVersion, bool ArchiveChanged);
@@ -30,7 +37,7 @@ public static partial class PackageIdentity
 }
 
 public sealed record RunnerReply(string ExecutionId, string State, OperationResult? Result = null, string? Error = null, ExecutionStage? Stage = null);
-public sealed record PackageRoute(string Feature, string Method, string Path);
+public sealed record PackageRoute(string Feature, string Method, string Path, string? PackageId = null);
 public sealed record OperationResult(JsonElement? Plan = null, string? Image = null, string? Digest = null, string? Destination = null,
     int? ProjectRevision = null, string? AutomaticReviewReason = null, IReadOnlyList<DependencyChange>? DependencyChanges = null, IReadOnlyList<PackageRoute>? DeclaredRoutes = null);
 

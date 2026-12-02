@@ -13,6 +13,10 @@ internal static class RunnerRequest
         input.Version is { } version && PackageIdentity.IsVersion(version) &&
         (input.Automatic is null || (input.DependencyFeedId.HasValue && input.Automatic.BaselinePlanId != Guid.Empty &&
             input.Automatic.BaselineBuildId != Guid.Empty && input.Automatic.WatchRevision > 0)) &&
+        (input.AdditionalPackages?.Length ?? 0) < 32 &&
+        input.DirectPackages().All(p => p.PackageId != Guid.Empty && p.NuGetId is not null && PackageIdentity.IsId(p.NuGetId) &&
+            p.Version is not null && PackageIdentity.IsVersion(p.Version)) &&
+        input.DirectPackages().DistinctBy(p => p.NuGetId).Count() == input.DirectPackages().Length &&
         ValidFeedAccess(input);
 
     private static bool ValidFeedAccess(OperationInput input)

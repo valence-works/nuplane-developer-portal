@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Image profile composition · 2 December 2026
+
+Supply Depot and Workbench share the profile editor. Search authorized sources, select exact package versions, enable features per shell, and review one immutable plan. The project keeps its reviewed profile across one-off package builds. The runner hashes every direct archive and exports the resolved inputs for offline builds. [Editor screenshot](../reviews/handcrafted-portal/profile-composer.png) · [Profile editor](../../src/Web/src/builds/ProfileEditor.tsx) · [Plan inputs](../../src/Runner/ImageOperations.cs) · [Authenticated browser scenario](../../tests/profile-composition.mjs)
+
 ## Connected Harbor foundations · 2 December 2026
 
 **Release scope.** From the [previous hosted baseline](https://github.com/valence-works/packboat/commit/c5f6a31e9862f3086c762b4ed9825b1097c7f099) to [release `7079166`](https://github.com/valence-works/packboat/commit/7079166fd8713ffafb081115c1667a06ad453069), the implementation delivered the six P0 issues under [The Connected Harbor](https://github.com/valence-works/packboat/milestone/2).

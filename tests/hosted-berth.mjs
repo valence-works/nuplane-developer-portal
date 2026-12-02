@@ -146,7 +146,7 @@ export async function proveHostedBerth(args) {
       await ingress.arrived()
       await target.externalRoll()
     } finally { ingress.resume() }
-    assert.deepEqual(await oldResponse, { status: 200, revision: obsolete.previousRevision, body: 'Hello from the Nuplane developer portal.' })
+    assert.deepEqual(await oldResponse, { status: 200, revision: obsolete.previousRevision, body: 'Hello from the composed profile.' })
     assert.notEqual(obsolete.previousRevision, target.revision)
     assert.equal((await post(owner, api, obsolete)).status(), 409)
     assert.deepEqual((await snapshot()).operations, [])

@@ -38,10 +38,11 @@ internal static class RunnerFeedEndpoints
             !services.GetRequiredService<PlanFeedGrants>().Allows(input, grant))
             return Results.Unauthorized();
 
-        var resource = await db.Resources.AsNoTracking().SingleOrDefaultAsync(row =>
-            row.OrganizationId == org && row.Id == input.DependencyFeedId && row.Kind == ResourceKind.Feed, ct);
-        if (resource is null) return Results.StatusCode(502);
-        http.Items[typeof(WorkspaceResource)] = resource;
+        var ids = new[] { input.DependencyFeedId!.Value }.Concat(input.AdditionalFeedIds ?? []).Distinct().ToArray();
+        var resources = await db.Resources.AsNoTracking().Where(row => row.OrganizationId == org && ids.Contains(row.Id) && row.Kind == ResourceKind.Feed)
+            .ToDictionaryAsync(row => row.Id, ct);
+        if (resources.Count != ids.Length) return Results.StatusCode(502);
+        http.Items[typeof(WorkspaceResource[])] = ids.Select(id => resources[id]).ToArray();
         return await next(context);
     }
 
@@ -52,8 +53,10 @@ internal static class RunnerFeedEndpoints
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
         try
         {
-            var versions = await feed.ReadVersionsAsync(id, Resource(http), deadline.Token);
-            return versions is { Length: > 0 } ? Results.Ok(new { Versions = versions }) : Results.NotFound();
+            var versions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var resource in Resources(http))
+                versions.UnionWith(await feed.ReadVersionsAsync(id, resource, deadline.Token) ?? []);
+            return versions.Count > 0 ? Results.Ok(new { Versions = versions }) : Results.NotFound();
         }
         catch (Exception error) when (IsFeedFailure(error, ct)) { return Results.StatusCode(502); }
     }
@@ -69,10 +72,11 @@ internal static class RunnerFeedEndpoints
         deadline.CancelAfter(TimeSpan.FromSeconds(45));
         try
         {
-            if (await feed.CopyPackageAsync(id, version, Resource(http), stream, PackageIdentity.DependencyArchiveLimit, deadline.Token))
+            foreach (var resource in Resources(http))
             {
+                if (!await feed.CopyPackageAsync(id, version, resource, stream, PackageIdentity.DependencyArchiveLimit, deadline.Token)) continue;
                 stream.Position = 0;
-                http.Response.Headers["X-Nuplane-Package-Source"] = Resource(http).Address;
+                http.Response.Headers["X-Nuplane-Package-Source"] = resource.Address;
                 return Results.Stream(stream, "application/octet-stream");
             }
             await stream.DisposeAsync();
@@ -90,9 +94,9 @@ internal static class RunnerFeedEndpoints
         }
     }
 
-    private static WorkspaceResource Resource(HttpContext http) => (WorkspaceResource)http.Items[typeof(WorkspaceResource)]!;
+    private static WorkspaceResource[] Resources(HttpContext http) => (WorkspaceResource[])http.Items[typeof(WorkspaceResource[])]!;
 
-    private static bool IsFeedFailure(Exception error, CancellationToken ct) =>
+    internal static bool IsFeedFailure(Exception error, CancellationToken ct) =>
         error is HttpRequestException or JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or CryptographicException ||
         (error is OperationCanceledException && !ct.IsCancellationRequested);
 }

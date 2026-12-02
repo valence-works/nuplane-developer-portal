@@ -30,6 +30,9 @@ export interface Operation {
   automaticBaselineId: string | null
   parentId: string | null
   kind: OperationKind
+  isProfile?: boolean
+  directPackageIds?: string[] | null
+  shellSettings?: string | null
   rootPackageId?: string | null
   status: 'Queued' | 'Submitted' | 'Running' | 'Succeeded' | 'Failed'
   stage?: OperationStage | null
