@@ -14,3 +14,29 @@ PostgreSQL and its connection to Orchard remain **Unknown** in each assessment. 
 [Original planned stop](../connected-services/observation.json) · [Recorded drill with exact container IDs, observed times and direct checks](observation.json) · [Evidence-producing scenario](../../../tests/connected-applications.mjs)
 
 To reproduce the drill from the repository root with Docker and the web project's Playwright browser available, run `node tests/connected-applications.mjs --severity`. The command provisions a disposable system, persists local evidence under `.artifacts/connected-applications/<run-id>/` and cleans up its runtime resources. Omit the flag for the original four-heartbeat qualification.
+
+## Signed-in staging review
+
+Open the [Critical heartbeat in Harbor](https://nuplane-staging-portal.wittycoast-135561b3.westeurope.azurecontainerapps.io/?view=harbor-connected-services&organization=69ba51e9-d39d-4fec-97df-5a446edf79bc&project=bb8228fe-cdf8-416d-b42c-5ac81b096ea2&observation=cadd4fc6-9538-4dd7-b4bf-905bf9b62fb4&service=orchard&heartbeat=6) while signed in to Contoso Staging. Switch to **Workbench** or **Business map** to follow the same selected event. Select **heartbeat #7** to inspect recovery. Each screenshot below comes from the running Azure staging portal.
+
+The portal ran [`7e6922df`](https://github.com/valence-works/packboat/commit/7e6922dfa9d3c65abd77a32387ee448f8b0e8577) and served 100% of staging traffic. One owner saved the new controlled-Docker record. The original planned-stop record and existing Hello deployment were verified before and after the rollout. Hello returned HTTP 200 on its previous revision. The worker kept its existing revision. The inspection issued zero API writes. [Staging receipt](staging.json) · [Software PR #88](https://github.com/valence-works/packboat/pull/88) · [Two-provider qualification](https://github.com/valence-works/packboat/actions/runs/46983730596)
+
+### Harbor
+
+Heartbeat #6 marks Orchard Critical, Kuma Reporting and PostgreSQL Unknown. Select each facility for its evidence.
+
+![Harbor showing the Critical Orchard heartbeat, the three facilities and the evidence for the affected HTTP dependency](staging-harbor.jpg)
+
+### Workbench
+
+The service inventory gives the same assessment and shows the retained evidence alongside each service.
+
+![Workbench showing Critical for Orchard, Reporting for Kuma and Unknown for PostgreSQL at heartbeat six](staging-workbench.jpg)
+
+### Business map
+
+Follow the two arrows. Kuma’s HTTP check of Orchard was degraded. The Orchard database connection has no check at this instant.
+
+![Business map showing the degraded HTTP check and unknown database dependency alongside the same Critical event](staging-business-map.jpg)
+
+Compare the [original planned stop](staging-expected-stop.jpg), [first failure](staging-warning.jpg), [verified Blog recovery](staging-recovered.jpg) and [compact Harbor](staging-compact.jpg).
