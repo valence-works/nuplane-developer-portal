@@ -45,6 +45,7 @@
 .hc-line-edge { stroke: #17445b; stroke-width: 7; }
 .hc-line-dash { stroke: #b6f2f4; stroke-width: 3.5; stroke-dasharray: 8 6; }
 .hc-line[data-selected] .hc-line-edge { stroke: #5b4421; stroke-width: 9; }
+.hc-line[data-connected] .hc-line-dash { stroke-dasharray: none; }
 .hc-line[data-selected] .hc-line-dash { stroke: #fff2a1; stroke-width: 5; }
 .hc-pins { position: absolute; inset: 0; pointer-events: none; }
 .hc-study .hc-pin {

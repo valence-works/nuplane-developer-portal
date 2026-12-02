@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { request } from '../api'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
@@ -14,7 +14,7 @@ type Plan = { application: string; environment: string; applicationName: string;
   monitor: string; retention: string; actions: Action[]; endpoint: { port: number; path: string; launch: string; digest: string } }
 type Receipt = { id: string; state: string; detail: string | null; attempts: number; providerId: string | null; completedUtc: string | null }
 type Execution = { id: string; status: string; detail: string | null; fingerprint: string; plan: Plan; steps: Receipt[];
-  availability: { state: string; httpStatus: number | null; observedAt: string | null } | null }
+  availability: { state: string; connection: string | null; httpStatus: number | null; observedAt: string | null } | null }
 type Ticket = { id: string; ticket: string }
 const ticketKey = (base: string, id: string) => 'monitoring-review:' + base + '/' + id
 
@@ -26,6 +26,7 @@ async function write<T>(url: string, token: string, value: unknown, method = 'PO
 function reason(e: unknown) { return e instanceof Error ? e.message : 'The request could not be completed.' }
 
 export function MonitoringSetup({ base, route, navigate, token, canManage }: Props) {
+  const fields = useId()
   const application = route.preview!.application!, environment = route.preview!.environment!
   const [options, setOptions] = useState<Options>(), [path, setPath] = useState(''), [revision, reload] = useState(0)
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
@@ -60,10 +61,10 @@ export function MonitoringSetup({ base, route, navigate, token, canManage }: Pro
       <><p>{options.bound ? options.application + ' is bound to the local Docker target.' :
         'Use the running ' + (options.runName || options.application) + ' deployment for ' + options.application + ' in ' + options.environment + '.'}</p>
         {options.previousLaunch && options.previousLaunch !== options.launch && <p>The placement currently refers to a different launch. Selecting this application updates the placement. Existing monitoring receipts keep their reviewed route and launch.</p>}
-        <div className="dp-inputs"><label>Monitoring template<select className="field" defaultValue={options.template.id}>
-          <option value={options.template.id}>HTTP availability monitor · {options.template.version}</option></select></label>
-        <label>HTTP endpoint<select className="field" value={path} onChange={event => setPath(event.target.value)}>
-          {options.endpoints.map(p => <option key={p}>{p}</option>)}</select></label></div>
+        <div className="dp-inputs"><div><label htmlFor={fields + '-release'}>Monitoring template</label><select id={fields + '-release'} className="field" defaultValue={options.template.id}>
+          <option value={options.template.id}>HTTP availability monitor · {options.template.version}</option></select></div>
+        <div><label htmlFor={fields + '-route'}>HTTP endpoint</label><select id={fields + '-route'} className="field" value={path} onChange={event => setPath(event.target.value)}>
+          {options.endpoints.map(p => <option key={p}>{p}</option>)}</select></div></div>
         <details className="dp-evidence"><summary>Target details</summary><p>Local Docker · {options.target.platform}</p><code>{options.target.id}</code></details>
         {canManage ? <button className="primary" type="button" disabled={busy || !path} onClick={() => void next()}>
           {options.bound ? 'Review deployment' : 'Use this running application'}</button> : <p>An organization owner can bind the application and approve deployment.</p>}</>)}
@@ -112,7 +113,7 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
       <dl className="dp-facts"><dt>Application access</dt><dd>Anonymous GET <code>{plan.endpoint.path}</code> on port {plan.endpoint.port}. The relay returns only the HTTP status.</dd>
         <dt>Monitoring history</dt><dd>{plan.retention}</dd>
         <dt>Monitoring template</dt><dd>HTTP availability monitor · {plan.template.version}</dd></dl>
-      {harbor && <HarborConstruction preview={{ application: { name: plan.applicationName }, environment: { name: plan.environmentName }, monitor: null }}
+      {harbor && <HarborConstruction completed={steps.filter(s => s.state === 'Succeeded').map(s => s.id)} preview={{ application: { name: plan.applicationName }, environment: { name: plan.environmentName }, monitor: null }}
         selectedStep={selected === 'history' ? 'data' : selected === 'connect' ? 'binding' : selected}
         onSelectStep={key => select(key === 'data' ? 'history' : key === 'binding' ? 'connect' : key)}/>}
       <h3>{status === 'Reviewed' ? 'Planned changes' : 'Action receipts'}</h3>
@@ -135,6 +136,8 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
       {(status === 'Reviewed' || status === 'NeedsReview') && <WorkspaceLink route={choose} navigate={navigate} className="dp-text-link">Review application and route</WorkspaceLink>}
       {(error || loadError) && <p role="alert">{error || loadError}</p>}
       {record.availability && <div><h3>Current endpoint health</h3><p>{record.availability.state}{record.availability.httpStatus ? ' · HTTP ' + record.availability.httpStatus : ''}</p>
+        {record.availability.connection === 'ApplicationChanged' && <p>The reviewed application instance changed. Review the replacement and its endpoint.</p>}
+        {record.availability.connection === 'ApplicationRestarted' && <p>The application restarted with a new network namespace. The relay is still attached to its previous one.</p>}
         {record.availability.observedAt && <small>{new Date(record.availability.observedAt).toLocaleString()}</small>}</div>}
       {status === 'Succeeded' && <WorkspaceLink className="dp-text-link" route={{ view:'business-map', organization:route.organization,
         project:route.project, business:{ environment:plan.environment, node:'placement:' + plan.monitor } }} navigate={navigate}>Inspect connected system</WorkspaceLink>}

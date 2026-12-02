@@ -72,24 +72,27 @@ const scenery = [
   ...[applicationLot, monitorLot].map(site => ({ depth: site.x + site.y + site.width + site.depth, id: site.id, decoration: null })),
 ].sort((a, b) => a.depth - b.depth || a.id.localeCompare(b.id))
 
-type Props = { preview: { application: { name: string }; environment: { name: string }; monitor: { name: string } | null }; selectedStep: string; onSelectStep: (id: string) => void }
+type Props = { preview: { application: { name: string }; environment: { name: string }; monitor: { name: string } | null }; completed?: string[]; selectedStep: string; onSelectStep: (id: string) => void }
 type Pin = { id: string; name: string; role: string; location: Point; proposed: boolean }
 
-export function HarborConstruction({ preview, selectedStep, onSelectStep }: Props) {
+export function HarborConstruction({ preview, completed = [], selectedStep, onSelectStep }: Props) {
   const arrow = useId()
   const bindingDescription = useId()
   const reuse = preview.monitor !== null
+  const installed = reuse || completed.includes('monitor')
+  const history = completed.includes('history')
+  const connected = completed.includes('connect')
   const pins: Pin[] = [
     { id: 'application', name: preview.application.name, role: 'Existing application', location: { x: -104, y: 150 }, proposed: false },
-    ...(reuse ? [] : [{ id: 'data', name: 'Retained storage', role: 'Proposed data', location: { x: 271, y: 359 }, proposed: true }]),
-    { id: 'monitor', name: preview.monitor?.name ?? 'HTTP monitor', role: reuse ? 'Existing monitor' : 'Proposed service', location: { x: 92, y: 385 }, proposed: !reuse },
-    { id: 'binding', name: 'HTTP binding', role: 'Proposed connection', location: { x: -125, y: 296 }, proposed: true },
+    ...(reuse ? [] : [{ id: 'data', name: 'Retained storage', role: history ? 'Created volume' : 'Proposed data', location: { x: 271, y: 359 }, proposed: !history }]),
+    { id: 'monitor', name: preview.monitor?.name ?? 'HTTP monitor', role: reuse ? 'Existing monitor' : installed ? 'Deployed monitor' : 'Proposed service', location: { x: 92, y: 385 }, proposed: !installed },
+    { id: 'binding', name: 'HTTP binding', role: connected ? 'Configured connection' : 'Proposed connection', location: { x: -125, y: 296 }, proposed: !connected },
   ]
   const picked = (id: string) => selectedStep === id || undefined
   return <figure className="hc-study" aria-label="Harbor construction preview">
-    <figcaption className="hc-heading"><span>Construction study</span><strong>{preview.environment.name}</strong></figcaption>
+    <figcaption className="hc-heading"><span>{connected ? 'Connected monitoring' : 'Construction study'}</span><strong>{preview.environment.name}</strong></figcaption>
     <div className="hc-chart">
-      <p className="hc-reading" id={bindingDescription}>{preview.monitor?.name ?? 'The proposed HTTP monitor'} would check the HTTP endpoint of {preview.application.name} in {preview.environment.name}.</p>
+      <p className="hc-reading" id={bindingDescription}>{preview.monitor?.name ?? 'The HTTP monitor'} {connected ? 'checks' : 'would check'} the HTTP endpoint of {preview.application.name} in {preview.environment.name}.</p>
       <svg viewBox={viewBox} aria-hidden="true" focusable="false" className="hc-map">
         <defs><marker id={arrow} viewBox="0 0 14 12" refX="10" refY="6" markerWidth="15" markerHeight="13" markerUnits="userSpaceOnUse" orient="auto">
           <path d="M1 1 12 6 1 11 4 6Z" fill="#caf9ff" stroke="#154666" strokeWidth="1.5"/>
@@ -97,9 +100,9 @@ export function HarborConstruction({ preview, selectedStep, onSelectStep }: Prop
         <Ground/>
         <g className="hc-footprints">
           {[applicationLot, monitorLot].map(site => <polygon key={site.id} points={foundation(site)}
-            data-proposed={site === monitorLot && !reuse || undefined} data-selected={picked(site === monitorLot ? 'monitor' : 'application')}/>)}
+            data-proposed={site === monitorLot && !installed || undefined} data-selected={picked(site === monitorLot ? 'monitor' : 'application')}/>)}
         </g>
-        <g className="hc-line" data-selected={picked('binding')} onClick={() => onSelectStep('binding')}>
+        <g className="hc-line" data-connected={connected || undefined} data-selected={picked('binding')} onClick={() => onSelectStep('binding')}>
           <polyline className="hc-line-hit" points={connection}/>
           <polyline className="hc-line-edge" points={connection}/><polyline className="hc-line-dash" points={connection} markerEnd={'url(#' + arrow + ')'}/>
           {arrows.map(transform => <path key={transform} className="hc-direction" transform={transform} d="M-5-6 4 0-5 6" />)}
@@ -108,7 +111,7 @@ export function HarborConstruction({ preview, selectedStep, onSelectStep }: Prop
           if (decoration) return decoration
           const isMonitor = id === monitorLot.id
           const step = isMonitor ? 'monitor' : 'application'
-          return <g key={id} className="hc-building" data-proposed={isMonitor && !reuse || undefined} data-selected={picked(step)} onClick={() => onSelectStep(step)}>
+          return <g key={id} className="hc-building" data-proposed={isMonitor && !installed || undefined} data-selected={picked(step)} onClick={() => onSelectStep(step)}>
             <Sprite art={isMonitor ? 'runner' : 'workshop'} anchor={center(isMonitor ? monitorLot : applicationLot)} width={isMonitor ? 166 : 206}/>
           </g>
         })}
@@ -125,6 +128,6 @@ export function HarborConstruction({ preview, selectedStep, onSelectStep }: Prop
         </button>)}
       </div>
     </div>
-    <div className="hc-legend"><span><i className="hc-existing"/>Existing placement</span><span><i className="hc-proposal"/>Proposed change</span></div>
+    <div className="hc-legend"><span><i className="hc-existing"/>Existing placement</span>{!connected && <span><i className="hc-proposal"/>Proposed change</span>}</div>
   </figure>
 }
