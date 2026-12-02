@@ -4,12 +4,12 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Runner;
 
-internal sealed class OrchardVolumes(ArtifactPaths paths)
+internal sealed class TemplateVolumes(ArtifactPaths paths, DeploymentTemplate template)
 {
     private sealed record Claim([property: JsonRequired] Guid Id, [property: JsonRequired] bool Ready);
-    private string Marker(Guid org) => Path.Combine(paths.Project(org, Guid.Empty), "orchard-storage.json");
+    private string Marker(Guid org) => Path.Combine(paths.Project(org, Guid.Empty), template.Definition.Requirements.Volume.ClaimFile);
 
-    public async Task<OrchardStorage> ObserveAsync(Guid org, CancellationToken ct)
+    public async Task<TemplateStorage> ObserveAsync(Guid org, CancellationToken ct)
     {
         var path = Marker(org);
         Claim? claim = null;
@@ -19,7 +19,7 @@ internal sealed class OrchardVolumes(ArtifactPaths paths)
             catch (Exception error) when (error is JsonException or InvalidDataException) { return new("Conflict", null); }
             if (claim.Id == Guid.Empty) return new("Conflict", null);
         }
-        var volume = await LocalBerths.DockerAsync(["volume", "inspect", OrchardTemplate.VolumeName(org)], ct);
+        var volume = await LocalBerths.DockerAsync(["volume", "inspect", template.VolumeName(org)], ct);
         if (!volume.Success)
         {
             if (!volume.Error.Contains("no such volume", StringComparison.OrdinalIgnoreCase))
@@ -28,22 +28,22 @@ internal sealed class OrchardVolumes(ArtifactPaths paths)
         }
         using var json = JsonDocument.Parse(volume.Out);
         var entry = json.RootElement[0];
-        if (claim is null || entry.GetProperty("Driver").GetString() != "local" ||
+        if (claim is null || entry.GetProperty("Driver").GetString() != template.Definition.Requirements.Volume.Driver ||
             entry.GetProperty("Options") is { ValueKind: JsonValueKind.Object } options && options.EnumerateObject().Any() ||
             entry.GetProperty("Labels") is not { ValueKind: JsonValueKind.Object } labels ||
-            !Label("io.packboat.organization", org.ToString("D")) || !Label("io.packboat.template", OrchardTemplate.Id) ||
+            !Label("io.packboat.organization", org.ToString("D")) || !Label("io.packboat.template", template.Definition.Id) ||
             !Label("io.packboat.volume", claim.Id.ToString("D"))) return new("Conflict", null);
         return new(claim.Ready ? "Retained" : "New", claim.Id);
         bool Label(string key, string expected) => labels.TryGetProperty(key, out var value) && value.GetString() == expected;
     }
 
-    public async Task RequireRetainedAsync(Guid org, OrchardBinding binding, CancellationToken ct)
+    public async Task RequireRetainedAsync(Guid org, TemplateBinding binding, CancellationToken ct)
     {
-        if (await ObserveAsync(org, ct) != new OrchardStorage("Retained", binding.VolumeId))
+        if (await ObserveAsync(org, ct) != new TemplateStorage("Retained", binding.VolumeId))
             throw new InvalidOperationException("The reviewed storage volume is missing or its ownership changed.");
     }
 
-    public async Task EnsureAsync(Guid org, OrchardBinding binding, CancellationToken ct)
+    public async Task EnsureAsync(Guid org, TemplateBinding binding, CancellationToken ct)
     {
         var status = await ObserveAsync(org, ct);
         if (status.State != binding.StorageState || status.VolumeId is { } id && binding.VolumeId != id)
@@ -57,10 +57,10 @@ internal sealed class OrchardVolumes(ArtifactPaths paths)
             // Claim before creating the volume. Interrupted creation can resume only its own claim.
             Write(path, new(binding.VolumeId, false), overwrite: false);
         }
-        await LocalBerths.RequireAsync(["volume", "create", "--driver", "local", "--label", $"io.packboat.organization={org:D}",
-            "--label", "io.packboat.template=" + OrchardTemplate.Id, "--label", $"io.packboat.volume={binding.VolumeId:D}",
-            OrchardTemplate.VolumeName(org)], "Could not create the reviewed Docker volume.", ct);
-        if (await ObserveAsync(org, ct) != new OrchardStorage("New", binding.VolumeId))
+        await LocalBerths.RequireAsync(["volume", "create", "--driver", template.Definition.Requirements.Volume.Driver, "--label", $"io.packboat.organization={org:D}",
+            "--label", "io.packboat.template=" + template.Definition.Id, "--label", $"io.packboat.volume={binding.VolumeId:D}",
+            template.VolumeName(org)], "Could not create the reviewed Docker volume.", ct);
+        if (await ObserveAsync(org, ct) != new TemplateStorage("New", binding.VolumeId))
             throw new InvalidOperationException("The Docker volume does not match the reviewed storage identity.");
         Write(path, new(binding.VolumeId, true), overwrite: true);
     }

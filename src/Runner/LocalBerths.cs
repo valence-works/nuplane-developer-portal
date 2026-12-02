@@ -10,16 +10,14 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
 {
     private readonly ConcurrentDictionary<(Guid, Guid), Berth> berths = new();
 
-    private readonly OrchardVolumes volumes = new(paths);
-
-    public async Task<OrchardTarget> OrchardTargetAsync(Guid org, CancellationToken ct) =>
-        new(await PlatformAsync(ct), await volumes.ObserveAsync(org, ct));
+    public async Task<TemplateTarget> TargetAsync(Guid org, DeploymentTemplate template, CancellationToken ct) =>
+        new(await PlatformAsync(ct), await new TemplateVolumes(paths, template).ObserveAsync(org, ct), template.ContractDigest);
 
     public bool Accepts(Guid organization, Guid project, BerthRequest request)
     {
         if (request.Launch.Source is { } source)
             return project == Guid.Empty && request.Image == source.Image + "@" + source.Digest &&
-                (source.Template is null ? OciSources.For(organization, registry, configuration).Any(source.Matches) : OrchardTemplate.Matches(organization, request.Launch));
+                (source.Template is null ? OciSources.For(organization, registry, configuration).Any(source.Matches) : DeploymentTemplates.ForLaunch(organization, request.Launch) is not null);
         if (project == Guid.Empty || request.PullToken is not null) return false;
         var image = request.Image;
         if (!Uri.TryCreate($"http://{registry}", UriKind.Absolute, out var host) || !host.IsLoopback || host.Authority != registry)
@@ -84,10 +82,13 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
             if (berth.Active || previous?.ContainerId is not null || berth.WasSuperseded(request.Launch.Id)) return null;
 
             var binding = request.Launch.Source?.Template;
+            var template = DeploymentTemplates.ForLaunch(org, request.Launch);
+            var volumes = template is null ? null : new TemplateVolumes(paths, template);
             if (binding is not null)
             {
-                var target = await OrchardTargetAsync(org, ct);
-                if (target.Platform != OrchardTemplate.Platform || target.Storage.State != binding.StorageState ||
+                if (template is null) return null;
+                var target = await TargetAsync(org, template, ct);
+                if (target.Platform != template.Definition.Artifact.Platform || target.Storage.State != binding.StorageState ||
                     target.Storage.VolumeId is { } existing && existing != binding.VolumeId) return null;
             }
 
@@ -106,18 +107,18 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                 List<string> create = ["container", "create", "--name", run.ContainerName!,
                     "--label", $"io.packboat.launch={run.Launch.Id:D}", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"];
                 if (run.Launch.ContainerPort is { } port) create.AddRange(["--publish", $"127.0.0.1::{port}"]);
-                if (binding is not null)
+                if (binding is not null && volumes is not null && template is not null)
                 {
                     await volumes.EnsureAsync(org, binding, deadline);
-                    create.AddRange(["--mount", $"type=volume,source={binding.VolumeName},target={OrchardTemplate.MountPath},volume-nocopy",
-                        "--env", "HOME=" + OrchardTemplate.MountPath, "--env", "OrchardCore__Default__DatabaseProvider=Sqlite", "--env", "OrchardCore__Default__RecipeName=Blog",
-                        "--env", "OrchardCore__Default__Features__0=OrchardCore.HealthChecks"]);
+                    create.AddRange(["--mount", $"type=volume,source={binding.VolumeName},target={binding.MountPath},volume-nocopy"]);
+                    foreach (var (key, value) in template.Definition.Settings.Environment)
+                        create.AddRange(["--env", $"{key}={value}"]);
                 }
                 create.Add(run.Image);
                 var created = await RequireAsync(create.ToArray(), "Could not create the container.", deadline);
                 var starting = run with { Status = "Starting", ContainerId = created.Out.Trim() };
                 berth.Save(starting);
-                if (binding is not null) await volumes.RequireRetainedAsync(org, binding, deadline);
+                if (binding is not null && volumes is not null) await volumes.RequireRetainedAsync(org, binding, deadline);
                 await RequireAsync(["container", "start", starting.ContainerId!], "Could not start the container.", deadline);
                 return await ReconcileAsync(berth, starting, deadline);
             });
@@ -151,7 +152,10 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
             StartOperation(berth, next, async deadline =>
             {
                 if (command == "restart" && run.Launch.Source?.Template is { } binding)
-                    await volumes.RequireRetainedAsync(org, binding, deadline);
+                {
+                    var template = DeploymentTemplates.ForLaunch(org, run.Launch) ?? throw new InvalidOperationException("The recorded deployment template is unavailable.");
+                    await new TemplateVolumes(paths, template).RequireRetainedAsync(org, binding, deadline);
+                }
                 await RequireAsync(args, $"Could not {command} the container.", deadline);
                 return await ReconcileAsync(berth, next, deadline);
             });
@@ -266,7 +270,12 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                         hostPort = port;
             var health = state.TryGetProperty("Health", out var check) && check.ValueKind == JsonValueKind.Object
                 ? check.GetProperty("Status").GetString() : null;
-            var readiness = run.Launch.Source?.Template is null ? null : await OrchardReadiness.ObserveAsync(hostPort, ct);
+            string? readiness = null;
+            if (run.Launch.Source?.Template is not null)
+            {
+                var probe = DeploymentTemplates.ForLaunch(berth.Organization, run.Launch)?.Definition.Readiness;
+                readiness = await TemplateReadiness.ObserveAsync(probe, hostPort, ct);
+            }
             return run with { Status = "Running", HostPort = hostPort, ExitCode = null, Health = health, Readiness = readiness, FinishedAt = null };
         }
         if (status == "exited")
@@ -349,6 +358,7 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
 
     private sealed class Berth(string directory, Guid org, Guid project)
     {
+        public Guid Organization => org;
         private readonly string file = Path.Combine(directory, "berth.json");
         private readonly string historyDirectory = Path.Combine(directory, "berth-history");
         public readonly SemaphoreSlim Gate = new(1, 1);

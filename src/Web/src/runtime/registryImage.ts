@@ -4,7 +4,7 @@ export type RuntimeSources = {
 }
 
 export type OrchardBinding = {
-  id: string; version: string; volumeName: string; volumeId: string; mountPath: string
+  id: string; version: string; schemaVersion?: number; contractDigest?: string; volumeName: string; volumeId: string; mountPath: string
   storageState: 'New' | 'Retained' | 'Missing' | 'Conflict' | 'Unavailable'
   database: string; databasePath: string; recipe: string; readinessPath: string
 }

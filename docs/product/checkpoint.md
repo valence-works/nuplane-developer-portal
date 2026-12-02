@@ -1,5 +1,11 @@
 # Implementation checkpoint
 
+## Business map and service configuration · implementation review
+
+- **Baseline and scope.** [Identity API #57](https://github.com/valence-works/packboat/pull/57) is on `main`. [Map and owner configuration #58](https://github.com/valence-works/packboat/pull/58) implements [#45](https://github.com/valence-works/packboat/issues/45).
+- **Verified behavior.** The signed-in SQLite browser journey read server-issued typed relationships, navigated from a service and its environment to an exact project, showed a recorded deployment to its owner, and retained selection across views and reload. The same flow checked cross-organization denial and a 320px layout. The owner created and renamed identities, recovered a stale revision, saved a placement and explicitly detached it. [Screenshots](../reviews/handcrafted-portal/README.md#connected-harbor-business-map) · [API](../api/connected-system.md) · [Browser checks](../../tests/business-map.mjs)
+- **Owner review and next step.** Compare the service placement screenshot with the project dependency screenshot. One records what an owner assigned to an environment. The other shows where a project gets packages and publishes images. The remaining milestone proof is the live connected-services journey, including failure and recovery.
+
 ## Connected Harbor reconciliation · 2 December 2026
 
 | Review field | Evidence |

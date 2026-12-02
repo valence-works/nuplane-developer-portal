@@ -8,6 +8,12 @@ These are browser captures of the signed-in local application. The main walkthro
 
 The opening view follows the empty-workspace reference. Its count and selection come from a layout stored in this browser for the signed-in user and organization. Create an island, choose an accessible project and use **Enter Harbor**. Reloading preserves the island. Real environment provisioning is a future capability. [Created island and project link](world-island.jpg)
 
+## Connected Harbor business map
+
+![A selected service placement in the conventional business map and its recorded deployment](business-map-placement.jpg)
+
+These captures use the signed-in application and persisted SQLite records from a controlled deployment fixture. The owner can follow the exact recorded deployment. A developer can follow assigned feeds and registries to their configured consumers. Filtering by organization environment is independent of the personal Harbor layout. The phone capture is 320 CSS pixels wide. [Configured project dependencies](business-map-project.jpg) · [Phone layout](business-map-compact.jpg) · [Owner configuration](system-configuration.jpg) · [Typed REST contract](../../api/connected-system.md)
+
 ## Harbor
 
 ![A modular coastal district and the inspector for its running Docker container](harbor.jpg)
