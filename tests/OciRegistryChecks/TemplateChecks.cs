@@ -50,9 +50,17 @@ internal static class TemplateChecks
             try { Read(invalid); } catch (InvalidDataException) { continue; }
             throw new Exception("Invalid deployment template accepted.");
         }
-        try { DeploymentTemplate.Read(Encoding.UTF8.GetBytes(PortalJson.Encode(sample).Insert(1, "\"customCommand\":\"override\","))); }
-        catch (JsonException) { Console.WriteLine("Deployment template contract, review pins, typed requirements and historical Orchard binding passed."); return; }
-        throw new Exception("An unsupported declaration was silently ignored.");
+        var json = PortalJson.Encode(sample);
+        RejectJson(json.Insert(1, "\"customCommand\":\"override\","));
+        RejectJson(json.Replace("\"containerPort\":8080", "\"containerPort\":\"8080\"", StringComparison.Ordinal));
+        Console.WriteLine("Deployment template contract, review pins, typed requirements and historical Orchard binding passed.");
+    }
+
+    private static void RejectJson(string json)
+    {
+        try { DeploymentTemplate.Read(Encoding.UTF8.GetBytes(json)); }
+        catch (JsonException) { return; }
+        throw new Exception("Invalid deployment template JSON was accepted.");
     }
 
     private static DeploymentTemplate Read(TemplateDefinition d) => DeploymentTemplate.Read(JsonSerializer.SerializeToUtf8Bytes(d, PortalJson.Options));

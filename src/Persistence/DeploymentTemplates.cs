@@ -27,7 +27,7 @@ public sealed class DeploymentTemplate
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true,
-        AllowDuplicateProperties = false, PropertyNameCaseInsensitive = false
+        AllowDuplicateProperties = false, PropertyNameCaseInsensitive = false, NumberHandling = JsonNumberHandling.Strict
     };
     public TemplateDefinition Definition { get; }
     public string ContractDigest { get; }
