@@ -73,6 +73,9 @@ function prefab(
   return {
     src, width: bounds[2], height: bounds[3], anchor, footprint, role, source: source(sheet, bounds),
     elevation: 0, facing: 'authored' as const, depthAnchor: anchor, connections,
+    // Depth is x + y in logical grid cells, measured from the registered ground center.
+    depthRange: [-(footprint[0] + footprint[1]) / 2, (footprint[0] + footprint[1]) / 2] as const,
+    referenceWidth: Math.round(32 * (footprint[0] + footprint[1])),
   }
 }
 
@@ -87,10 +90,10 @@ function texture(src: string, width: number, height: number, sheet: SourceSheet,
 }
 
 export const berthRig = {
-  seat: [0.528, 0.654] as ArtPoint,
-  containerWidth: 0.45,
+  seat: [0.503, 0.654] as ArtPoint,
+  containerWidth: 0.38,
   socket: [0.72, 0.423] as ArtPoint,
-  containerPlug: [0.81, 0.67] as ArtPoint,
+  containerPlug: [0.96, 0.67] as ArtPoint,
   beacon: [0.855, 0.272] as ArtPoint,
   beaconBounds: [399 / 490, 64 / 319, 43 / 490, 55 / 319] as ArtBounds,
 } as const
@@ -118,7 +121,7 @@ export const worldArt = {
   stairs: prefab(worldStairs, '02-construction', [1397, 444, 314, 229], [0.49, 0.7], [2, 2], 'construction', { lower: [0.27, 0.85], upper: [0.68, 0.18] }),
   pier: prefab(worldPier, '02-construction', [51, 654, 360, 233], [0.49, 0.64], [3, 1], 'construction', { near: [0.18, 0.55], far: [0.81, 0.21] }),
   bridge: prefab(worldBridge, '02-construction', [1358, 659, 381, 221], [0.5, 0.81], [3, 1], 'construction', { near: [0.16, 0.79], far: [0.86, 0.35] }),
-  house: prefab(worldHouse, '06-platform-entities', [246, 294, 93, 62], [0.52, 0.88], [1, 1], 'ambient', { door: [0.50, 0.82] }),
+  house: prefab(worldHouse, '06-platform-entities', [245, 294, 95, 72], [0.52, 0.83], [1, 1], 'ambient', { door: [0.40, 0.81] }),
   beaconAmber: prefab(worldBeaconAmber, '03-facilities', [433, 764, 43, 55], [0.5, 0.53], [0, 0], 'overlay'),
 } as const
 
@@ -154,10 +157,10 @@ export const entityArt = {
 } as const
 
 export const materials = {
-  grass: texture(textureGrass, 128, 128, '01-terrain', [130, 48, 192, 99]),
-  paving: texture(texturePaving, 128, 128, '01-terrain', [1004, 45, 211, 107]),
-  water: texture(textureWater, 160, 160, '01-terrain', [119, 267, 208, 105]),
-  quayStone: texture(textureQuayStone, 128, 64, '02-construction', [240, 284, 98, 80]),
+  grass: texture(textureGrass, 128, 128, '01-terrain', [118, 35, 216, 111]),
+  paving: texture(texturePaving, 128, 128, '01-terrain', [991, 31, 237, 120]),
+  water: texture(textureWater, 160, 160, '01-terrain', [106, 253, 234, 118]),
+  quayStone: texture(textureQuayStone, 128, 64, '02-construction', [227, 280, 110, 90]),
 } as const
 
 export type WorldArtKey = keyof typeof worldArt
