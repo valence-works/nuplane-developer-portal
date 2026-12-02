@@ -1,7 +1,19 @@
 // The dashboard owns these tables. This reader is pinned to the provider image.
 const { Database, OPEN_READONLY } = require('@louislam/sqlite3')
-const db = new Database('/app/data/kuma.db', OPEN_READONLY)
-db.all(`SELECT id, name, description, type, url, method, interval, maxretries, maxredirects,
+function reportError(error) {
+  if (error.code === 'SQLITE_CANTOPEN' ||
+      (error.code === 'SQLITE_ERROR' && /no such (table|column):/.test(error.message))) {
+    console.log(JSON.stringify({ uninitialized: true }))
+  } else process.exitCode = 1
+}
+
+const db = new Database('/app/data/kuma.db', OPEN_READONLY, error => {
+  if (error) {
+    reportError(error)
+    return
+  }
+  db.configure('busyTimeout', 1500)
+  db.all(`SELECT id, name, description, type, url, method, interval, maxretries, maxredirects,
   accepted_statuscodes_json AS codes, active, auth_method AS auth, CASE WHEN trim(COALESCE(headers,'')) <> '' THEN 1 ELSE 0 END AS hasHeaders,
   CASE WHEN trim(COALESCE(body,'')) <> '' THEN 1 ELSE 0 END AS hasBody,
   COALESCE(upside_down,0) AS upsideDown, proxy_id AS proxyId,
@@ -10,12 +22,9 @@ db.all(`SELECT id, name, description, type, url, method, interval, maxretries, m
    FROM heartbeat WHERE monitor_id=monitor.id ORDER BY id DESC LIMIT 1) AS state,
   (SELECT strftime('%Y-%m-%dT%H:%M:%fZ',time) FROM heartbeat
    WHERE monitor_id=monitor.id ORDER BY id DESC LIMIT 1) AS observedAt
-  FROM monitor ORDER BY id LIMIT 2`, (error, rows) => {
-  if (error) {
-    if (error.code === 'SQLITE_CANTOPEN' || error.message.includes('no such table: monitor'))
-      console.log(JSON.stringify({ uninitialized: true }))
-    else process.exitCode = 1
-  }
-  else console.log(JSON.stringify({ rows }))
-  db.close()
+  FROM monitor ORDER BY id LIMIT 2`, (queryError, rows) => {
+    if (queryError) reportError(queryError)
+    else console.log(JSON.stringify({ rows }))
+    db.close()
+  })
 })
