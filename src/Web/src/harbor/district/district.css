@@ -70,6 +70,12 @@
 .harbor-cargo > .project-text-link { align-self: start; margin-top: 1rem; }
 .harbor-landmark[draggable=true], .harbor-label[draggable=true] { cursor: grab; }
 @media (min-width: 801px) {
-  .harbor-content:has(.harbor-cargo) { align-items: start; }
-  .harbor-cargo { max-height: clamp(470px, calc(100svh - 160px), 960px); overflow-y: auto; scrollbar-gutter: stable; }
+  .harbor-content { align-items: start; }
+  .harbor-inspector:not(.harbor-history-inspector) { max-height: clamp(470px, calc(100svh - 160px), 960px); overflow-y: auto; scrollbar-gutter: stable; }
+}
+
+
+.harbor-inspector :is(form, fieldset, label, input, select, .panel) { min-width: 0; max-width: 100%; }
+@media (min-width: 801px) {
+  .harbor-inspector:not(.harbor-history-inspector) > * { flex-shrink: 0; }
 }
