@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { request, type OperationKind, type Project, type StoredPackage } from '../api'
 import { LiveWork, ProgressBadge, QueueMessage, useLiveWork } from './LiveWork'
+import { ReleaseWorkshop } from './ReleaseWorkshop'
 import { AutomaticBuildWatch } from './AutomaticBuildWatch'
 import { projectViews, viewForOperation, type ProjectView } from '../workspace/navigation'
 import { NavIcon } from '../workspace/WorkspaceShell'
 
 export function BuildProject({ project, token, view, operationId, onSelect, packageAction, releaseAction, operationLink, projectPicker, canBuild, canPublish }: {
-  project: Project; token: string; view: ProjectView | 'packages'; operationId: string | null;
+  project: Project; token: string; view: ProjectView | 'packages' | 'workshop'; operationId: string | null;
   onSelect: (kind: OperationKind, id: string, replace?: boolean) => void
   packageAction: (primary: boolean) => ReactNode; releaseAction: (id: string) => ReactNode
   operationLink: (kind: OperationKind, id: string, label: string) => ReactNode
@@ -14,8 +15,11 @@ export function BuildProject({ project, token, view, operationId, onSelect, pack
 }) {
   const [file, setFile] = useState<File>()
   const [actionError, setActionError] = useState<{ message: string; href: string }>()
-  const [openedLog, setOpenedLog] = useState<{ id: string; view: ProjectView }>()
+  const [openedLog, setOpenedLog] = useState<{ id: string; view: ProjectView | 'workshop' | 'packages' }>()
+  const [submitting, setSubmitting] = useState<OperationKind>()
   const [busy, setBusy] = useState(false)
+  const pendingCommand = useRef(false)
+  const inWorkshop = view === 'workshop'
   const operationHeading = useRef<HTMLHeadingElement>(null)
   const focusOperation = useRef(false)
   const base = `/api/orgs/${project.organizationId}/projects/${project.id}`
@@ -51,7 +55,7 @@ export function BuildProject({ project, token, view, operationId, onSelect, pack
 
   const phase = projectViews.find(item => item.view === view)
   const showLog = openedLog?.view === view && (!operationId || openedLog.id === operationId)
-  const { snapshot, selectionReady, connection, reconnect } = useLiveWork(base, operationId, phase?.kind, showLog)
+  const { snapshot, selectionReady, connection, reconnect } = useLiveWork(base, operationId, inWorkshop ? 'all' : phase?.kind, showLog)
   const operation = selectionReady ? snapshot?.selected ?? undefined : undefined
   const id = operation?.id ?? operationId
   const logsOpen = showLog && id === openedLog?.id
@@ -85,8 +89,11 @@ export function BuildProject({ project, token, view, operationId, onSelect, pack
   }
 
   async function run(kind: OperationKind, action: () => Promise<{ id: string }>) {
+    if (pendingCommand.current) return
+    pendingCommand.current = true
     const from = location.href
     setBusy(true)
+    setSubmitting(kind)
     setActionError(undefined)
     try {
       const next = await action()
@@ -98,7 +105,7 @@ export function BuildProject({ project, token, view, operationId, onSelect, pack
       if (location.href === from)
         setActionError({ href: from, message: reason instanceof Error ? reason.message : 'Request failed.' })
     }
-    finally { setBusy(false) }
+    finally { pendingCommand.current = false; setBusy(false); setSubmitting(undefined) }
   }
 
   async function findVersions() {
@@ -193,8 +200,8 @@ export function BuildProject({ project, token, view, operationId, onSelect, pack
     </section>
   </div>
 
-  const activePhase = projectViews.find(item => item.kind === operation?.kind) ?? phase!
-  const heading = operation?.kind === 'Build' ? 'Build record' : image ? 'Published candidate' : activePhase.label
+  const activePhase = projectViews.find(item => item.kind === operation?.kind) ?? phase ?? projectViews[0]
+  const heading = inWorkshop && plan ? 'Build Manifest' : operation?.kind === 'Build' ? 'Build record' : image ? 'Published candidate' : activePhase.label
   const emptyMessage: Record<OperationKind, string> = {
     Plan: canBuild ? 'Choose a package to review the inputs for a new image.' : 'No build plans yet.',
     Build: 'No image builds yet. Builds appear here after a plan is submitted for building.',
@@ -212,9 +219,22 @@ export function BuildProject({ project, token, view, operationId, onSelect, pack
   return <div className="project-workspace">
     <header className="project-heading">
       <h1 className="wrap-anywhere">{project.name}</h1>
-      {activePhase.kind === 'Plan' && canBuild && packageAction(!id)}
+      {!inWorkshop && activePhase.kind === 'Plan' && canBuild && packageAction(!id)}
     </header>
-    {error && <p className="notice" role="alert">{error}</p>}
+    {inWorkshop && <ReleaseWorkshop projectName={project.name} base={base} token={token} releaseAction={releaseAction}
+      busy={busy} submitting={submitting} observing={Boolean(operationId && !selectionReady)} operation={operation}
+      operationKind={operation?.kind} operationUnavailable={Boolean(operationId && selectionReady && !operation)}
+      connection={connection} packageLabel={operation?.rootPackageId ?? undefined} requestError={error} stalePlan={stalePlan}
+      onReview={canBuild ? archive => void run('Plan', async () => {
+        const version = await post('/packages', archive)
+        setPackageRevision(value => value + 1)
+        return post(`/plans/${version.id}`)
+      }) : undefined}
+      onBuild={canStartBuild ? () => void run('Build', () => post(`/builds/${id}`)) : undefined}
+      onPublish={canStartPublication ? () => void run('Publish', () => post(`/publications/${id}`)) : undefined}
+      onInspect={operation ? () => { operationHeading.current?.focus(); operationHeading.current?.scrollIntoView({ block: 'center' }) } : undefined}
+      onReconnect={reconnect} />}
+    {!inWorkshop && error && <p className="notice" role="alert">{error}</p>}
     <div className="workspace-build">
       <div className="project-stage">
         <section className="panel project-operation" aria-label="Operation details">
@@ -227,9 +247,9 @@ export function BuildProject({ project, token, view, operationId, onSelect, pack
                   : selectionReady ? 'Operation unavailable' : loadingMessage}
               </span>}
             </div>
-            {canStartBuild && <button type="button" className="primary" disabled={busy || stalePlan}
+            {!inWorkshop && canStartBuild && <button type="button" className="primary" disabled={busy || stalePlan}
               onClick={() => void run('Build', () => post(`/builds/${id}`))}>Build image</button>}
-            {canStartPublication && <button type="button" className="primary" disabled={busy}
+            {!inWorkshop && canStartPublication && <button type="button" className="primary" disabled={busy}
               onClick={() => void run('Publish', () => post(`/publications/${id}`))}>Publish candidate</button>}
           </div>
           {!id && <p className="text-sm text-muted" role="status">{selectionReady ? emptyMessage[activePhase.kind] : loadingMessage}</p>}

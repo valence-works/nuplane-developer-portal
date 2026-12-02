@@ -246,6 +246,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     ...common, Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development', AutomaticBuilds__PollSeconds: '1',
     Feed__ServiceIndex: feedOrigin + '/v3/index.json', Feed__ReadToken: feedToken, Feed__AllowLoopback: 'true',
     Workspace__CredentialKey: workspaceKey, Workspace__DevelopmentRegistry: repositoryHost,
+    Berth__Endpoint: runnerUrl + '/', Berth__Token: token,
     Portal__Seed: 'true', Identity__OperatorSubjects__0: '33333333-3333-4333-8333-333333333333', ASPNETCORE_WEBROOT: resolve(root, 'src/Web/dist'),
   })
   await checkHttp(portalUrl + '/health')
@@ -452,7 +453,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const projectNav = developer.page.getByRole('navigation', { name: 'Workspace', exact: true })
   assert.deepEqual(await projectNav.getByRole('link').allTextContents(), ['Projects', 'Base images', 'Packages', 'Package feeds', 'Container registries'])
   const projectViews = developer.page.getByRole('navigation', { name: 'Project workspace', exact: true })
-  assert.deepEqual(await projectViews.getByRole('link').allTextContents(), ['Build plan', 'Builds', 'Candidates', 'Releases'])
+  assert.deepEqual(await projectViews.getByRole('link').allTextContents(), ['Build plan', 'Builds', 'Candidates', 'Release Workshop', 'Releases'])
   const currentProjectView = () => projectViews.locator('[aria-current="page"]').innerText()
   await developer.page.getByRole('link', { name: 'Build a new version' }).click()
   await developer.page.getByRole('heading', { name: 'Packages', exact: true }).waitFor()
@@ -607,6 +608,44 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   }, 'The published digest did not serve its sample HTTP route')
   assert.equal(output, 'Hello from the Nuplane developer portal.')
   console.log(`${provider}: live queue, execution stages and logs, tenant isolation, worker recovery, and digest-pinned HTTP response passed.`)
+
+  await projectViews.getByRole('link', { name: 'Release Workshop' }).click()
+  const releaseWorkshop = developer.page.getByRole('region', { name: 'Release Workshop' })
+  const registryStation = releaseWorkshop.locator('.workshop-registry-station')
+  const berthApi = developer.api + '/berth'
+  assert.equal((await contoso.context.request.get(berthApi)).status(), 404)
+  await registryStation.getByRole('button', { name: 'View images', exact: true }).click()
+  const cargo = releaseWorkshop.getByRole('region', { name: 'Cargo Yard' })
+  await cargo.getByRole('status').getByText('Available in registry', { exact: true }).waitFor()
+  await cargo.getByRole('button', { name: 'Launch container', exact: true }).click()
+  assert.equal((await (await developer.context.request.get(berthApi)).json()).run, null)
+  const launchResponse = developer.page.waitForResponse(response => response.url() === berthApi && response.request().method() === 'POST')
+  await cargo.getByRole('button', { name: 'Launch', exact: true }).click()
+  const launched = await launchResponse
+  assert.equal(launched.status(), 202, await launched.text())
+  const acceptedRun = await launched.json()
+  assert.equal(acceptedRun.image, image)
+  const berthContainer = `packboat-${id(developer.project.organizationId)}-${id(developer.project.id)}-${id(acceptedRun.launch.id)}`
+  containers.unshift(berthContainer)
+  const berthInspector = releaseWorkshop.getByRole('region', { name: 'Berth', exact: true })
+  const appLink = berthInspector.getByRole('link', { name: 'Open app', exact: true })
+  await appLink.waitFor()
+  const appHref = await appLink.getAttribute('href')
+  assert.match(appHref, /^http:\/\/127\.0\.0\.1:[0-9]+\/demo\/hello$/)
+  assert.equal(await until(async () => {
+    const response = await fetch(appHref)
+    return response.ok && await response.text()
+  }, 'The launched container did not serve the sample endpoint'), 'Hello from the Nuplane developer portal.')
+  await developer.page.reload()
+  await releaseWorkshop.getByRole('button', { name: 'Inspect berth', exact: true }).click()
+  assert.equal(await appLink.getAttribute('href'), appHref)
+  await berthInspector.getByText('View container logs', { exact: true }).click()
+  await berthInspector.getByLabel('Container logs').getByText('Now listening', { exact: false }).waitFor()
+  await berthInspector.getByRole('button', { name: 'Stop container', exact: true }).click()
+  await berthInspector.getByText('Stopped', { exact: true }).waitFor()
+  assert.equal((await (await developer.context.request.get(berthApi)).json()).run.launch.id, acceptedRun.launch.id)
+  assert.equal(docker('inspect', '--format', '{{.State.Status}}', berthContainer), 'exited')
+  console.log(`${provider}: Cargo Yard availability, explicit digest-pinned launch, live app and logs, refresh, and stop passed.`)
 
   const lockedArchive = resolve(jobs, id(queuedId), 'feed', 'acme.hello.0.1.0.nupkg')
   const originalArchive = await readFile(lockedArchive)

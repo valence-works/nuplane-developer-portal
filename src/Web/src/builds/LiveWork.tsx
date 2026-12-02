@@ -17,15 +17,15 @@ export const stageLabels: Record<OperationStage, string> = {
 const operationNames = { Plan: 'Plan', Build: 'Build', Publish: 'Publish' }
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function useLiveWork(base: string, id: string | null, kind: OperationKind | undefined, showLog: boolean) {
-  const [update, setUpdate] = useState<{ snapshot: Snapshot; selectedId: string | null; kind?: OperationKind }>()
+export function useLiveWork(base: string, id: string | null, kind: OperationKind | 'all' | undefined, showLog: boolean) {
+  const [update, setUpdate] = useState<{ snapshot: Snapshot; selectedId: string | null; kind?: OperationKind | 'all' }>()
   const [connection, setConnection] = useState<Connection>('connecting')
   const [retry, setRetry] = useState(0)
 
   useEffect(() => {
     if (!kind) return
     const query = new URLSearchParams()
-    query.set('kind', kind)
+    if (kind !== 'all') query.set('kind', kind)
     if (id) query.set('operation', id)
     if (showLog) query.set('log', 'true')
     const source = new EventSource(`${base}/operations/live?${query}`)

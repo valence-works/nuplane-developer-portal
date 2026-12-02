@@ -90,7 +90,7 @@ function App() {
   const organization = organizations.find(item => item.id === (locationState.organization ?? requestedProject?.organizationId)) ?? organizations[0]
   const organizationProjects = projects.filter(item => item.organizationId === organization?.id)
     .sort((left, right) => left.name.localeCompare(right.name))
-  const projectContext = isProjectView(locationState.view) || locationState.view === 'releases'
+  const projectContext = isProjectView(locationState.view) || locationState.view === 'workshop' || locationState.view === 'releases'
   const project = requestedProject && requestedProject.organizationId === organization?.id ? requestedProject
     : !locationState.project || !projectContext ? organizationProjects[0] : undefined
   const owner = organization?.role === 'Owner'
@@ -115,10 +115,10 @@ function App() {
     : project && view === 'releases' ? <ProjectReleases key={project.id} project={project} token={session.csrfToken}
       owner={owner} selectedId={route.operation} onSelect={operation => navigate({ ...route, view: 'releases', operation })}
       back={<WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink>} />
-    : project && (isProjectView(view) || view === 'packages') ? <BuildProject key={project.id} project={project} token={session.csrfToken}
+    : project && (isProjectView(view) || view === 'workshop' || view === 'packages') ? <BuildProject key={project.id} project={project} token={session.csrfToken}
       canBuild={organization.canBuild} canPublish={organization.canPublish}
       view={view} operationId={route.operation ?? null}
-      onSelect={(kind, operation, replace) => navigate({ ...route, view: viewForOperation(kind), operation }, replace)}
+      onSelect={(kind, operation, replace) => navigate({ ...route, view: view === 'workshop' ? view : viewForOperation(kind), operation }, replace)}
       packageAction={primary => <WorkspaceLink route={{ ...route, view: 'packages' }} navigate={navigate}
         className={primary ? 'primary' : 'secondary'}>Build a new version</WorkspaceLink>}
       releaseAction={operation => <WorkspaceLink route={{ ...route, view: 'releases', operation }} navigate={navigate}
