@@ -59,6 +59,8 @@ var berths = app.MapGroup("/berths/{org:guid}/{project:guid}").AddEndpointFilter
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
     });
+berths.MapGet("/templates/orchard-core", async (Guid org, Guid project, LocalBerths service, CancellationToken ct) =>
+    project == Guid.Empty ? Results.Ok(await service.OrchardTargetAsync(org, ct)) : Results.NotFound());
 berths.MapGet("/platform", async (Guid org, IConfiguration config, CancellationToken ct) =>
     Results.Ok(new BerthPlatform(await LocalBerths.PlatformAsync(ct), OciSources.For(org, registry, config).ToArray())));
 berths.MapGet("/", async (Guid org, Guid project, LocalBerths service, CancellationToken ct) =>

@@ -3,7 +3,14 @@ export type RuntimeSources = {
   enabled: boolean; canManage: boolean; target: string; berth: string; sources: RegistrySource[]
 }
 
+export type OrchardBinding = {
+  id: string; version: string; volumeName: string; volumeId: string; mountPath: string
+  storageState: 'New' | 'Retained' | 'Missing' | 'Conflict' | 'Unavailable'
+  database: string; databasePath: string; recipe: string; readinessPath: string
+}
+
 export type ExternalImage = {
+  template?: OrchardBinding | null
   sourceId: string; registry: string; repository: string; image: string; reference: string
   sourceDigest: string; digest: string; platform: string; verification: string
 }

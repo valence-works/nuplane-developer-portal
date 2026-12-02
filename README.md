@@ -61,6 +61,12 @@ This local target has one organization Berth in addition to the project Berths. 
 
 For local development, push an image to the development registry under `packboat/external/<organization-id-without-hyphens>/`. The source selector displays the exact allowed namespace. Operators can authorize additional sources by configuring the same `Oci:Sources:<key>` entry on the Portal and Runner with `OrganizationId`, `Registry` and `Namespace`. An optional `RegistryId` references the organization's configured Azure Container Registry credentials. The review resolves a Linux amd64 or arm64 image compatible with the local daemon before accepting the launch.
 
+### Run Orchard Core CMS
+
+Open **Marketplace → Applications → Orchard Core CMS → Inspect template**. The template describes the upstream 3.0.1 image, local execution target, SQLite database and named Docker volume. Use a native Linux amd64 Docker target. On a compatible, available Berth, review the pinned digest and volume, then choose **Confirm Orchard deployment**.
+
+Open the application and complete Orchard’s first-run setup. The reviewed template supplies **SQLite** and the **Blog** recipe. Enter administrator credentials directly in Orchard. The inspector reports the HTTP probe separately from Docker’s process state. Restarting keeps the site. Removing the container retains its volume, and the next reviewed launch can reuse the same data. The local volume contains the SQLite database, media and data-protection keys. [Storage, provenance and recovery](docs/orchard-core-template.md) · [Orchard setup guide](https://docs.orchardcore.net/en/stable/getting-started/) · [Upstream release](https://github.com/OrchardCMS/OrchardCore/releases/tag/v3.0.1)
+
 ## Configure a project workspace
 
 After accepting an owner invitation, use **Base images**, **Package feeds**, **Container registries**, and **Projects** in the workspace navigation rail.

@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react'
 import { EmptyState, EntityIcon, Inspector } from '../design/Primitives'
-import { readWorkspaceLocation, workspaceHref } from './navigation'
+import { WorkspaceLink } from './WorkspaceShell'
+import { workspaceHref, type WorkspaceLocation } from './navigation'
 import '../design/catalog.css'
 
 const ingredients = [
@@ -13,7 +14,7 @@ const ingredients = [
 ] as const
 type IngredientName = typeof ingredients[number]['name']
 
-export default function IngredientCatalog() {
+export default function IngredientCatalog({ route, navigate }: { route: WorkspaceLocation; navigate: (next: WorkspaceLocation) => void }) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('')
   const [selection, setSelection] = useState<IngredientName[]>([])
@@ -24,7 +25,7 @@ export default function IngredientCatalog() {
   const visible = ingredients.filter(item => (!category || item.category === category)
     && [item.name, item.category, item.description].some(text => text.toLowerCase().includes(search)))
   const selected = selection.map(name => ingredients.find(item => item.name === name)!)
-  const { organization, project } = readWorkspaceLocation()
+  const { organization, project } = route
   const packages = workspaceHref({ view: 'packages', organization, project })
 
   function toggle(name: IngredientName) {
@@ -33,7 +34,25 @@ export default function IngredientCatalog() {
   }
 
   return <div className="ingredient-catalog">
-    <div className="ingredient-layout">
+    <nav className="catalog-sections" aria-label="Marketplace sections">
+      <WorkspaceLink route={{ ...route, catalog:undefined }} current={!route.catalog} navigate={navigate}>Ingredients</WorkspaceLink>
+      <WorkspaceLink route={{ ...route, catalog:'applications' }} current={route.catalog === 'applications'} navigate={navigate}>Applications</WorkspaceLink>
+    </nav>
+    {route.catalog === 'applications' ? <section className="ingredient-browse" aria-labelledby="application-catalog-title">
+      <header className="ingredient-header"><h1 id="application-catalog-title">Applications</h1></header>
+      <ul className="ingredient-grid application-grid">
+        <li className="ingredient-card"><div className="ingredient-illustration"><EntityIcon kind="project" size={136}/></div>
+          <h2>Orchard Core CMS</h2><p className="ingredient-category">Content management</p>
+          <p className="ingredient-description">Run a site with a local SQLite database and a retained data volume.</p>
+          <WorkspaceLink route={{ view:'deployments', organization, template:'orchard-core' }} className="ingredient-add" navigate={navigate}>Inspect template</WorkspaceLink>
+        </li>
+        <li className="ingredient-card"><div className="ingredient-illustration"><EntityIcon kind="registry" size={136}/></div>
+          <h2>Registry image</h2><p className="ingredient-category">Custom application</p>
+          <p className="ingredient-description">Select a compatible image from an authorized registry and review its exact digest.</p>
+          <WorkspaceLink route={{ view:'deployments', organization }} className="ingredient-add" navigate={navigate}>Open deployments</WorkspaceLink>
+        </li>
+      </ul>
+    </section> : <div className="ingredient-layout">
       <section className="ingredient-browse" aria-labelledby="ingredient-catalog-title">
         <header className="ingredient-header">
           <h1 id="ingredient-catalog-title">Discover ingredients</h1>
@@ -88,6 +107,6 @@ export default function IngredientCatalog() {
           <p className="recipe-footnote">Sample selections stay on this page. Installation is outside this preview.</p>
         </Inspector>
       </div>
-    </div>
+    </div>}
   </div>
 }

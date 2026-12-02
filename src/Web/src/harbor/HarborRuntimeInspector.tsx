@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { request } from '../api'
 import { berthReserved, useLocalBerth } from '../builds/WorkshopCargo'
 import { EntityIcon, Inspector, StatusBadge } from '../design/Primitives'
+import { OrchardFacts } from '../runtime/OrchardTemplate'
 import { BerthHistory, JournalLink } from './BerthHistory'
 import { phaseLabels, type BerthObservation } from './BerthArtwork'
 
@@ -71,10 +72,12 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
 
   return <Inspector title={organizationRuntime ? 'Organization Berth' : 'Service Berth'} eyebrow="Container runtime" className={showHistory ? 'harbor-inspector harbor-history-inspector' : 'harbor-inspector'}>
     <p className="harbor-project-name"><EntityIcon kind={organizationRuntime ? 'organization' : 'project'} size={22}/>{projectName}</p>
+    {run?.launch.name && !vacant && !showHistory && <h3>{run.launch.name}</h3>}
     <div className="harbor-badges">
       {showHistory && <span>Current Berth</span>}
       <StatusBadge tone={phase === 'running' ? 'success' : phase === 'failed' || phase === 'dead' ? 'error' : phase === 'unavailable' || phase === 'unknown' ? 'warning' : 'neutral'}>{status}</StatusBadge>
-      {running && <StatusBadge tone={readiness === 'healthy' ? 'success' : readiness === 'unhealthy' ? 'error' : 'neutral'}>
+      {running && run.launch.source?.template && <StatusBadge tone={run.readiness === 'Healthy' ? 'success' : run.readiness === 'Unhealthy' ? 'warning' : 'neutral'}>HTTP probe · {run.readiness ?? 'Unknown'}</StatusBadge>}
+      {running && (readiness || !run.launch.source?.template) && <StatusBadge tone={readiness === 'healthy' ? 'success' : readiness === 'unhealthy' ? 'error' : 'neutral'}>
         {readiness ? `Health: ${readiness}` : 'Readiness unknown'}
       </StatusBadge>}
     </div>
@@ -91,6 +94,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
       showTab === 'Logs' ? <div className="harbor-log"><h3>Container output</h3>
       <pre aria-label="Container logs" role={displayedLog?.failed ? 'alert' : undefined}>{displayedLog?.text ?? 'Loading logs…'}</pre></div> :
       showTab === 'Config' ? <dl className="harbor-facts">
+        {run?.launch.source?.template && <OrchardFacts binding={run.launch.source.template} recorded/>}
         <dt>Execution target</dt><dd>Local Docker</dd>
         {run && <><dt>{vacant ? 'Last launch ID' : 'Launch ID'}</dt><dd><JournalLink href={historyHref?.(run.launch.id)} onOpen={() => openHistory(run.launch.id)}><code>{run.launch.id}</code></JournalLink></dd>
           {run.launch.publicationId && <><dt>Publication ID</dt><dd><code>{run.launch.publicationId}</code></dd></>}
@@ -123,7 +127,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
         {running && <button type="button" disabled={!canAct} onClick={() => void runtime.stop(run.launch.id)}>Stop container</button>}
         {restartable && <button type="button" disabled={!canAct} onClick={() => void runtime.restart(run.launch.id)}>{run.status === 'Created' ? 'Start container' : 'Restart container'}</button>}
         {removable && !removing && <button type="button" disabled={!canAct} onClick={() => setRemovingId(run.launch.id)}>Remove container</button>}
-        {removable && removing && <div className="harbor-confirm"><p>Remove this container and its writable data? {organizationRuntime ? 'The source image stays in its registry.' : 'The published image stays in the Cargo Yard.'}</p>
+        {removable && removing && <div className="harbor-confirm"><p>Remove this container and its writable data? {run.launch.source?.template && <>The named volume <code>{run.launch.source.template.volumeName}</code> and its site data will be retained. </>}{organizationRuntime ? 'The source image stays in its registry.' : 'The published image stays in the Cargo Yard.'}</p>
           <button type="button" disabled={!canAct} onClick={async () => { if (await runtime.remove(run.launch.id)) setRemovingId(undefined) }}>Confirm removal</button>
           <button type="button" onClick={() => setRemovingId(undefined)}>Cancel</button></div>}
       </>}

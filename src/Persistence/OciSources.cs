@@ -20,7 +20,7 @@ public static partial class OciSources
             var registry = section["Registry"];
             var prefix = section["Namespace"];
             if (!Guid.TryParse(section["OrganizationId"], out var owner) || owner != organization ||
-                section.Key == "local" || !KeyPattern().IsMatch(section.Key) || registry is null ||
+                section.Key is "local" or OrchardTemplate.Id || !KeyPattern().IsMatch(section.Key) || registry is null ||
                 !(registry == localRegistry && Local(registry) || PublicHost().IsMatch(registry)) ||
                 prefix is null || prefix.Length != 0 && !WorkspaceAddresses.IsRepository(prefix)) continue;
             Guid? resource = null;
@@ -46,8 +46,10 @@ public sealed record OciArtifact(string SourceId, string Registry, string Reposi
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Ticket { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public OrchardBinding? Template { get; init; }
     public string Image => Registry + "/" + Repository;
-    public bool Matches(OciSource source) => Ticket is null && SourceId == source.Id && Registry == source.Registry && Repository is not null &&
+    public bool Matches(OciSource source) => Ticket is null && Template is null && SourceId == source.Id && Registry == source.Registry && Repository is not null &&
         source.Contains(Repository) && OciSources.Reference(Reference) && ContainerRegistryReleases.IsDigest(SourceDigest) &&
         ContainerRegistryReleases.IsDigest(Digest) && Verification == "Unknown" && Platform is "linux/amd64" or "linux/arm64";
 }

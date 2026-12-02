@@ -109,7 +109,7 @@ function App() {
   const route: WorkspaceLocation = {
     view, organization: organization?.id, project: project?.id,
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
-    environment: locationState.environment,
+    environment: locationState.environment, catalog: locationState.catalog, template: locationState.template,
     harbor: view === 'harbor-review' || view === 'deployments' ? locationState.harbor : undefined,
   }
 
@@ -120,10 +120,10 @@ function App() {
     {projectContext && !project && (locationState.project || unavailableOrganization) && <p className="notice" role="status">This project is unavailable.</p>}
     {organization && view === 'world' ? <Suspense fallback={<p role="status">Opening World…</p>}>
       <World key={organization.id + session.subject} organization={organization} projects={organizationProjects} subject={session.subject} route={route} navigate={navigate}/>
-    </Suspense> : unavailableOrganization && view === 'deployments' ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access to inspect its deployments.</EmptyState>
+    </Suspense> : unavailableOrganization && (view === 'deployments' || view === 'marketplace') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access to inspect its deployments.</EmptyState>
     : organization && view === 'deployments' ? <Suspense fallback={<p role="status">Opening organization deployments…</p>}>
       <OrganizationBerth key={organization.id + session.subject} organization={organization} subject={session.subject} token={session.csrfToken} route={route} navigate={navigate}/>
-    </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><IngredientCatalog/></Suspense>
+    </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><IngredientCatalog route={route} navigate={navigate}/></Suspense>
     : organization && project && view === 'harbor-review' ? <Suspense fallback={<p role="status">Opening Harbor…</p>}>
       <ProjectHarborReview organization={organization} key={project.id} project={project} projects={organizationProjects} subject={session.subject} token={session.csrfToken}
         route={route} navigate={navigate}/>

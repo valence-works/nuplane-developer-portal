@@ -9,7 +9,7 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal;
 
-internal static class OciRuntimeEndpoints
+internal static partial class OciRuntimeEndpoints
 {
     // An organization placement has no backing build project. Real project IDs are nonempty.
     private static readonly Guid Slot = Guid.Empty;
@@ -46,6 +46,8 @@ internal static class OciRuntimeEndpoints
             return Results.Ok(new { runner.Enabled, CanManage = BerthEndpoints.CanManage(http), Target = "Local Docker", Berth = "Organization Berth",
                 Sources = sources.Select(s => new { s.Id, s.Name, s.Registry, s.Namespace }) });
         });
+        group.MapGet("/templates/orchard-core", OrchardDescriptorAsync);
+        group.MapPost("/templates/orchard-core/review", ReviewOrchardAsync);
         group.MapPost("/review", ReviewAsync);
         group.MapPost("/berth", LaunchAsync);
         group.MapGet("/berth", (Guid org, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
@@ -105,8 +107,11 @@ internal static class OciRuntimeEndpoints
                 return Results.BadRequest(new { error = "The deployment inputs changed. Review them again." });
         }
         catch (CryptographicException) { return Results.BadRequest(new { error = "The review expired or belongs to a different session. Review the image again." }); }
-        var source = (await SourcesAsync(org, runner, db, config, ct)).FirstOrDefault(artifact.Matches);
-        if (source is null) return Results.NotFound();
+        var source = artifact.Template is null
+            ? (await SourcesAsync(org, runner, db, config, ct)).FirstOrDefault(artifact.Matches)
+            : OrchardTemplate.Matches(org, launch) ? OrchardTemplate.Source : null;
+        if (source is null) return artifact.Template is null ? Results.NotFound()
+            : Results.BadRequest(new { error = "Use the reviewed Orchard template settings." });
         if (!launch.IsValid()) return Results.BadRequest(new { error = "Provide a display name and either no endpoint or a valid port with a root-relative app path." });
         var image = artifact.Image + "@" + artifact.Digest;
         if (await runner.ReadAsync<BerthLaunchRecord>(org, Slot, $"launches/{input.Id:D}", ct) is { } saved)

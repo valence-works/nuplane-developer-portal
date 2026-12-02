@@ -1,13 +1,10 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { HttpError, request } from '../api'
 import { type BerthRun } from '../builds/WorkshopCargo'
+import { OrchardFacts } from '../runtime/OrchardTemplate'
 import './berth-history.css'
 
-type SavedLaunch = {
-  id: string; publicationId: string | null; containerPort: number | null; appPath: string | null
-  name?: string; source?: { registry: string; repository: string; reference: string; sourceDigest: string; platform: string; verification: string }
-}
-type LaunchRecord = { isLatest: boolean; run: Omit<BerthRun, 'launch'> & { launch: SavedLaunch; finishedAt?: string | null } }
+type LaunchRecord = { isLatest: boolean; run: BerthRun & { finishedAt?: string | null } }
 type JournalRead = { records: LaunchRecord[]; readAt: number }
 type Result = { key: string; data?: JournalRead; error?: string; unavailable?: boolean }
 
@@ -57,6 +54,7 @@ function RecordDetails({ record }: { record: LaunchRecord }) {
       {source && <><dt>Source reference</dt><dd><code>{source.registry}/{source.repository}</code> · <code>{source.reference}</code></dd>
         <dt>Source digest</dt><dd><code>{source.sourceDigest}</code></dd><dt>Platform</dt><dd>{source.platform}</dd>
         <dt>Verification</dt><dd>{source.verification}</dd></>}
+      {source?.template && <OrchardFacts binding={source.template} recorded/>}
       <dt>Reviewed image</dt><dd><code>{separator < 0 ? run.image : run.image.slice(0, separator)}</code></dd>
       {digest && <><dt>Digest</dt><dd><code>{digest}</code></dd></>}
       <dt>Container port</dt><dd>{run.launch.containerPort == null ? 'No port requested' : run.launch.containerPort + '/tcp'}</dd>

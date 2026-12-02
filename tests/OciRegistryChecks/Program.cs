@@ -83,6 +83,17 @@ using var http = new HttpClient(new RoutingHandler(request => {
     return redirect;
 }));
 var registry = new OciRegistry(new ClientFactory(http), new ContainerRegistryReleases(http, db, credentials, config, env, new(config, []), new(config, env)));
+if (args.Contains("--upstream-orchard", StringComparer.Ordinal))
+{
+    // Metadata-only qualification can run on any host. Native compatibility is checked
+    // independently by the production review and launch endpoints.
+    using var upstream = new HttpClient(WorkspaceNetwork.CreateHandler(env, config, developmentLoopback: false));
+    var resolver = new OciRegistry(new ClientFactory(upstream), new ContainerRegistryReleases(upstream, db, credentials, config, env, new(config, []), new(config, env)));
+    var source = OrchardTemplate.Source;
+    var artifact = await resolver.ReviewAsync(org, source, source.Namespace, OrchardTemplate.Version, OrchardTemplate.Platform, default);
+    Check(artifact is not null && OrchardTemplate.MatchesArtifact(artifact));
+    Console.WriteLine("Official Orchard index, platform manifest and config match the curated release.");
+}
 var priv = await registry.ReviewAsync(org, grant, "team/api", "stable", "linux/amd64", default);
 Check(priv is { Verification: "Unknown", Ticket: null } && priv.Digest == digest && priv.SourceDigest == Digest(index) && priv.Registry == grant.Registry);
 Check(calls.Contains("cdn.example/image-config") && !calls.Any(c => c.EndsWith(foreignDigest)));

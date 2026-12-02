@@ -1,0 +1,95 @@
+import { useEffect, useState } from 'react'
+import { request } from '../api'
+import { Inspector } from '../design/Primitives'
+import type { ExternalLaunch, ImageReview, OrchardBinding } from './registryImage'
+
+type Description = Omit<OrchardBinding, 'volumeId'> & {
+  name: string; registry: string; repository: string; reference: string; digest: string; sourceDigest: string
+  platform: string; targetPlatform: string | null; compatible: boolean; enabled: boolean; canManage: boolean
+  containerPort: number; appPath: string
+}
+
+export function OrchardFacts({ binding, recorded = false }: { binding: OrchardBinding | Description; recorded?: boolean }) {
+  return <>
+    <dt>Docker volume</dt><dd><code>{binding.volumeName}</code></dd>
+    <dt>{recorded ? 'Storage at review' : 'Storage status'}</dt><dd>{binding.storageState}</dd>
+    <dt>Mounted at</dt><dd><code>{binding.mountPath}</code></dd>
+    <dt>Database</dt><dd>{binding.database} · <code>{binding.databasePath}</code></dd>
+    <dt>Setup recipe</dt><dd>{binding.recipe}</dd>
+    <dt>HTTP probe</dt><dd><code>{binding.readinessPath}</code></dd>
+  </>
+}
+
+export function OrchardTemplate({ base, token, canLaunch, launching, launchError, onLaunch, onInspect }: {
+  base: string; token: string; canLaunch: boolean; launching: boolean; launchError: string
+  onLaunch: (input: ExternalLaunch) => Promise<boolean>; onInspect: () => void
+}) {
+  const url = base + '/templates/orchard-core'
+  const [detail, setDetail] = useState<Description>()
+  const [name, setName] = useState('Orchard Core CMS')
+  const [draft, setDraft] = useState<ExternalLaunch>()
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const [refresh, setRefresh] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    request<Description>(url, {signal: controller.signal}).then(value => {
+      if (!controller.signal.aborted) { setDetail(value); setError('') }
+    }).catch(reason => {
+      if (!controller.signal.aborted) { setDetail(undefined); setError(reason instanceof Error ? reason.message : 'The template is unavailable.') }
+    })
+    return () => controller.abort()
+  }, [url, refresh])
+
+  async function review() {
+    if (!detail || pending) return
+    setPending(true)
+    setError('')
+    try {
+      const settings = { id: crypto.randomUUID(), name: name.trim() }
+      const reviewed = await request<ImageReview>(url + '/review', {method:'POST', headers:{'X-CSRF':token,'Content-Type':'application/json'}, body:JSON.stringify(settings)})
+      if (!reviewed.template) throw new Error('The review is missing its storage binding.')
+      setDraft({...settings, review:reviewed, containerPort:detail.containerPort, appPath:detail.appPath})
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'The deployment could not be reviewed.') }
+    finally { setPending(false) }
+  }
+  const binding = draft?.review.template ?? detail
+  const allowedStorage = detail?.storageState === 'New' || detail?.storageState === 'Retained'
+  return <Inspector title={draft ? 'Review Orchard deployment' : 'Orchard Core CMS'} eyebrow="Application template" className="harbor-inspector">
+    {!detail && !error && <p role="status">Reading template and storage…</p>}
+    {detail && binding && <>
+      {draft ? <h3>{draft.name}</h3> : <label className="grid gap-1">Deployment name<input className="field" value={name}
+        disabled={pending} onChange={event => setName(event.target.value)} maxLength={80}/></label>}
+      <dl className="harbor-facts">
+        <dt>Upstream image</dt><dd><code>{detail.registry}/{detail.repository}</code> · {detail.version}</dd>
+        <dt>Source index digest</dt><dd><code>{draft?.review.sourceDigest ?? detail.sourceDigest}</code></dd>
+        <dt>Deployment digest</dt><dd><code>{draft?.review.digest ?? detail.digest}</code></dd>
+        <dt>Image platform</dt><dd>{detail.platform}</dd>
+        <dt>Local target</dt><dd>{detail.targetPlatform ?? 'Unavailable'}</dd>
+        <dt>Endpoint</dt><dd>Loopback HTTP · {detail.containerPort}/tcp · <code>{detail.appPath}</code></dd>
+        <OrchardFacts binding={binding}/>
+        {draft && <><dt>Verification</dt><dd>{draft.review.verification} · external registry image</dd></>}
+      </dl>
+      <p>{binding.storageState === 'Retained' ? 'The replacement will reuse this volume and its site data.' :
+        'The first launch opens Orchard setup. The template supplies SQLite and the Blog recipe.'} Removing the container retains its named volume.</p>
+      {!detail.enabled ? <p role="status">This template is unavailable on the configured target.</p> :
+        !detail.targetPlatform ? <p role="status">The configured local target is unavailable.</p> :
+        !detail.compatible ? <p role="status">This image requires {detail.platform}. The selected target reports {detail.targetPlatform ?? 'an unknown platform'}.</p> :
+        !allowedStorage ? <p role="status">Storage needs attention before launch.</p> :
+        !detail.canManage ? <p role="status">Your access permits inspection of this template.</p> :
+        !canLaunch ? <p role="status">An available organization Berth is required.</p> : null}
+      <div className="harbor-actions">
+        {draft ? <>
+          <button type="button" className="harbor-primary-action" disabled={!canLaunch || launching}
+            onClick={async () => { if (await onLaunch(draft)) onInspect() }}>Confirm Orchard deployment</button>
+          <button type="button" disabled={launching} onClick={() => { setDraft(undefined); setRefresh(value => value + 1) }}>Edit inputs</button>
+        </> : <button type="button" className="harbor-primary-action"
+            disabled={!detail.enabled || !detail.compatible || !detail.canManage || !allowedStorage || !canLaunch || !name.trim() || pending}
+            onClick={() => void review()}>{pending ? 'Resolving deployment…' : 'Review Orchard deployment'}</button>}
+      </div>
+    </>}
+    {error && <div role="alert" className="notice">{error} <button type="button" className="secondary" onClick={() => {setError(''); setRefresh(value => value + 1)}}>Refresh template</button></div>}
+    {launchError && <p role="alert" className="notice">{launchError}</p>}
+    <div className="harbor-actions"><button type="button" disabled={launching} onClick={onInspect}>Inspect Berth</button></div>
+  </Inspector>
+}

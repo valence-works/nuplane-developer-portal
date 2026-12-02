@@ -38,7 +38,7 @@ export function WorkspaceShell({ session, organization, organizations, projects,
 }) {
   const inProject = isProjectView(route.view) || route.view === 'workshop' || route.view === 'releases'
   const activeSection = inProject ? 'projects' : route.view
-  const sceneLabels: Partial<Record<WorkspaceView, string>> = { world: 'World', marketplace: 'Ingredient catalog', 'harbor-review': 'Artisan Harbor', access: 'Organization access' }
+  const sceneLabels: Partial<Record<WorkspaceView, string>> = { world: 'World', marketplace: route.catalog === 'applications' ? 'Applications' : 'Ingredient catalog', 'harbor-review': 'Artisan Harbor', access: 'Organization access' }
   const label = sceneLabels[route.view]
     ?? projectNavigation.find(item => item.view === route.view)?.label ?? sections.find(item => item.view === route.view)?.label ?? 'Projects'
   const canManageAccess = session.canProvisionOrganizations || organization?.role === 'Owner'
