@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { request } from '../api'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
+import { connectionChange } from './contract'
 import { HarborConstruction } from './HarborConstruction'
 
 type Props = { base: string; token: string; canManage: boolean; route: WorkspaceLocation; navigate: (next: WorkspaceLocation) => void }
@@ -11,9 +12,9 @@ type Options = { application: string; environment: string; target: Target; templ
   runName: string; runStatus: string | null; endpoints: string[]; placementRevision: number; environmentRevision: number }
 type Action = { id: string; title: string; intent: string; dependsOn: string[] }
 type Plan = { application: string; environment: string; applicationName: string; environmentName: string; target: Target; template: Release;
-  monitor: string; retention: string; actions: Action[]; endpoint: { port: number; path: string; launch: string; digest: string } }
+  monitor: string; retention: string; reconnectionPolicy?: string; actions: Action[]; endpoint: { port: number; path: string; launch: string; digest: string } }
 type Receipt = { id: string; state: string; detail: string | null; attempts: number; providerId: string | null; completedUtc: string | null }
-type Execution = { id: string; status: string; detail: string | null; fingerprint: string; plan: Plan; steps: Receipt[];
+type Execution = { connectionState?: string; lastReconnection?: {relayId:string; reconnectedUtc:string}; id: string; status: string; detail: string | null; fingerprint: string; plan: Plan; steps: Receipt[];
   availability: { state: string; connection: string | null; httpStatus: number | null; observedAt: string | null } | null }
 type Ticket = { id: string; ticket: string }
 const ticketKey = (base: string, id: string) => 'monitoring-review:' + base + '/' + id
@@ -111,6 +112,7 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
     <section className="pb-panel dp-plan"><h2>{status === 'Reviewed' ? 'Deploy monitoring to ' : 'Monitoring in '}{plan.environmentName}</h2>
       <p><strong>{plan.applicationName}</strong> · local Docker · {plan.target.platform}</p>
       <dl className="dp-facts"><dt>Application access</dt><dd>Anonymous GET <code>{plan.endpoint.path}</code> on port {plan.endpoint.port}. The relay returns only the HTTP status.</dd>
+        {plan.reconnectionPolicy && <><dt>Application restarts</dt><dd>Automatically reconnect the existing relay to this route when the same application container restarts. A replacement container requires a new review.</dd></>}
         <dt>Monitoring history</dt><dd>{plan.retention}</dd>
         <dt>Monitoring template</dt><dd>HTTP availability monitor · {plan.template.version}</dd></dl>
       {harbor && <HarborConstruction completed={steps.filter(s => s.state === 'Succeeded').map(s => s.id)} preview={{ application: { name: plan.applicationName }, environment: { name: plan.environmentName }, monitor: null }}
@@ -136,8 +138,9 @@ export function MonitoringReview({ base, route, token, canManage, navigate }: Pr
       {(status === 'Reviewed' || status === 'NeedsReview') && <WorkspaceLink route={choose} navigate={navigate} className="dp-text-link">Review application and route</WorkspaceLink>}
       {(error || loadError) && <p role="alert">{error || loadError}</p>}
       {record.availability && <div><h3>Current endpoint health</h3><p>{record.availability.state}{record.availability.httpStatus ? ' · HTTP ' + record.availability.httpStatus : ''}</p>
-        {record.availability.connection === 'ApplicationChanged' && <p>The reviewed application instance changed. Review the replacement and its endpoint.</p>}
-        {record.availability.connection === 'ApplicationRestarted' && <p>The application restarted with a new network namespace. The relay is still attached to its previous one.</p>}
+        {connectionChange(record.availability.connection, record.connectionState, plan.reconnectionPolicy) && <p>{connectionChange(record.availability.connection, record.connectionState, plan.reconnectionPolicy)}</p>}
+        {record.lastReconnection && <p>Relay reconnected {new Date(record.lastReconnection.reconnectedUtc).toLocaleString()}</p>}
+        {canManage && record.availability.connection === 'ApplicationChanged' && <WorkspaceLink route={choose} navigate={navigate} className="dp-text-link">Review replacement application</WorkspaceLink>}
         {record.availability.observedAt && <small>{new Date(record.availability.observedAt).toLocaleString()}</small>}</div>}
       {status === 'Succeeded' && <WorkspaceLink className="dp-text-link" route={{ view:'business-map', organization:route.organization,
         project:route.project, business:{ environment:plan.environment, node:'placement:' + plan.monitor } }} navigate={navigate}>Inspect connected system</WorkspaceLink>}

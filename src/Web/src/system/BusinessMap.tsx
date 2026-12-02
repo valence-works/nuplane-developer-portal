@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { HttpError, request, type Organization } from '../api'
+import { connectionChange } from '../deployment-preview/contract'
 import { EmptyState, EntityIcon } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
@@ -68,7 +69,7 @@ function DependencyDiagram({ selected, graph, destination, navigate }: {
 }
 
 function MonitorObservation({ organization, execution }: { organization: string; execution: string }) {
-  type Snapshot = { status: string; availability: { state: string; observedAt?: string; httpStatus?: number } | null }
+  type Snapshot = { status: string; plan: {reconnectionPolicy?: string}; connectionState?: string; lastReconnection?: {reconnectedUtc:string}; availability: { state: string; connection?: string; observedAt?: string; httpStatus?: number } | null }
   const [snapshot, setSnapshot] = useState<Snapshot>(), [error, setError] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
@@ -87,6 +88,8 @@ function MonitorObservation({ organization, execution }: { organization: string;
     <p>{snapshot?.status ?? 'Reading receipt…'}</p><code className="bm-record">{execution}</code>
     <h3>Current endpoint health</h3><p>{error ? 'Observation unavailable' : snapshot?.availability?.state ?? 'Awaiting observation'}
       {!error && snapshot?.availability?.httpStatus ? ' · HTTP ' + snapshot.availability.httpStatus : ''}</p>
+    {!error && <p>{connectionChange(snapshot?.availability?.connection, snapshot?.connectionState, snapshot?.plan.reconnectionPolicy)}</p>}
+    {snapshot?.lastReconnection && <p>Relay reconnected {asTime(snapshot.lastReconnection.reconnectedUtc)}</p>}
     {!error && snapshot?.availability?.observedAt && <small>{asTime(snapshot.availability.observedAt)}</small>}</section>
 }
 

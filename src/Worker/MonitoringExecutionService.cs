@@ -14,7 +14,8 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
         {
             try
             {
-                if (await ClaimAsync(stoppingToken)) continue;
+                var executed = await ClaimAsync(stoppingToken);
+                if (await MonitoringConnectionService.CheckNextAsync(scopes, stoppingToken) || executed) continue;
             }
             catch (Exception e) when (!stoppingToken.IsCancellationRequested)
             {
@@ -118,6 +119,11 @@ internal sealed class MonitoringExecutionService(IServiceScopeFactory scopes, IL
         db.LogicalServices.Add(service);
         db.ServicePlacements.Add(new() { OrganizationId = plan.Organization, Id = plan.Monitor, EnvironmentId = plan.Environment,
             ServiceId = service.Id, MonitoringExecutionId = record.Id, Revision = 1, UpdatedUtc = DateTime.UtcNow });
+        if (plan.ReconnectionPolicy == MonitoringContract.SameInstanceReconnect)
+        {
+            record.NextConnectionCheckUtc = DateTime.UtcNow;
+            record.ConnectionState = "Bound";
+        }
         await StopAsync(db, record, null, "Succeeded", null, ct);
         return true;
     }
