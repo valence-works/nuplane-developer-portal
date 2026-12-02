@@ -34,13 +34,22 @@ internal static class ConnectedSystemUpgrade
                     Input = input, Result = result, RequestedUtc = DateTime.UtcNow, CompletedUtc = DateTime.UtcNow });
                 await db.SaveChangesAsync();
                 db.ChangeTracker.Clear();
+                var previous = db.Database.GetMigrations().Single(id => id.EndsWith("_ConnectedSystem", StringComparison.Ordinal));
+                await db.GetService<IMigrator>().MigrateAsync(previous);
+                if (await db.LogicalServices.AnyAsync()) throw new InvalidDataException("Upgrade inferred an undeclared service.");
+                var environment = Guid.NewGuid(); var service = Guid.NewGuid(); var placement = Guid.NewGuid(); var now = DateTime.UtcNow;
+                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO LogicalServices (OrganizationId, Id, Name, NameKey, Revision, UpdatedUtc) VALUES ({org}, {service}, 'Portal', 'PORTAL', 2, {now})");
+                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO ServiceEnvironments (OrganizationId, Id, Name, NameKey, Revision, UpdatedUtc) VALUES ({org}, {environment}, 'Staging', 'STAGING', 1, {now})");
+                await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO ServicePlacements (OrganizationId, Id, ServiceId, EnvironmentId, ProjectId, HostedDeploymentId, Revision, UpdatedUtc, Detached) VALUES ({org}, {placement}, {service}, {environment}, {project}, {completed}, 3, {now}, 0)");
                 await db.Database.MigrateAsync();
                 var receipt = await db.CloudOperations.AsNoTracking().SingleAsync();
                 if (receipt.Id != completed || receipt.OrganizationId != org || receipt.Input != input || receipt.Result != result ||
                     receipt.Status != CloudOperationStatus.Succeeded || !await db.Projects.AnyAsync(row => row.OrganizationId == org && row.Id == project && row.ProfilePlanId == null) ||
-                    await db.HostedResourceRegistrations.AnyAsync() || await db.ServiceEnvironments.AnyAsync() || await db.LogicalServices.AnyAsync() || await db.ServicePlacements.AnyAsync())
+                    await db.HostedResourceRegistrations.AnyAsync() || await db.MonitoringExecutions.AnyAsync() ||
+                    !await db.ServiceEnvironments.AnyAsync(e => e.Id == environment && e.ExecutionTargetId == null) ||
+                    !await db.ServicePlacements.AnyAsync(p => p.Id == placement && p.Revision == 3 && p.ProjectId == project && p.HostedDeploymentId == completed && p.LocalLaunchId == null && p.MonitoringExecutionId == null))
                     throw new InvalidDataException("A legacy record changed or an unconfigured identity appeared during upgrade.");
-                Console.WriteLine("Populated database upgrade preserved its project and completed deployment; zero declared identities and placements.");
+                Console.WriteLine("Populated database upgrade preserved the project, deployment receipt and existing placement without inferring an execution target.");
             }
             finally { await db.Database.EnsureDeletedAsync(); }
         }

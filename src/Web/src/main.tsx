@@ -128,7 +128,7 @@ function App() {
       <World key={organization.id + session.subject} organization={organization} projects={organizationProjects} subject={session.subject} route={route} navigate={navigate}/>
     </Suspense> : unavailableOrganization && (isPreviewView(view) || view === 'deployments' || view === 'marketplace' || view === 'business-map' || view === 'system-configuration') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access to inspect its deployments.</EmptyState>
     : organization && isPreviewView(view) ? <Suspense fallback={<p role="status">Opening change preview…</p>}>
-      <DeploymentChangePreview key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
+      <DeploymentChangePreview token={session.csrfToken} key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'system-configuration' ? owner ? <Suspense fallback={<p role="status">Opening configuration…</p>}>
       <SystemManagement key={organization.id + session.subject} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : <EmptyState title="Owner access required" icon="organization">Open the business map to inspect configured dependencies.</EmptyState>

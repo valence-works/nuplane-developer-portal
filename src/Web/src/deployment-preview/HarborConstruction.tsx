@@ -2,7 +2,6 @@ import { memo, useId, type CSSProperties } from 'react'
 import { entityArt, worldArt, type WorldArtKey } from '../design/art/art'
 import { buildDistrict, cellKey, projectGrid, type DistrictFacility, type Point } from '../harbor/district/scene'
 import { coastalOffsets, DistrictMaterials, SeaEdge, TerrainTile } from '../harbor/district/Terrain'
-import type { DeploymentPreview } from './contract'
 import './HarborConstruction.css'
 
 // A fixed study of the Harbor's standard terraces. No organization layout or runtime observations are read here.
@@ -73,7 +72,7 @@ const scenery = [
   ...[applicationLot, monitorLot].map(site => ({ depth: site.x + site.y + site.width + site.depth, id: site.id, decoration: null })),
 ].sort((a, b) => a.depth - b.depth || a.id.localeCompare(b.id))
 
-type Props = { preview: DeploymentPreview; selectedStep: string; onSelectStep: (id: string) => void }
+type Props = { preview: { application: { name: string }; environment: { name: string }; monitor: { name: string } | null }; selectedStep: string; onSelectStep: (id: string) => void }
 type Pin = { id: string; name: string; role: string; location: Point; proposed: boolean }
 
 export function HarborConstruction({ preview, selectedStep, onSelectStep }: Props) {

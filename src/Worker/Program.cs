@@ -32,6 +32,16 @@ else
 {
     var runner = builder.Configuration["Runner:Endpoint"] ?? throw new InvalidOperationException("Set Runner:Endpoint.");
     var token = builder.Configuration["Runner:Token"] ?? throw new InvalidOperationException("Set Runner:Token.");
+    if (builder.Environment.IsDevelopment() && Uri.TryCreate(runner, UriKind.Absolute, out var local) && local.Scheme == "http" && local.IsLoopback)
+    {
+        builder.Services.AddHttpClient<MonitoringRunnerClient>(client =>
+        {
+            client.BaseAddress = local;
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            client.Timeout = TimeSpan.FromSeconds(75);
+        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+        builder.Services.AddHostedService<MonitoringExecutionService>();
+    }
     builder.Services.AddHttpClient<RunnerClient>(client =>
     {
         client.BaseAddress = new Uri(runner);
