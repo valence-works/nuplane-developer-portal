@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Inspect a connected Orchard system · 2 December 2026
+
+At main `7d74903`, the Docker qualification could demonstrate interoperability and Kuma’s own dashboard could display heartbeats. [Decision 0005](decisions/0005-connected-service-observations.md) reviewed how an organization can retain the same evidence in Packboat. Harbor, Workbench and the Business map resolve one run and one selected service. The timestamps and runtime identities belong to the target that produced the observation. [Source qualification](../../tests/connected-applications.mjs) · [Issue #51](https://github.com/valence-works/packboat/issues/51)
+
 ## HTTP binding recovery and staging rollout · 2 December 2026
 
 A signed-in owner reopened a failed monitoring deployment from **Open monitoring deployments** and retried its HTTP binding. Docker recorded **one monitor creation, zero monitor restarts and one relay creation**. The existing monitor kept its first HTTP 503 sample and later reported HTTP 200. The worker also recovered a lost relay acknowledgement without issuing a second create. [Architecture review](decisions/0004-connected-monitoring.md#approval-and-recovery-review) · [Failure and recovery screenshots with receipts](../reviews/connected-monitoring/recovery/README.md)
