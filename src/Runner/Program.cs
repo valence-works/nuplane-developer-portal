@@ -62,6 +62,10 @@ var berths = app.MapGroup("/berths/{org:guid}/{project:guid}").AddEndpointFilter
 berths.MapGet("/platform", async (CancellationToken ct) => Results.Ok(new BerthPlatform(await LocalBerths.PlatformAsync(ct))));
 berths.MapGet("/", async (Guid org, Guid project, LocalBerths service, CancellationToken ct) =>
     Results.Ok(new BerthState(true, true, await service.ReadAsync(org, project, ct))));
+berths.MapGet("/launches", async (Guid org, Guid project, LocalBerths service, CancellationToken ct) =>
+    Results.Ok(await service.RecentLaunchesAsync(org, project, ct)));
+berths.MapGet("/launches/{launch:guid}", async (Guid org, Guid project, Guid launch, LocalBerths service, CancellationToken ct) =>
+    await service.FindLaunchAsync(org, project, launch, ct) is { } record ? Results.Ok(record) : Results.NotFound());
 berths.MapPost("/", async (Guid org, Guid project, BerthRequest request, LocalBerths service, CancellationToken ct) =>
 {
     if (request.Launch is not { } launch || !launch.IsValid() || !service.Accepts(org, project, request))

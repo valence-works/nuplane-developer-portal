@@ -47,6 +47,10 @@ Choose **Launch container**, or drag the selected image onto the highlighted Ber
 
 Refresh or return to the project to inspect the same instance. **Stop container** keeps it on the Berth, **Restart container** starts it again, and **Remove container** asks for confirmation before freeing the slot. The published digest remains in the Cargo Yard for future launches.
 
+### Recover a previous launch
+
+With a project open and signed in, read `GET /api/orgs/{organizationId}/projects/{projectId}/berth/launches` for the latest 20 launch records. Append `/{launchId}` to retrieve a particular launch, including one older than the list. Each record contains the reviewed inputs, image digest, last recorded status and any saved diagnostics. `isLatest` identifies the latest launch for that project. These records remain readable during a Docker outage while the local runner and its journal are available. Open the Berth inspector for a fresh runtime observation.
+
 ## Configure a project workspace
 
 After accepting an owner invitation, use **Base images**, **Package feeds**, **Container registries**, and **Projects** in the workspace navigation rail.

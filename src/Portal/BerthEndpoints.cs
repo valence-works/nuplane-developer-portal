@@ -16,7 +16,7 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
     public bool Accepts(ReleaseDestination destination) => Enabled && destination.Host == config["Workspace:DevelopmentRegistry"];
 
     public Task<IResult> ForwardAsync<T>(ImageProject project, HttpMethod method, string path, object? body,
-        Func<T, IResult> success, CancellationToken ct) => ForwardAsync(project.OrganizationId, project.Id, method, path, body, success, ct);
+        Func<T, IResult> success, CancellationToken ct, string unavailable = "The local Docker runtime is unavailable.") => ForwardAsync(project.OrganizationId, project.Id, method, path, body, success, ct, unavailable);
 
     public async Task<T?> ReadAsync<T>(Guid org, Guid slot, string path, CancellationToken ct) where T : class
     {
@@ -35,7 +35,7 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
     }
 
     public async Task<IResult> ForwardAsync<T>(Guid org, Guid slot, HttpMethod method, string path, object? body,
-        Func<T, IResult> success, CancellationToken ct)
+        Func<T, IResult> success, CancellationToken ct, string unavailable = "The local Docker runtime is unavailable.")
     {
         if (!Enabled) return Results.NotFound();
         using var request = Message(org, slot, method, path);
@@ -48,18 +48,18 @@ internal sealed class LocalBerthClient(HttpClient http, IWebHostEnvironment envi
                 HttpStatusCode.Conflict => Results.Conflict(new { error = "This berth changed. Check its current container before trying again." }),
                 HttpStatusCode.NotFound => Results.NotFound(),
                 _ when response.IsSuccessStatusCode && await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct) is { } value => success(value),
-                _ => Unavailable()
+                _ => Unavailable(unavailable)
             };
         }
         catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException ||
             (error is OperationCanceledException && !ct.IsCancellationRequested))
         {
-            return Unavailable();
+            return Unavailable(unavailable);
         }
     }
 
-    private static IResult Unavailable() =>
-        Results.Json(new { error = "The local Docker runtime is unavailable." }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    private static IResult Unavailable(string message) =>
+        Results.Json(new { error = message }, statusCode: StatusCodes.Status503ServiceUnavailable);
 }
 
 internal static class BerthEndpoints
@@ -72,6 +72,13 @@ internal static class BerthEndpoints
             return next(context);
         });
         berth.MapGet("", ReadAsync);
+        const string journalUnavailable = "The local runner’s launch records are unavailable.";
+        berth.MapGet("/launches", (HttpContext http, LocalBerthClient client, CancellationToken ct) =>
+            client.ForwardAsync<BerthLaunchRecord[]>(BuildEndpoints.Project(http), HttpMethod.Get, "launches", null,
+                records => Results.Ok(records), ct, journalUnavailable));
+        berth.MapGet("/launches/{launch:guid}", (Guid launch, HttpContext http, LocalBerthClient client, CancellationToken ct) =>
+            client.ForwardAsync<BerthLaunchRecord>(BuildEndpoints.Project(http), HttpMethod.Get, $"launches/{launch:D}", null,
+                record => Results.Ok(record), ct, journalUnavailable));
         berth.MapPost("", LaunchAsync);
         foreach (var command in new[] { "stop", "restart", "remove" })
         {
