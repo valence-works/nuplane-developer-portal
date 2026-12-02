@@ -1,0 +1,11 @@
+.berth-history { margin-top: 12px; min-width: 0; font-size: .86rem; }
+.berth-history h3 { margin: 8px 0 4px; font-size: 1rem; }
+.berth-history a, .berth-history button { color: var(--pb-teal); text-decoration: underline; text-underline-offset: .15em; cursor: pointer; }
+.berth-history ol { list-style: none; margin: 8px 0 0; padding: 0; }
+.berth-history li { padding: 9px 0; border-top: 1px solid var(--pb-line); }
+.berth-history li a, .berth-history li button { display: grid; gap: 2px; text-align: left; }
+.berth-history li code { color: var(--pb-muted); font: 500 .75rem/1.35 var(--pb-mono, monospace); overflow-wrap: anywhere; }
+.berth-history-message, .berth-history-diagnostic { margin: 10px 0; padding: 8px; border: 1px solid var(--pb-line); border-radius: 5px; background: var(--pb-inset); }
+.berth-history-message button { margin-top: 6px; }
+.berth-history-diagnostic h4 { font-weight: 650; color: var(--pb-danger); }
+.berth-history-diagnostic pre { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; font: 500 .78rem/1.4 var(--pb-mono, monospace); }
