@@ -26,6 +26,8 @@ The signed-in Cargo Yard can open a review for one exact publication from either
 
 The registry facility captures use the real Portal, worker and database with a controlled Azure provider. The preview shows the resolved cloud scope and waits for explicit apply. The resulting facility lists projects assigned to the resource. [Registry preview](harbor-registry-preview.jpg) · [Provider operation](harbor-registry-created.jpg) · [A consuming project](harbor-registry-consumer.jpg)
 
+The Applications catalog opens a template for an upstream Orchard Core CMS image. This capture shows the running Blog after first-run setup on native Linux amd64. The HTTP probe reported Healthy, and the inspector shows its reviewed volume and SQLite path. [Running Orchard Berth](orchard-berth.jpg) · [Native Docker and Chromium run](https://github.com/valence-works/packboat/actions/runs/46807560453)
+
 ## Workbench and shared surfaces
 
 ![A real build plan showing the project’s image ingredients, build action and operation history](workbench.jpg)

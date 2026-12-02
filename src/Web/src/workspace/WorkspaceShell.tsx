@@ -1,3 +1,4 @@
+import { ProjectDirectory } from './ProjectDirectory'
 import type { MouseEvent, ReactNode } from 'react'
 import { Brand, EntityIcon } from '../design/Primitives'
 import { AppearanceControl } from '../AppearanceControl'
@@ -84,9 +85,9 @@ export function WorkspaceShell({ session, organization, organizations, projects,
           {projectNavigation.map(item => <WorkspaceLink key={item.view} navigate={navigate} current={item.view === route.view}
             route={{ ...navigateTo(item.view), operation: item.view === route.view ? route.operation : undefined }}>{item.label}</WorkspaceLink>)}
         </nav>}
-        {!inProject && projects.length > 1 && route.view !== 'projects' && <details className="pb-project-shortcuts"><summary>Switch project</summary><nav aria-label="Project shortcuts">
-          {projects.map(item => <WorkspaceLink key={item.id} navigate={navigate} route={{view:'project',organization:item.organizationId,project:item.id}}>{item.name}</WorkspaceLink>)}
-        </nav></details>}
+        {!inProject && organization && projects.length > 1 && route.view !== 'projects' && <ProjectDirectory projects={projects}
+          className="pb-project-shortcuts" label="Switch project" navigationLabel="Project shortcuts"
+          renderLink={item => <WorkspaceLink route={{view:'project',organization:organization.id,project:item.id}} navigate={navigate}>{item.name}</WorkspaceLink>}/>}
         {children}
       </main>
     </div>

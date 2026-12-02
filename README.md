@@ -12,6 +12,8 @@ Packboat gives a project two ways to work. In **Harbor**, select a Workshop to o
 
 Workspace members enter **World** after signing in. Operators without an organization open organization setup. A new workspace starts on an empty sea. Create a browser-local island linked to an accessible project, then enter its Harbor. **Marketplace** lets you assemble a sample ingredient recipe for review. Actual package selection and builds use the project’s Package library and build plan. Use **Workbench** to go straight to an existing project. Saved project and operation links open the corresponding technical view. [Implementation screenshots](docs/reviews/handcrafted-portal/README.md) · [Approved application design](https://github.com/valence-works/packboat/pull/30)
 
+When an organization grows beyond the Harbor’s two visible Workshops, open **Layout → More projects** or **Switch project** to reach another project. Larger lists support search by name or ID. [District layout and capacity](docs/discovery/expandable-districts.md)
+
 ## From package to running image
 
 | Step | What you do |
@@ -65,7 +67,7 @@ For local development, push an image to the development registry under `packboat
 
 Open **Marketplace → Applications → Orchard Core CMS → Inspect template**. The template describes the upstream 3.0.1 image, local execution target, SQLite database and named Docker volume. Use a native Linux amd64 Docker target. On a compatible, available Berth, review the pinned digest and volume, then choose **Confirm Orchard deployment**.
 
-Open the application and complete Orchard’s first-run setup. The reviewed template supplies **SQLite** and the **Blog** recipe. Enter administrator credentials directly in Orchard. The inspector reports the HTTP probe separately from Docker’s process state. Restarting keeps the site. Removing the container retains its volume, and the next reviewed launch can reuse the same data. The local volume contains the SQLite database, media and data-protection keys. [Storage, provenance and recovery](docs/orchard-core-template.md) · [Orchard setup guide](https://docs.orchardcore.net/en/stable/getting-started/) · [Upstream release](https://github.com/OrchardCMS/OrchardCore/releases/tag/v3.0.1)
+Open the application and complete Orchard’s first-run setup. The reviewed template supplies **SQLite** and the **Blog** recipe. Enter administrator credentials directly in Orchard. The inspector reports the HTTP probe separately from Docker’s process state. Restarting keeps the site. Removing the container retains its volume, and the next reviewed launch can reuse the same data. The local volume contains the SQLite database, media and data-protection keys. [Running Orchard Berth](docs/reviews/handcrafted-portal/orchard-berth.jpg) · [Storage, provenance and recovery](docs/orchard-core-template.md) · [Orchard setup guide](https://docs.orchardcore.net/en/stable/getting-started/) · [Upstream release](https://github.com/OrchardCMS/OrchardCore/releases/tag/v3.0.1)
 
 ## Configure a project workspace
 

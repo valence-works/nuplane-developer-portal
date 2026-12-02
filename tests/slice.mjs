@@ -14,6 +14,8 @@ import { proveOrchardMarketplace } from './orchard-marketplace.mjs'
 import { createRegistryFixture, proveRegistryFacilities } from './registry-facilities.mjs'
 import { proveExternalImage } from './external-image.mjs'
 import { proveHarborContext } from './harbor-context.mjs'
+import { proveBlueprintReturn } from './blueprint-discovery.mjs'
+import { proveDistrictDiscovery } from './district-discovery.mjs'
 import { provePortalWorld } from './portal-world.mjs'
 import { proveHarborLaunchHistory } from './harbor-launch-history.mjs'
 import { proveWorkshopBuild } from './workshop-build.mjs'
@@ -1002,6 +1004,9 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const managed = { ...developer, api: `${portalUrl}/api/orgs/${owner.project.organizationId}/projects/${configured.id}` }
   assert.deepEqual(await readLaunchJson(developer, managed.api + '/berth/launches'), [])
   assert.equal((await developer.context.request.get(`${managed.api}/berth/launches/${reviewedLaunch.id}`)).status(), 404)
+
+  await proveDistrictDiscovery(developer, configured, portalUrl, directory)
+  await proveBlueprintReturn(developer, portalUrl, planId, buildId, publishId, directory)
 
   await proveHarborLaunchHistory({ developer, outsider: contoso, portalUrl, reviewedLaunch, image, docker, containers, until,
     evidenceDirectory: directory,
