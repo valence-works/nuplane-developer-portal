@@ -1,6 +1,6 @@
 # Packboat
 
-Packboat turns your development workspace into an interactive harbor. Build and verify images from NuGet packages and CShells settings, or deploy an existing OCI image directly from an authorized registry. Both paths let you review the exact digest and operate the resulting container at its Berth.
+Packboat helps teams compose, build, deploy and operate software across environments. Bring a compatible OCI image from an authorized registry, or build one from reviewed NuGet packages and CShells settings. Follow the same service through the illustrated Artisan Harbor, the conventional business map and Workbench. Each view shares the same permissions, resource identities and operation history.
 
 [Run locally](#run-locally) · [See the running application](docs/reviews/handcrafted-portal/README.md) · [Product and architecture reviews](docs/product/README.md) · [Roadmap](docs/product/roadmap.md) · [Azure deployment guide](deploy/azure/README.md)
 
