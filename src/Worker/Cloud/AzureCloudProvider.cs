@@ -79,8 +79,7 @@ internal sealed class AzureCloudProvider(HttpClient http, AzureCloudAuthenticati
         var host = input.Image[..input.Image.IndexOf('/')];
         if (current != revision)
         {
-            if (input.PreviousVersion is not null && (snapshot.Version() != input.PreviousVersion || snapshot.ReadyRevision != input.PreviousRevision))
-                throw new CloudOperationException("The Container App changed after review. Review the current revision again.");
+            await app.RequireBaselineAsync(connection.AzureScope(), target, credential, snapshot, input, ct);
             var template = properties["template"]!.DeepClone();
             template["revisionSuffix"] = suffix;
             AzureContainerApp.Container(template, target.Container)["image"] = input.Image;

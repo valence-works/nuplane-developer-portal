@@ -43,11 +43,15 @@ internal static partial class CloudEndpoints
         if (connection is not null && target is not null)
         {
             var live = await ObserveAsync(connection, observers, ct);
-            var baseline = live.State == "Serving" ? await query.FirstOrDefaultAsync(row => row.ConnectionId == connection.Id &&
+            var identified = live.State is "Serving" or "NotReady" && live.Revision is not null && live.Image is not null;
+            var baseline = identified ? await query.FirstOrDefaultAsync(row => row.ConnectionId == connection.Id &&
                 row.ScopeHash == connection.ScopeHash && row.Target == target.ResourceId && row.Status == CloudOperationStatus.Succeeded, ct) : null;
             var expected = baseline?.Result is { } result ? PortalJson.Decode<DeploymentResult>(result) : null;
-            observation = new { live.State, live.Revision, live.Image, live.Health, live.Endpoint, live.Detail, ObservedUtc = clock.GetUtcNow(),
-                CanReview = live.State == "Serving" && !string.IsNullOrEmpty(live.Version),
+            observation = new { live.State, live.Revision, live.Image, live.Health,
+                Endpoint = live.State == "Serving" && Uri.TryCreate(live.Endpoint, UriKind.Absolute, out var url) &&
+                    url.Scheme == "https" && url.UserInfo.Length == 0 ? live.Endpoint : null,
+                live.Detail, ObservedUtc = clock.GetUtcNow(),
+                CanReview = CanReview(live),
                 Drift = expected is null ? (bool?)null : live.Revision != expected.Revision || live.Image != expected.Image };
         }
         return Results.Ok(new { Target = target, Observation = observation, Operations = history.Select(row =>
@@ -59,6 +63,8 @@ internal static partial class CloudEndpoints
                 Revision = row.Result is null ? null : PortalJson.Decode<DeploymentResult>(row.Result).Revision };
         }) });
     }
+
+    private static bool CanReview(HostedObservation live) => live.State is "Serving" or "NotReady" && !string.IsNullOrEmpty(live.Version);
 
     private static async Task<HostedObservation> ObserveAsync(CloudConnection connection, IEnumerable<IHostedBerthObserver> observers, CancellationToken ct)
     {
@@ -88,7 +94,7 @@ internal static partial class CloudEndpoints
         var image = await DeploymentPublication.FindAsync(db, project, destination, request.PublicationId, ct);
         if (image is null || image != request.Image) return Conflict("The selected publication does not match the project registry and image.");
         var live = await ObserveAsync(connection, observers, ct);
-        if (live.State != "Serving" || string.IsNullOrEmpty(live.Version)) return Conflict("The current Container App revision cannot be approved. Refresh its observation.");
+        if (!CanReview(live)) return Conflict("The current Container App revision cannot be approved. Refresh its observation.");
         var digest = image[(image.LastIndexOf('@') + 1)..];
         try
         {
@@ -101,7 +107,7 @@ internal static partial class CloudEndpoints
             CryptographicException or JsonException || error is OperationCanceledException && !ct.IsCancellationRequested)
         { return Results.Json(new { error = "The publication could not be verified in the project registry." }, statusCode: 503); }
         var review = new DeploymentReview(Guid.NewGuid(), connection.Id, request.PublicationId, image, digest, target, live.Revision, null);
-        var signed = ProtectedReview(project, http, protector).Protect(PortalJson.Encode(new Approval(review, registryId, connection.ScopeHash, live.Version)),
+        var signed = ProtectedReview(project, http, protector).Protect(PortalJson.Encode(new Approval(review, registryId, connection.ScopeHash, live.Version!)),
             TimeSpan.FromMinutes(30));
         return Results.Ok(review with { Ticket = signed });
     }
@@ -129,7 +135,7 @@ internal static partial class CloudEndpoints
             await DeploymentPublication.FindAsync(db, project, destination, request.PublicationId, ct) != request.Image)
             return Conflict("The reviewed target or publication changed. Review the current selection.");
         var live = await ObserveAsync(connection, observers, ct);
-        if (live.State != "Serving" || live.Version != approval.Version || live.Revision != request.PreviousRevision)
+        if (!CanReview(live) || live.Version != approval.Version || live.Revision != request.PreviousRevision)
             return Conflict("The serving revision or target configuration changed. Review the current revision again.");
         return await QueueAsync(db, connection, CloudOperationKind.Deployment, CloudOperationStatus.DeployQueued,
             request.Target.ResourceId, input, http, clock, ct, request.Id);
