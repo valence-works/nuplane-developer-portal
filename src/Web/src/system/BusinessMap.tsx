@@ -74,7 +74,7 @@ function DependencyInspector({ organization, selected, graph, data, route, navig
   const placed = selected.placement
   const recorded = placed?.deployment
   const incoming = graph.bindings.filter(edge => edge.target === selected.key)
-  const placements = selected.kind === 'service' ? data.placements.filter(p => p.serviceId === selected.id) : []
+  const placements = graph.servicePlacements.get(selected.key) ?? []
   return <aside aria-label="Dependency inspector" className="pb-inspector bm-inspector">
     <p className="pb-kicker">Dependency inspector</p><h2>{selected.name}</h2><span className="bm-type">{kinds[selected.kind]}</span>
     <dl className="bm-facts">
@@ -90,13 +90,13 @@ function DependencyInspector({ organization, selected, graph, data, route, navig
         return <li key={node.key}><WorkspaceLink route={destination(node)} navigate={navigate}>{node.name}</WorkspaceLink></li>
       })}</ul> : <p>No project assignments in this view.</p>}</section>}
     {selected.kind === 'service' && <section><h3>Environment placements</h3>
-      {placements.length ? <ul>{placements.map(p => <li key={p.id}><WorkspaceLink route={{ ...route, business: { environment: p.environmentId, node: nodeKey('placement', p.id) }, project: p.projectId }} navigate={navigate}>
-        {data.environments.find(env => env.id === p.environmentId)?.name ?? 'Environment'} · {data.projects.find(item => item.id === p.projectId)?.name ?? 'Image project'}
+      {placements.length ? <ul>{placements.map(p => <li key={p.id}><WorkspaceLink route={{ ...route, business: { environment: p.placement?.environment?.id, node: p.key }, project: p.projectId }} navigate={navigate}>
+        {p.placement?.environment?.name ?? 'Environment'} · {p.placement?.project?.name ?? 'Image project'}
       </WorkspaceLink></li>)}</ul> : <p>No configured placements.</p>}</section>}
     {placed && <section><h3>Recorded deployment</h3>
       {recorded ? <><p className="bm-record">Revision <strong>{recorded.revision}</strong></p><code className="bm-record">{recorded.image}</code>
         <p>Completed {asTime(recorded.completedUtc)}</p>
-        <WorkspaceLink route={{ ...route, project: placed.projectId, view: 'harbor-review', operation: recorded.id, harbor: { facility: 'hosted-berth' } }} navigate={navigate}>Inspect hosted operation</WorkspaceLink>
+        {placed.project && <WorkspaceLink route={{ ...route, project: placed.project.id, view: 'harbor-review', operation: recorded.id, harbor: { facility: 'hosted-berth' } }} navigate={navigate}>Inspect hosted operation</WorkspaceLink>}
       </> : <p>{data.canManage ? 'No hosted operation is linked to this placement.' : 'Hosted operation details require owner access.'}</p>}
       <p className="bm-muted">Live runtime health is available from its runtime inspector when supported.</p></section>}
     {selected.projectId && <div className="bm-project-links">

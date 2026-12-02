@@ -1,52 +1,76 @@
 export type Identity = { id: string; name: string; revision: number; updatedUtc: string }
 export type RecordedDeployment = { id: string; revision: string; image: string; digest: string; publicationId: string; completedUtc: string }
 export type Placement = { id: string; serviceId: string; environmentId: string; projectId: string; revision: number; updatedUtc: string; deployment: RecordedDeployment | null }
-export type SystemInventory = {
-  organizationId: string; canManage: boolean; environments: Identity[]; services: Identity[]; placements: Placement[]
-  projects: { id: string; name: string; feedId: string | null; registryId: string | null }[]
-  resources: { id: string; name: string; kind: 'Feed' | 'Registry' }[]
-}
 
 export const kinds = { service: 'Logical service', environment: 'Environment', placement: 'Service placement',
   project: 'Image project', feed: 'Package feed', registry: 'Container registry' } as const
 export type NodeKind = keyof typeof kinds
-export type BusinessNode = { key: string; kind: NodeKind; id: string; name: string; revision?: number; updatedUtc?: string; projectId?: string; placement?: Placement }
+const refKinds = { Service: 'service', Environment: 'environment', Placement: 'placement', Project: 'project', Feed: 'feed', Registry: 'registry' } as const
+const labels = { HasPlacement: 'Has placement', AssignedToEnvironment: 'Assigned to environment', UsesImageProject: 'Uses image project',
+  UsesPackageFeed: 'Uses package feed', PublishesToRegistry: 'Publishes to registry' } as const
+type NodeRef = { kind: keyof typeof refKinds; id: string }
+type Relationship = { kind: keyof typeof labels; source: NodeRef; target: NodeRef }
+export type SystemInventory = {
+  organizationId: string; canManage: boolean; environments: Identity[]; services: Identity[]; placements: Placement[]
+  projects: { id: string; name: string; feedId: string | null; registryId: string | null }[]
+  resources: { id: string; name: string; kind: 'Feed' | 'Registry' }[]
+  relationships: Relationship[]
+}
+
+type DisplayPlacement = { service?: BusinessNode; environment?: BusinessNode; project?: BusinessNode; deployment: RecordedDeployment | null }
+export type BusinessNode = { key: string; kind: NodeKind; id: string; name: string; revision?: number; updatedUtc?: string; projectId?: string; placement?: DisplayPlacement }
 export type Binding = { source: string; target: string; label: string }
 export const nodeKey = (kind: NodeKind, id: string) => kind + ':' + id
+const keyOf = (ref: NodeRef) => nodeKey(refKinds[ref.kind], ref.id)
 
-// A missing reference contributes no edge. Each connection is backed by a saved ID on the source record.
 export function businessGraph(data: SystemInventory, environment?: string) {
-  const nodes = new Map<string, BusinessNode>(), bindings: Binding[] = []
+  const all = new Map<string, BusinessNode>()
   function add(kind: NodeKind, id: string, name: string, fields: Partial<BusinessNode> = {}) {
     const key = nodeKey(kind, id)
-    nodes.set(key, { key, kind, id, name, ...fields })
+    all.set(key, { key, kind, id, name, ...fields })
   }
-  function bind(source: string, target: string, label: string) {
-    if (nodes.has(source) && nodes.has(target)) bindings.push({ source, target, label })
+  for (const env of data.environments) add('environment', env.id, env.name, { revision: env.revision, updatedUtc: env.updatedUtc })
+  for (const service of data.services) add('service', service.id, service.name, { revision: service.revision, updatedUtc: service.updatedUtc })
+  for (const project of data.projects) add('project', project.id, project.name, { projectId: project.id })
+  for (const resource of data.resources) add(refKinds[resource.kind], resource.id, resource.name)
+  for (const p of data.placements)
+    add('placement', p.id, 'Service placement', { revision: p.revision, updatedUtc: p.updatedUtc, placement: { deployment: p.deployment } })
+
+  const bindings: Binding[] = []
+  const servicePlacements = new Map<string, BusinessNode[]>()
+  for (const edge of data.relationships) {
+    const source = all.get(keyOf(edge.source)), target = all.get(keyOf(edge.target))
+    if (!source || !target || !Object.hasOwn(labels, edge.kind)) continue
+    bindings.push({ source: source.key, target: target.key, label: labels[edge.kind] })
+    if (edge.kind === 'HasPlacement' && target.placement) {
+      target.placement.service = source
+      const group = servicePlacements.get(source.key) ?? []
+      group.push(target)
+      servicePlacements.set(source.key, group)
+    } else if (edge.kind === 'AssignedToEnvironment' && source.placement) {
+      source.placement.environment = target
+    } else if (edge.kind === 'UsesImageProject' && source.placement) {
+      source.placement.project = target
+      source.projectId = target.id
+    }
   }
-  const placements = data.placements.filter(p => !environment || p.environmentId === environment)
-  const serviceIds = new Set(placements.map(p => p.serviceId)), projectIds = new Set(placements.map(p => p.projectId))
-  for (const env of data.environments) if (!environment || env.id === environment)
-    add('environment', env.id, env.name, { revision: env.revision, updatedUtc: env.updatedUtc })
-  for (const service of data.services) if (!environment || serviceIds.has(service.id))
-    add('service', service.id, service.name, { revision: service.revision, updatedUtc: service.updatedUtc })
-  const projects = data.projects.filter(p => !environment || projectIds.has(p.id))
-  const resourceIds = new Set(projects.flatMap(p => [p.feedId, p.registryId]))
-  for (const resource of data.resources) if (!environment || resourceIds.has(resource.id))
-    add(resource.kind === 'Feed' ? 'feed' : 'registry', resource.id, resource.name)
-  for (const p of projects) {
-    add('project', p.id, p.name, { projectId: p.id })
-    if (p.feedId) bind(nodeKey('project', p.id), nodeKey('feed', p.feedId), 'Uses package feed')
-    if (p.registryId) bind(nodeKey('project', p.id), nodeKey('registry', p.registryId), 'Publishes to registry')
+
+  const included = new Set<string>()
+  if (environment) included.add(nodeKey('environment', environment))
+  for (const node of all.values()) {
+    const placed = node.placement
+    if (!placed) continue
+    node.name = [placed.service?.name, placed.environment?.name].filter(Boolean).join(' · ') || node.name
+    if (environment && placed.environment?.id === environment) {
+      included.add(node.key)
+      if (placed.service) included.add(placed.service.key)
+      if (placed.project) included.add(placed.project.key)
+    }
   }
-  for (const p of placements) {
-    const service = nodes.get(nodeKey('service', p.serviceId)), env = nodes.get(nodeKey('environment', p.environmentId))
-    add('placement', p.id, [service?.name, env?.name].filter(Boolean).join(' · ') || 'Service placement',
-      { projectId: p.projectId, revision: p.revision, updatedUtc: p.updatedUtc, placement: p })
-    const key = nodeKey('placement', p.id)
-    bind(nodeKey('service', p.serviceId), key, 'Has placement')
-    bind(key, nodeKey('environment', p.environmentId), 'Assigned to environment')
-    bind(key, nodeKey('project', p.projectId), 'Uses image project')
+  if (!environment) return { nodes: all, bindings, servicePlacements }
+  for (const edge of bindings) {
+    if (all.get(edge.source)?.kind === 'project' && included.has(edge.source)) included.add(edge.target)
   }
-  return { nodes, bindings }
+  return { nodes: new Map([...all].filter(([key]) => included.has(key))),
+    bindings: bindings.filter(edge => included.has(edge.source) && included.has(edge.target)), servicePlacements }
 }
