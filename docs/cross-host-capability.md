@@ -14,7 +14,7 @@ The test requires Python 3, Git, the .NET 10 SDK, Docker with Buildx and public 
 
 ## Observed receipt · 2 December 2026
 
-The public NuGet flat-container index for `Aster.Core` returned HTTP 404. The fixture built `0.1.0-packboat.6e26c7f` from the exact upstream commit below, then used those same package bytes for both hosts. The SHA-512 is Base64, matching Packboat’s plan format. A fresh qualification prints its own archive hash and image IDs. [Pinned Aster source](https://github.com/valence-works/aster/tree/6e26c7fe4f956c90045ed8c8f8e9e49eda94a722)
+The public NuGet flat-container index for `Aster.Core` returned HTTP 404. The fixture built `0.1.0-packboat.6e26c7f` from the exact upstream commit below, then used those same package bytes for both hosts. The SHA-512 is Base64, matching Packboat’s plan format. A fresh qualification rebuilds the prototype from the pinned source. Its archive, DLL and image hashes can differ from this receipt. Within a run, both consumers must use the exact same archive and load identical DLL bytes. [Pinned Aster source](https://github.com/valence-works/aster/tree/6e26c7fe4f956c90045ed8c8f8e9e49eda94a722)
 
 | Evidence from the Linux ARM64 run | Value |
 | --- | --- |

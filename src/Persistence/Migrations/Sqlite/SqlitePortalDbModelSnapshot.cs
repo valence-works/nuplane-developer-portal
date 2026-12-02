@@ -182,6 +182,10 @@ namespace Persistence.Migrations.Sqlite
                         .HasMaxLength(120)
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("ProfilePlanId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("RegistryId")
                         .HasColumnType("TEXT");
 

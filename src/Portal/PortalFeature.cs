@@ -54,6 +54,12 @@ public sealed class PortalFeature : IWebShellFeature
         project.MapPost("/publications/{build:guid}", BuildEndpoints.PublishAsync)
             .AddEndpointFilter((context, next) => RequirePermission(context, next, publish: true));
         project.MapGet("/packages", BuildEndpoints.PackagesAsync);
+        build.MapPost("/profile/plans", ProfileEndpoints.PlanAsync);
+        project.MapGet("/profile", ProfileEndpoints.ReadAsync);
+        project.MapGet("/packages/{package:guid}/features", ProfileEndpoints.FeaturesAsync);
+        project.MapGet("/profile/feeds", async (HttpContext http, PortalDb db, ConfiguredFeed feed, CancellationToken ct) =>
+            Results.Ok((await ProfileFeeds.AvailableAsync(http, db, feed, ct)).Select(s => new { s.Id, s.Name })));
+        project.MapGet("/feeds/search", ProfileFeeds.SearchAsync);
         project.MapGet("/feed", BuildEndpoints.Feed);
         project.MapGet("/feed/versions", BuildEndpoints.FeedVersionsAsync);
         project.MapGet("/operations/live", OperationProgress.Watch);

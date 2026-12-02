@@ -24,7 +24,11 @@ internal static class ConnectedSystemUpgrade
                 var input = PortalJson.Encode(new DeploymentInput(project, Guid.NewGuid(), Guid.NewGuid(), "registry/image@digest", "digest"));
                 var result = PortalJson.Encode(new DeploymentResult("existing-revision", "registry/image@digest"));
                 db.Organizations.Add(new() { Id = org, Name = "Existing", Slug = "existing" });
-                db.Projects.Add(new() { OrganizationId = org, Id = project, Name = "Existing project", BaseImage = "existing", ShellSettings = "{}" });
+                await db.SaveChangesAsync();
+                // Populate the historical schema before migrating it to the current project model.
+                var settings = "{}";
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"INSERT INTO Projects (OrganizationId, Id, Name, BaseImage, ShellSettings, Revision) VALUES ({org}, {project}, 'Existing project', 'existing', {settings}, 0)");
                 db.CloudOperations.Add(new() { Id = completed, OrganizationId = org, ConnectionId = Guid.NewGuid(), ScopeHash = "existing",
                     Kind = CloudOperationKind.Deployment, Status = CloudOperationStatus.Succeeded, Target = "existing", Actor = "existing",
                     Input = input, Result = result, RequestedUtc = DateTime.UtcNow, CompletedUtc = DateTime.UtcNow });
@@ -33,7 +37,7 @@ internal static class ConnectedSystemUpgrade
                 await db.Database.MigrateAsync();
                 var receipt = await db.CloudOperations.AsNoTracking().SingleAsync();
                 if (receipt.Id != completed || receipt.OrganizationId != org || receipt.Input != input || receipt.Result != result ||
-                    receipt.Status != CloudOperationStatus.Succeeded || !await db.Projects.AnyAsync(row => row.OrganizationId == org && row.Id == project) ||
+                    receipt.Status != CloudOperationStatus.Succeeded || !await db.Projects.AnyAsync(row => row.OrganizationId == org && row.Id == project && row.ProfilePlanId == null) ||
                     await db.HostedResourceRegistrations.AnyAsync() || await db.ServiceEnvironments.AnyAsync() || await db.LogicalServices.AnyAsync() || await db.ServicePlacements.AnyAsync())
                     throw new InvalidDataException("A legacy record changed or an unconfigured identity appeared during upgrade.");
                 Console.WriteLine("Populated database upgrade preserved its project and completed deployment; zero declared identities and placements.");

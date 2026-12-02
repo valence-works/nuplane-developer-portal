@@ -18,7 +18,7 @@ export const projectViews = [
 export type ProjectView = typeof projectViews[number]['view']
 export const resourceSections = { 'base-images': 'BaseImage', feeds: 'Feed', registries: 'Registry' } as const
 export type ResourceView = keyof typeof resourceSections
-export type WorkspaceView = typeof sections[number]['view'] | ProjectView | 'releases' | 'workshop' | 'harbor-review' | 'business-map' | 'system-configuration' | 'blueprint' | 'world' | 'marketplace' | 'access'
+export type WorkspaceView = typeof sections[number]['view'] | ProjectView | 'profile' | 'releases' | 'workshop' | 'harbor-review' | 'business-map' | 'system-configuration' | 'blueprint' | 'world' | 'marketplace' | 'access'
 export type HarborLocation = {
   facility?: string; resource?: string; registry?: string; digest?: string; publication?: string
   zoom?: number; study?: 'studies' | 'construction'; launch?: string; berthTab?: 'history'
@@ -40,7 +40,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
   const view = query.get('view')
   const defaultView = !view && !query.has('project') && !query.has('operation') ? 'world' : 'project'
   return {
-    view: view === 'business-map' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'workshop' || view === 'releases' ? view
+    view: view === 'profile' || view === 'business-map' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'workshop' || view === 'releases' ? view
       : projectViews.find(item => item.view === view)?.view ?? sections.find(section => section.view === view)?.view ?? defaultView,
     catalog: view === 'marketplace' && query.get('catalog') === 'applications' ? 'applications' : undefined,
     template: view === 'deployments' && query.get('template') === 'orchard-core' ? 'orchard-core' : undefined,

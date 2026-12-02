@@ -44,19 +44,56 @@ internal sealed class ConfiguredFeed(HttpClient client, IConfiguration configura
     public async Task VerifyAsync(string address, WorkspaceCredentials.Credential? credential, CancellationToken ct) =>
         _ = await GetContentAddressAsync(CreateSource(address, true, credential), ct);
 
+    internal sealed record SearchHit(string Id, string Version, string? Description);
+
+    public async Task<SearchHit[]> SearchAsync(string query, bool prerelease, WorkspaceResource? resource, CancellationToken ct)
+    {
+        var source = ReadSource(resource);
+        var endpoint = await ServiceAsync(source, "SearchQueryService", ct);
+        if (endpoint is null)
+            throw new NotSupportedException("This feed supports lookup by exact package ID only.");
+        var uri = new UriBuilder(endpoint) { Query = $"q={Uri.EscapeDataString(query)}&prerelease={prerelease.ToString().ToLowerInvariant()}&take=25" }.Uri;
+        // A public search service can be delegated to another host. Keep credentials at their registered origin.
+        using var response = source.IsWorkspace && uri.GetLeftPart(UriPartial.Authority) != source.Index.GetLeftPart(UriPartial.Authority)
+            ? await workspaceClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct)
+            : await SendAsync(uri, source, ct);
+        response.EnsureSuccessStatusCode();
+        using var document = await ReadJsonAsync(response, ct);
+        return document.RootElement.GetProperty("data").EnumerateArray().Take(25)
+            .Select(item => new SearchHit(item.GetProperty("id").GetString()!, item.GetProperty("version").GetString()!,
+                item.TryGetProperty("description", out var description) ? description.GetString() : null))
+            .Where(item => item.Id is { Length: > 0 and <= 100 } && item.Version is { Length: > 0 and <= 100 })
+            .Select(item => item with { Description = item.Description is { Length: > 320 } text ? text[..320] : item.Description }).ToArray();
+    }
+
     private async Task<Uri> GetContentAddressAsync(Source source, CancellationToken ct)
     {
+        var address = await ServiceAsync(source, "PackageBaseAddress", ct)
+            ?? throw new InvalidDataException("The feed has no package content endpoint.");
+        CheckOrigin(address, source);
+        return new Uri(address.AbsoluteUri.TrimEnd('/') + "/");
+    }
+
+    private async Task<Uri?> ServiceAsync(Source source, string type, CancellationToken ct)
+    {
         using var response = await SendAsync(source.Index, source, ct);
+        using var document = await ReadJsonAsync(response, ct);
+        foreach (var resource in document.RootElement.GetProperty("resources").EnumerateArray())
+        {
+            var value = resource.GetProperty("@type");
+            var types = value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().Select(e => e.GetString()) : [value.GetString()];
+            if (types.Any(entry => entry == type || entry?.StartsWith(type + "/", StringComparison.Ordinal) == true))
+                return CheckedUri(resource.GetProperty("@id").GetString()!, type);
+        }
+        return null;
+    }
+
+    private static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response, CancellationToken ct)
+    {
         using var metadata = new MemoryStream();
         await CopyAsync(response, metadata, 2 * 1024 * 1024, ct);
         metadata.Position = 0;
-        using var document = await JsonDocument.ParseAsync(metadata, cancellationToken: ct);
-        var entry = document.RootElement.GetProperty("resources").EnumerateArray().FirstOrDefault(resource =>
-            resource.GetProperty("@type").GetString() == "PackageBaseAddress/3.0.0");
-        if (entry.ValueKind == JsonValueKind.Undefined) throw new InvalidDataException("The feed has no package content endpoint.");
-        var address = CheckedUri(entry.GetProperty("@id").GetString()!, "package content endpoint");
-        CheckOrigin(address, source);
-        return new Uri(address.AbsoluteUri.TrimEnd('/') + "/");
+        return await JsonDocument.ParseAsync(metadata, cancellationToken: ct);
     }
 
     private bool CheckOrigin(Uri address, Source source)

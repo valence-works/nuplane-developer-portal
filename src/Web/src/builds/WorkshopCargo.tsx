@@ -104,9 +104,10 @@ export function useLocalBerth(base: string, token: string) {
   }
 }
 
-export function CargoYard({ base, project, selection, update, targetRef, onTargetReady, newestPublication, canLaunch, berthOccupied, launchBusy, onLaunch, releaseAction, exactSelection, publication, onChooseImage, sourceBuildLink, publicationActions }: {
+export function CargoYard({ base, project, selection, update, targetRef, onTargetReady, newestPublication, canLaunch, berthOccupied, launchBusy, onLaunch, releaseAction, exactSelection, publication, onChooseImage, sourceBuildLink, publicationActions, searchFeeds }: {
   publicationActions?: (candidate: Candidate) => ReactNode; sourceBuildLink?: (id: string) => ReactNode; exactSelection?: boolean; publication?: string; onChooseImage?: (candidate: Candidate) => void
   project: Project; selection: WorkshopSelection; update: (patch: Partial<WorkshopSelection>) => void
+  searchFeeds?: (query: string) => void
   targetRef: Ref<CargoReviewTarget | null>; onTargetReady: (digest?: string) => void
   base: string; newestPublication?: string; canLaunch: boolean; berthOccupied: boolean; launchBusy: boolean
   onLaunch: (request: LaunchDraft) => Promise<boolean>; releaseAction: (id: string) => ReactNode
@@ -213,7 +214,8 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
             </span>
           </button>
         </li>)}
-      </ul> : <p>No images match your search.</p>}
+      </ul> : <div className="grid gap-2"><p>No images match your search.</p>{searchFeeds && filter.trim() && <button className="secondary"
+        type="button" onClick={() => searchFeeds(filter.trim())}>Search package feeds for “{filter.trim()}”</button>}</div>}
       {filtered.length > pageSize && <nav aria-label="Image pages" className="flex items-center gap-3">
         <button type="button" className="secondary disabled:opacity-50" disabled={activePage === 0} onClick={() => setPage(activePage - 1)}>Previous</button>
         <span className="text-sm">Page {activePage + 1} of {Math.ceil(filtered.length / pageSize)}</span>

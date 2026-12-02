@@ -68,8 +68,12 @@ public static partial class BuildEndpoints
         ArtifactStore artifacts, ConfiguredFeed feed, CancellationToken ct)
     {
         var project = Project(http);
-        var resource = await AssignedFeedAsync(db, project, ct);
-        var source = FeedAddress(project, resource, feed);
+        var selected = request.FeedId is { } sourceId
+            ? (await ProfileFeeds.AvailableAsync(http, db, feed, ct)).SingleOrDefault(s => s.Id == sourceId)
+            : null;
+        if (request.FeedId.HasValue && selected is null) return Results.NotFound();
+        var resource = selected is null ? await AssignedFeedAsync(db, project, ct) : selected.Resource;
+        var source = selected is not null ? resource?.Address ?? feed.IndexUrl : FeedAddress(project, resource, feed);
         if (source is null) return Results.NotFound();
         if (source.Length > 512) return Results.StatusCode(503);
         var id = request.PackageId?.Trim().ToLowerInvariant();
@@ -92,13 +96,15 @@ public static partial class BuildEndpoints
         }
     }
 
-    internal static async Task<IResult> FeedVersionsAsync(string? packageId, HttpContext http, PortalDb db, ConfiguredFeed feed, CancellationToken ct)
+    internal static async Task<IResult> FeedVersionsAsync(string? packageId, Guid? feedId, HttpContext http, PortalDb db, ConfiguredFeed feed, CancellationToken ct)
     {
         var id = packageId?.Trim().ToLowerInvariant();
         if (id is null || !PackageIdPattern().IsMatch(id)) return Results.BadRequest(new { error = "Enter a valid NuGet package ID." });
         var project = Project(http);
-        var resource = await AssignedFeedAsync(db, project, ct);
-        if (FeedAddress(project, resource, feed) is null) return Results.NotFound();
+        var selected = feedId is null ? null : (await ProfileFeeds.AvailableAsync(http, db, feed, ct)).SingleOrDefault(s => s.Id == feedId);
+        if (feedId.HasValue && selected is null) return Results.NotFound();
+        var resource = selected is null ? await AssignedFeedAsync(db, project, ct) : selected.Resource;
+        if (selected is null && FeedAddress(project, resource, feed) is null) return Results.NotFound();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         try
@@ -120,7 +126,7 @@ public static partial class BuildEndpoints
         project.FeedId is { } id ? db.Resources.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == project.OrganizationId &&
             row.Id == id && row.Kind == ResourceKind.Feed, ct) : Task.FromResult<WorkspaceResource?>(null);
 
-    internal sealed record FeedPackage(string? PackageId, string? Version);
+    internal sealed record FeedPackage(string? PackageId, string? Version, Guid? FeedId = null);
 
     internal static async Task<PackageVersion?> ImportWatchedAsync(ImageProject project, WorkspaceResource resource,
         string id, string version, PortalDb db, ArtifactStore artifacts, ConfiguredFeed feed, CancellationToken ct)
@@ -207,6 +213,12 @@ public static partial class BuildEndpoints
         var project = Project(http);
         var upload = await db.Packages.FindAsync([project.OrganizationId, project.Id, package], ct);
         if (upload is null) return Results.NotFound();
+        return await QueuePlanAsync(project, upload, http, db, config, ct, project.ShellSettings, null, project.FeedId is { } id ? [id] : []);
+    }
+
+    internal static async Task<IResult> QueuePlanAsync(ImageProject project, PackageVersion upload, HttpContext http, PortalDb db,
+        IConfiguration config, CancellationToken ct, string shellSettings, ProfilePackage[]? additional, Guid[] sources)
+    {
         PublicationTarget? destination = null;
         if (project.BaseImageId.HasValue)
         {
@@ -218,8 +230,14 @@ public static partial class BuildEndpoints
         }
         var platform = config["Portal:Platform"] ?? (RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "linux/arm64" : "linux/amd64");
         var input = new OperationInput(project.OrganizationId, project.Id, Guid.NewGuid(), upload.Id, OperationKind.Plan,
-            null, upload.PackageId, upload.Version, upload.Sha512, project.BaseImage, project.ShellSettings, platform, upload.SourceFeed,
-            project.Revision, destination, project.FeedId);
+            null, upload.PackageId, upload.Version, upload.Sha512, project.BaseImage, shellSettings, platform, upload.SourceFeed,
+            project.Revision, destination, sources.Length > 0 ? sources[0] : null, AdditionalPackages: additional, AdditionalFeedIds: sources.Length > 1 ? sources[1..] : null,
+            ProjectSettingsHash: additional is null ? null : ProfileEndpoints.Hash(project.ShellSettings));
+        if (additional is not null)
+        {
+            db.Projects.Attach(project);
+            project.ProfilePlanId = input.OperationId;
+        }
         return await EnqueueAsync(input, http, db, ct);
     }
 

@@ -6,9 +6,10 @@ import { AutomaticBuildWatch } from './AutomaticBuildWatch'
 import { projectViews, viewForOperation, type ProjectView } from '../workspace/navigation'
 import { EmptyState, EntityIcon } from '../design/Primitives'
 
-export function BuildProject({ project, subject, token, view, operationId, onSelect, packageAction, releaseAction, operationLink, harborLink, projectPicker, canBuild, canPublish }: {
+export function BuildProject({ project, subject, token, view, operationId, onSelect, packageAction, editProfile, releaseAction, operationLink, harborLink, projectPicker, canBuild, canPublish }: {
   project: Project; subject: string | null; token: string; view: ProjectView | 'packages' | 'workshop'; operationId: string | null;
   onSelect: (kind: OperationKind, id: string, replace?: boolean) => void
+  editProfile: (plan?: string) => ReactNode
   packageAction: (primary: boolean) => ReactNode; releaseAction: (id: string) => ReactNode
   operationLink: (kind: OperationKind, id: string, label: string) => ReactNode
   harborLink: (operation?: Operation) => ReactNode
@@ -127,8 +128,9 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
 
   const plan = operation?.result?.plan
   const rootPackageId = operation?.rootPackageId?.toLowerCase()
-  const rootPackage = plan?.packages.find(pkg => pkg.id.toLowerCase() === rootPackageId)
-  const dependencies = plan?.packages.filter(pkg => pkg !== rootPackage) ?? []
+  const directIds = new Set(operation?.directPackageIds?.map(value => value.toLowerCase()) ?? [rootPackageId])
+  const roots = plan?.packages.filter(pkg => directIds.has(pkg.id.toLowerCase())) ?? []
+  const dependencies = plan?.packages.filter(pkg => !directIds.has(pkg.id.toLowerCase())) ?? []
   const stalePlan = Boolean(plan && (operation?.result?.projectRevision ?? 0) !== project.revision)
   const image = operation?.kind === 'Publish' ? operation.result?.image : undefined
   const registry = image?.split('/')[0]
@@ -136,6 +138,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
   if (view === 'packages') return <div className="grid min-w-0 gap-5">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div><h1>Packages</h1><p className="mt-1 text-sm text-muted wrap-anywhere">{project.name}</p></div>
+      {canBuild && editProfile()}
       {projectPicker}
     </header>
     {canBuild && <div className="workspace-columns">
@@ -233,7 +236,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
     <header className="project-heading">
       <h1 className="pb-entity-heading wrap-anywhere"><EntityIcon kind="project" size={44}/>{project.name}</h1>
       {harborLink()}
-      {!inWorkshop && activePhase.kind === 'Plan' && canBuild && packageAction(!id)}
+      {!inWorkshop && activePhase.kind === 'Plan' && canBuild && <div className="flex flex-wrap gap-2">{packageAction(!id)}</div>}
     </header>
     {inWorkshop && <ReleaseWorkshop project={project} subject={subject} base={base} token={token} releaseAction={releaseAction}
       busy={busy} submitting={submitting} observing={Boolean(operationId && !selectionReady)} operation={operation}
@@ -286,15 +289,17 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
               </li>)}
             </ul>}
           </div>}
-          {canBuild && needsExplicitBuild &&
+          {canBuild && operation?.isProfile && (needsExplicitBuild || operation.status === 'Failed') && editProfile(operation.id)}
+          {canBuild && !operation?.isProfile && needsExplicitBuild &&
             <button type="button" className="primary justify-self-start" disabled={busy}
               onClick={() => void run('Plan', () => post(`/plans/${operation.packageId}`))}>Review explicit build</button>}
-          {canBuild && operation?.status === 'Failed' && operation.kind !== 'Plan' && !needsExplicitBuild &&
+          {canBuild && !operation?.isProfile && operation?.status === 'Failed' && operation.kind !== 'Plan' && !needsExplicitBuild &&
             <button type="button" className="secondary justify-self-start" disabled={busy}
               onClick={() => void run('Plan', () => post(`/plans/${operation.packageId}`))}>Review a new plan</button>}
           {plan && id && <>
             {stalePlan && <p className="notice">Project settings changed. Review a new plan before building.</p>}
-            <h3 className="text-sm font-semibold">Image ingredients</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">Image ingredients</h3>
+              {canBuild && editProfile(id)}</div>
             <ul className="project-ingredients">
               <li>
                 <span className="project-resource-icon"><EntityIcon kind="baseImage" size={40}/></span>
@@ -303,14 +308,16 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
                   <p className="text-sm text-muted">Base image · <code>{plan.platform}</code></p>
                 </div>
               </li>
-              {rootPackage && <li>
+              {roots.map(rootPackage => <li key={rootPackage.id}>
                 <span className="project-resource-icon"><EntityIcon kind="package" size={40}/></span>
                 <div className="min-w-0 wrap-anywhere">
                   <strong>{rootPackage.id}</strong>
                   <p className="text-sm text-muted">NuGet package · <code>{rootPackage.version}</code></p>
                 </div>
-              </li>}
+              </li>)}
             </ul>
+            {operation?.shellSettings && <details className="project-details"><summary>Reviewed shell features and settings</summary>
+              <pre className="mt-2 whitespace-pre-wrap wrap-anywhere">{JSON.stringify(JSON.parse(operation.shellSettings), null, 2)}</pre></details>}
             {operation?.result?.destination && <dl className="project-destination">
               <dt>Destination</dt><dd><code className="wrap-anywhere">{operation.result.destination}</code></dd>
             </dl>}
@@ -321,7 +328,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
                   <dt className="text-sm text-muted">Base image digest</dt><dd><code className="wrap-anywhere">{plan.baseImageDigest}</code></dd>
                 </dl>}
                 {dependencies.length > 0 && <div>
-                  <h4 className="mb-1 text-sm font-semibold">Resolved {rootPackage ? 'dependencies' : 'packages'} ({dependencies.length})</h4>
+                  <h4 className="mb-1 text-sm font-semibold">Resolved {roots.length ? 'dependencies' : 'packages'} ({dependencies.length})</h4>
                   <ul className="divide-y divide-line border-y border-line">
                     {dependencies.map(pkg => <li key={pkg.id} className="flex flex-wrap justify-between gap-x-3 py-1.5 text-sm wrap-anywhere">
                       <span>{pkg.id}</span><code>{pkg.version}</code>

@@ -187,6 +187,10 @@ namespace Persistence.Migrations.SqlServer
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");
 
+                    b.Property<Guid?>("ProfilePlanId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("RegistryId")
                         .HasColumnType("uniqueidentifier");
 

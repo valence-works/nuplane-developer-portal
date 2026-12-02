@@ -20,6 +20,7 @@ import { proveConnectedSystem } from './connected-system.mjs'
 import { proveHarborContext } from './harbor-context.mjs'
 import { proveBlueprintReturn } from './blueprint-discovery.mjs'
 import { proveDistrictDiscovery } from './district-discovery.mjs'
+import { composeProfile } from './profile-composition.mjs'
 import { provePortalWorld } from './portal-world.mjs'
 import { proveHarborLaunchHistory } from './harbor-launch-history.mjs'
 import { proveWorkshopBuild } from './workshop-build.mjs'
@@ -197,6 +198,10 @@ with ZipFile(root / 'Acme.Hello.0.1.0.nupkg') as original, ZipFile(root / 'works
         if entry.filename == 'Acme.Hello.nuspec':
             data = data.replace(b'</group>', b'<dependency id="Acme.FeedOnly" version="[1.0.0]" /></group>', 1)
         package.writestr(entry, data)
+    package.writestr('elsa-package.json', '{"features":[{"id":"Acme.Hello.Hello","displayName":"Hello endpoint","extensions":{"cshellsFeatureName":"Hello"},"settings":[{"name":"Greeting","displayName":"Greeting text","jsonType":"string"}]}]}')
+with ZipFile(root / 'decisions.nupkg', 'w') as package:
+    package.writestr('Acme.Decisions.nuspec', '<package><metadata><id>Acme.Decisions</id><version>1.0.0-preview</version><authors>Test</authors><description>Profile package</description></metadata></package>')
+    package.writestr('lib/net10.0/_._', '')
 with ZipFile(root / 'feed-only.nupkg', 'w') as package:
     package.writestr('Acme.FeedOnly.nuspec', '<package><metadata><id>Acme.FeedOnly</id><version>1.0.0</version><authors>Test</authors><description>Private dependency</description></metadata></package>')
     package.writestr('lib/net10.0/_._', '')
@@ -211,6 +216,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
             package.writestr(entry, data)
 `, directory])
   const workspaceArchive = await readFile(resolve(directory, 'workspace-root.nupkg'))
+  const decisions = await readFile(resolve(directory, 'decisions.nupkg'))
   const feedOnly = await readFile(resolve(directory, 'feed-only.nupkg'))
   const watchArchives = new Map(await Promise.all(['0.1.2', '0.1.3']
     .map(async version => [version, await readFile(resolve(directory, `watch-${version}.nupkg`))])))
@@ -223,14 +229,23 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const workspaceAuth = 'Basic ' + Buffer.from('workspace-test:' + workspaceToken).toString('base64')
   let feedOrigin
   feed = createServer((request, response) => {
-    const prefix = request.url.startsWith('/workspace/') ? '/workspace' : ''
+    const prefix = ['/workspace', '/decisions'].find(path => request.url.startsWith(path + '/')) ?? ''
     if (prefix) workspaceReads++
     if (request.headers.authorization !== (prefix ? workspaceAuth : feedAuth)) {
       response.writeHead(401).end()
     } else if (request.url === prefix + '/v3/index.json') {
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
-        resources: [{ '@type': 'PackageBaseAddress/3.0.0', '@id': feedOrigin + prefix + '/packages/' }],
+        resources: [{ '@type': 'PackageBaseAddress/3.0.0', '@id': feedOrigin + prefix + '/packages/' },
+          { '@type': 'SearchQueryService', '@id': feedOrigin + prefix + '/query' }],
       }))
+    } else if (request.url.startsWith(prefix + '/query?')) {
+      const query = new URL(request.url, feedOrigin).searchParams
+      const found = prefix === '/decisions' && query.get('prerelease') === 'true' && 'acme.decisions'.includes(query.get('q').toLowerCase())
+      response.writeHead(200).end(JSON.stringify({ data: found ? [{ id: 'Acme.Decisions', version: '1.0.0-preview' }] : [] }))
+    } else if (request.url === '/decisions/packages/acme.decisions/index.json') {
+      response.writeHead(200).end(JSON.stringify({ versions: ['1.0.0-preview'] }))
+    } else if (request.url === '/decisions/packages/acme.decisions/1.0.0-preview/acme.decisions.1.0.0-preview.nupkg') {
+      response.writeHead(200).end(decisions)
     } else if (request.url === prefix + '/packages/acme.hello/index.json') {
       const body = JSON.stringify({ versions: prefix ? ['0.1.0', ...watchVersions] : ['0.1.0'] })
       const send = () => response.writeHead(200, { 'Content-Type': 'application/json' }).end(body)
@@ -484,6 +499,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.deepEqual(await projectViews.getByRole('link').allTextContents(), ['Build plan', 'Builds', 'Candidates', 'Release Workshop', 'Releases'])
   const currentProjectView = () => projectViews.locator('[aria-current="page"]').innerText()
   await developer.page.getByRole('link', { name: 'Build a new version' }).click()
+  await developer.page.getByRole('heading', { name: 'Edit profile', exact: true }).waitFor()
+  await projectNav.getByRole('link', { name: 'Packages', exact: true }).click()
   await developer.page.getByRole('heading', { name: 'Packages', exact: true }).waitFor()
   await developer.page.getByLabel('Package ID').fill('Acme.Hello')
   await developer.page.getByLabel('Version', { exact: true }).fill('0.1.0')
@@ -1086,14 +1103,29 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await checksum.waitFor()
   assert.ok(await packageRow.getByText('acme.hello', { exact: true }).isVisible())
   assert.ok(await packageRow.getByText(feedOrigin + '/workspace/v3/index.json', { exact: true }).isVisible())
-  await packageRow.getByRole('button', { name: 'Plan from package Hello endpoint, version 0.1.0' }).click()
+  assert.ok(await packageRow.getByRole('button', { name: 'Plan from package Hello endpoint, version 0.1.0' }).isVisible())
+  const secondFeed = await command(owner, resourcePath, { name: 'Decision packages', kind: 'Feed',
+    address: feedOrigin + '/decisions/v3/index.json', username: 'workspace-test', password: workspaceToken })
+  assert.equal(secondFeed.status(), 201)
+  const { id: decisionFeedId } = await secondFeed.json()
+  assert.equal((await managed.context.request.get(managed.api + '/feeds/search?q=decisions&prerelease=true&feedId=' + decisionFeedId)).status(), 404)
+  const profilePage = await owner.context.newPage()
+  try {
+    await composeProfile(profilePage, portalUrl, configured.id, directory, decisionFeedId)
+    await managed.page.goto(profilePage.url())
+  } finally { await profilePage.close() }
   const reviewed = await waitNewOperation(managed, stale)
   await waitStatus(managed, reviewed)
   const approved = await managed.context.request.get(managed.api + '/operations/' + reviewed + '/inputs')
   assert.equal(approved.status(), 200)
   const approvedFile = resolve(directory, 'offline-inputs.zip')
   await writeFile(approvedFile, await approved.body())
+  const recipe = JSON.parse(run(['unzip', '-p', approvedFile, 'recipe.json']))
+  assert.deepEqual(recipe.packages, { 'acme.hello': '0.1.0', 'acme.decisions': '1.0.0-preview' })
+  const shells = JSON.parse(run(['unzip', '-p', approvedFile, 'shells.json']))
+  assert.equal(shells.CShells.Shells.demo.Features.Hello.Greeting, 'Hello from the composed profile.')
   const evidence = JSON.parse(run(['unzip', '-p', approvedFile, 'package-sources.json']))
+  assert.equal(evidence.find(p => p.id === 'acme.decisions').source, feedOrigin + '/decisions/v3/index.json')
   const dependency = evidence.find(pkg => pkg.id === 'acme.feedonly')
   assert.equal(dependency.version, '1.0.0')
   assert.equal(dependency.source, feedOrigin + '/workspace/v3/index.json')
@@ -1117,7 +1149,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(await until(async () => {
     const response = await fetch(managedEndpoint)
     return response.ok && await response.text()
-  }, 'The workspace image did not serve the sample endpoint'), 'Hello from the Nuplane developer portal.')
+  }, 'The workspace image did not serve the sample endpoint'), 'Hello from the composed profile.')
   console.log(`${provider}: owner setup, private feed selection, project isolation, stale plan rejection, and publication to the reviewed destination passed.`)
 
   const accessPath = portalUrl + `/api/orgs/${owner.project.organizationId}/access`
@@ -1215,7 +1247,17 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     assert.equal(response.status(), 202, await response.text())
     return waitStatus(managed, (await response.json()).id)
   }
-  const planTwo = await releaseOperation('/plans/' + secondPackage)
+  await managed.page.goto(portalUrl + '?view=packages&project=' + configured.id)
+  await managed.page.getByRole('button', { name: 'Plan from package Hello endpoint, version 0.1.1' }).click()
+  const planTwo = await waitStatus(managed, await waitNewOperation(managed, null))
+  const savedProfile = await (await managed.context.request.get(managed.api + '/profile')).json()
+  assert.equal(savedProfile.profilePlanId, reviewed)
+  assert.equal(savedProfile.planId, reviewed)
+  assert.equal(savedProfile.packageIds.length, 2)
+  const staleProfile = await command(owner, new URL(managed.api + '/profile/plans').pathname, {
+    profilePlanId: null, projectRevision: savedProfile.projectRevision, packageIds: [secondPackage], shellSettings: settingsTwo,
+  })
+  assert.equal(staleProfile.status(), 409)
   const buildTwo = await releaseOperation('/builds/' + planTwo.id)
   const publishTwo = await releaseOperation('/publications/' + buildTwo.id)
   const secondDigest = publishTwo.result.digest

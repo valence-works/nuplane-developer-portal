@@ -49,8 +49,9 @@ public sealed class PlanFeedGrants(WorkspaceCredentials credentials, IConfigurat
             var signingKey = HMACSHA256.HashData(key, "nuplane/runner-feed/signing/v1"u8);
             try
             {
-                return HMACSHA256.HashData(signingKey, Encoding.UTF8.GetBytes(FormattableString.Invariant(
-                    $"v1/{input.OrganizationId:N}/{input.ProjectId:N}/{input.OperationId:N}/{input.DependencyFeedId:N}/{expiry}")));
+                var scope = FormattableString.Invariant($"v1/{input.OrganizationId:N}/{input.ProjectId:N}/{input.OperationId:N}/{input.DependencyFeedId:N}/{expiry}");
+                if (input.AdditionalFeedIds is { Length: > 0 } ids) scope += "/" + string.Join("/", ids.Select(id => id.ToString("N")));
+                return HMACSHA256.HashData(signingKey, Encoding.UTF8.GetBytes(scope));
             }
             finally { CryptographicOperations.ZeroMemory(signingKey); }
         }
