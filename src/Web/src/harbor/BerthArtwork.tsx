@@ -1,15 +1,18 @@
 import { artwork } from './harborArt'
 
 export type BerthPhase = 'empty' | 'pulling' | 'creating' | 'starting' | 'running' | 'stopping' | 'stopped' | 'failed' | 'unknown'
+  | 'created' | 'paused' | 'restarting' | 'removing' | 'exited' | 'dead' | 'unavailable'
 export type BerthObservation = { phase: BerthPhase; occupied: boolean | null }
 
 export const phaseLabels: Record<BerthPhase, string> = {
   empty: 'Empty', pulling: 'Pulling image', creating: 'Creating', starting: 'Starting',
   running: 'Running', stopping: 'Stopping', stopped: 'Stopped', failed: 'Failed', unknown: 'Unknown',
+  created: 'Created', paused: 'Paused', restarting: 'Restarting', removing: 'Removing',
+  exited: 'Exited', dead: 'Dead', unavailable: 'Target unavailable',
 }
 
 export function BerthArtwork({ phase, occupied }: BerthObservation) {
-  const active = ['pulling', 'creating', 'starting', 'stopping'].includes(phase)
+  const active = ['pulling', 'creating', 'starting', 'stopping', 'restarting', 'removing'].includes(phase)
   const running = occupied === true && phase === 'running'
   return <span className="ahr-berth" data-phase={phase} aria-hidden="true">
     <img src={artwork.berth.src} width={600} height={397} alt="" draggable={false} />
@@ -19,8 +22,8 @@ export function BerthArtwork({ phase, occupied }: BerthObservation) {
     </span>}
     {running && <><i className="ahr-power-lead" /><i className="ahr-fan" /></>}
     {(running || active) && <i className="ahr-beacon" data-active={active} />}
-    {phase === 'unknown' && <i className="ahr-alert" data-stale>?</i>}
-    {phase === 'failed' && <i className="ahr-alert">!</i>}
+    {(phase === 'unknown' || phase === 'unavailable') && <i className="ahr-alert" data-stale>?</i>}
+    {(phase === 'failed' || phase === 'dead' || phase === 'exited') && <i className="ahr-alert">!</i>}
   </span>
 }
 

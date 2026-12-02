@@ -113,11 +113,16 @@ export function HarborArtReview({ project, projects = [], berth, onOpenWorkbench
 
 function berthDescription(observation: BerthObservation, supplied: boolean) {
   if (!supplied) return 'This review has no runtime observation for the selected project. Occupancy is unknown.'
+  if (observation.phase === 'unavailable') return 'This execution target is unavailable. Current occupancy cannot be confirmed.'
   if (observation.phase === 'unknown') {
-    if (observation.occupied === true) return 'The runtime is unavailable. The last observed container is shown.'
-    if (observation.occupied === false) return 'The runtime is unavailable. The last observed pad was vacant.'
-    return 'The runtime is unavailable. Occupancy is unknown.'
+    if (observation.occupied === true) return 'Current state is unknown. The last observed container is shown.'
+    if (observation.occupied === false) return 'Current state is unknown. The last observed pad was vacant.'
+    return 'The runtime has not confirmed the current state or occupancy.'
   }
+  if (observation.phase === 'paused') return 'Docker reports the container is paused.'
+  if (observation.phase === 'created') return 'Docker created the container. Running has not been observed.'
+  if (observation.phase === 'dead') return 'Docker reports a dead container. Inspect the retained runtime diagnostics.'
+  if (observation.phase === 'exited') return 'The container process exited. Inspect the recorded exit status and logs.'
   if (observation.phase === 'running') return 'The runtime reports a running container. Application readiness has a separate observation.'
   if (observation.phase === 'stopped') return 'The runtime reports a stopped container. Check occupancy for whether the instance still exists.'
   if (observation.occupied === true) return 'An identified container is present on the pad.'

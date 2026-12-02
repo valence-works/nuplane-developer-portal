@@ -27,11 +27,11 @@ export const artwork = {
 // Footprints indicate proposed tile occupancy for future layout, without reserving real resources.
 export const sites = [
   { id: 'supply', title: 'Supply depot', type: 'NuGet feed', x: 13, y: 29, width: 12, tiles: [2, 2] },
-  { id: 'archive', title: 'Archive', type: 'Database service', x: 39, y: 26, width: 13, tiles: [2, 2] },
-  { id: 'runner', title: 'Runner house', type: 'Compute capacity', x: 57, y: 30, width: 12, tiles: [2, 2] },
-  { id: 'secondWorkshop', title: 'Sage workshop', type: 'Project', x: 80, y: 49, width: 21, tiles: [3, 3] },
-  { id: 'workshop', title: 'Workshop', type: 'Project', x: 31, y: 55, width: 24, tiles: [3, 3] },
-  { id: 'yard', title: 'Cargo Yard', type: 'Container registry', x: 68, y: 66, width: 21, tiles: [4, 3] },
+  { id: 'archive', title: 'Archive', type: 'Database service', x: 44, y: 24, width: 13, tiles: [2, 2] },
+  { id: 'runner', title: 'Runner house', type: 'Compute capacity', x: 62, y: 29, width: 12, tiles: [2, 2] },
+  { id: 'secondWorkshop', title: 'Sage workshop', type: 'Project', x: 84, y: 48, width: 21, tiles: [3, 3] },
+  { id: 'workshop', title: 'Workshop', type: 'Project', x: 29, y: 55, width: 23, tiles: [3, 3] },
+  { id: 'yard', title: 'Cargo Yard', type: 'Container registry', x: 67, y: 69, width: 20, tiles: [4, 3] },
   { id: 'dock', title: 'Loading Dock', type: 'Package intake', x: 14, y: 76, width: 20, tiles: [3, 2] },
   { id: 'berth', title: 'Service Berth', type: 'Container runtime', x: 48, y: 84, width: 27, tiles: [3, 2] },
 ] as const
