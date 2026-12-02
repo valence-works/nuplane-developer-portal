@@ -42,15 +42,20 @@ internal static partial class CloudEndpoints
         object? observation = null;
         if (connection is not null && target is not null)
         {
+            var successful = query.Where(row => row.ConnectionId == connection.Id && row.ScopeHash == connection.ScopeHash &&
+                row.Target == target.ResourceId && row.Status == CloudOperationStatus.Succeeded).Select(row => new { row.Id, row.Result });
+            var before = await successful.FirstOrDefaultAsync(ct);
             var live = await ObserveAsync(connection, observers, ct);
+            var observedUtc = clock.GetUtcNow();
             var identified = live.State is "Serving" or "NotReady" && live.Revision is not null && live.Image is not null;
-            var baseline = identified ? await query.FirstOrDefaultAsync(row => row.ConnectionId == connection.Id &&
-                row.ScopeHash == connection.ScopeHash && row.Target == target.ResourceId && row.Status == CloudOperationStatus.Succeeded, ct) : null;
-            var expected = baseline?.Result is { } result ? PortalJson.Decode<DeploymentResult>(result) : null;
+            // A worker can record a new success while ARM is answering. Only compare against a
+            // successful deployment that stayed current throughout the provider observation.
+            var after = before?.Result is not null && identified ? await successful.FirstOrDefaultAsync(ct) : null;
+            var expected = before?.Result is { } result && before.Equals(after) ? PortalJson.Decode<DeploymentResult>(result) : null;
             observation = new { live.State, live.Revision, live.Image, live.Health,
                 Endpoint = live.State == "Serving" && Uri.TryCreate(live.Endpoint, UriKind.Absolute, out var url) &&
                     url.Scheme == "https" && url.UserInfo.Length == 0 ? live.Endpoint : null,
-                live.Detail, ObservedUtc = clock.GetUtcNow(),
+                live.Detail, ObservedUtc = observedUtc,
                 CanReview = CanReview(live),
                 Drift = expected is null ? (bool?)null : live.Revision != expected.Revision || live.Image != expected.Image };
         }
