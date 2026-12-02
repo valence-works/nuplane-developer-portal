@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "http-history",
+  "version": "1.0.0",
+  "name": "HTTP availability monitor",
+  "artifact": "docker.io/library/python",
+  "images": {
+    "linux/amd64": "sha256:d76f585fb0d5107dd47143da5e61554fd9cae656a30f3470f815cb8475769b6a",
+    "linux/arm64": "sha256:9cf2fdca7b3dd6082fd160ff5b8664f108c7441e200018a36554b2e8028f45df"
+  },
+  "requires": ["AnonymousHttpEndpoint", "PersistentVolume"],
+  "provides": ["HttpAvailabilityHistory"],
+  "binding": "GetStatusOnly",
+  "lifecycle": "RetainHistory",
+  "secretReferences": []
+}

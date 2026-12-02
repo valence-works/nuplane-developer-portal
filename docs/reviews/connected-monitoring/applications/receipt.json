@@ -1,0 +1,20 @@
+{
+  "platform": "linux/arm64",
+  "orchardPlatform": "linux/amd64",
+  "images": {
+    "postgres": "postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9",
+    "orchard": "orchardproject/orchardcore-cms-linux@sha256:e07ef83b08db727bcfb024b9ed5a1f3650c0146835498a29206fa5a0c89756d2",
+    "kuma": "louislam/uptime-kuma@sha256:40531fec1d263ba23e07325de2fe32a21a9631e058e2393de9afd5f92a0dacc7",
+    "relay": "docker.io/library/python@sha256:9cf2fdca7b3dd6082fd160ff5b8664f108c7441e200018a36554b2e8028f45df"
+  },
+  "tables": 16,
+  "heartbeatIds": {
+    "up": 1,
+    "down": 2,
+    "recovered": 3,
+    "reopened": 4
+  },
+  "kumaConfiguration": "upstream dashboard",
+  "kumaDatabase": "SQLite",
+  "appDatabase": "PostgreSQL"
+}
