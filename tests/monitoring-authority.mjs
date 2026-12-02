@@ -84,7 +84,9 @@ class Handler(BaseHTTPRequestHandler):
         print(json.dumps(dict(method=self.command, path=self.path, status=code,
                               control=self.headers.get("User-Agent") == "Packboat-count-control")), flush=True)
 
-ThreadingHTTPServer(("0.0.0.0", int(sys.argv[1])), Handler).serve_forever()
+server = ThreadingHTTPServer(("0.0.0.0", int(sys.argv[1])), Handler)
+print(json.dumps(dict(listening=True)), flush=True)
+server.serve_forever()
 `)
     await writeFile(join(folder,'Dockerfile'), 'FROM ' + plan.template.image + '\nCOPY server.py /server.py\nENTRYPOINT ' +
       JSON.stringify(['python','-IBu','/server.py',String(port),path]) + '\n')
@@ -94,8 +96,11 @@ ThreadingHTTPServer(("0.0.0.0", int(sys.argv[1])), Handler).serve_forever()
     docker('push',tag)
     return {...externalDraft,reference,containerPort:port,appPath:path}
   }
-  function accessLog(id) {
+  function counterLog(id) {
     return docker('logs',id).split('\n').filter(Boolean).map(line => JSON.parse(line))
+  }
+  function accessLog(id) {
+    return counterLog(id).filter(entry => !entry.listening)
   }
 
   try {
@@ -188,7 +193,9 @@ ThreadingHTTPServer(("0.0.0.0", int(sys.argv[1])), Handler).serve_forever()
       assert.equal(replacement.launch.containerPort,installed.plan.endpoint.port)
       assert.equal(replacement.launch.appPath,path)
       // Verify a live listener at exactly the approved port and route before releasing the held response.
-      const positive = await fetch('http://127.0.0.1:' + replacement.hostPort + path,{headers:{'User-Agent':'Packboat-count-control'}})
+      await until(() => counterLog(replacement.containerId).some(entry => entry.listening),'Replacement did not listen on the reviewed port',15000)
+      const positive = await fetch('http://127.0.0.1:' + replacement.hostPort + path,{
+        headers:{'User-Agent':'Packboat-count-control',Connection:'close'},signal:AbortSignal.timeout(10000)})
       assert.equal(positive.status,200)
       await positive.arrayBuffer()
       const control = {method:'GET',path,status:200,control:true}
