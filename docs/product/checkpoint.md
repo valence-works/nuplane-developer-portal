@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Independent host capability · 2 December 2026
+
+The first P1 host proof built two separate images through Packboat and compared the package hashes in both plans with the assemblies serving requests. A custom CShells host and an Elsa 3.9 workflow host activated separate versions of the same logical resource ID under two tenants. Both retained their active data after container replacement. This qualifies the shared Aster.Core prototype for these two host configurations. The two-business-portal pilot remains open. [Source, image IDs and runtime receipt](../cross-host-capability.md) · [Host decision](decisions/0001-independent-hosts.md) · [Pilot #54](https://github.com/valence-works/packboat/issues/54)
+
 ## Connected Harbor foundations · 2 December 2026
 
 **Release scope.** From the [previous hosted baseline](https://github.com/valence-works/packboat/commit/c5f6a31e9862f3086c762b4ed9825b1097c7f099) to [release `7079166`](https://github.com/valence-works/packboat/commit/7079166fd8713ffafb081115c1667a06ad453069), the implementation delivered the six P0 issues under [The Connected Harbor](https://github.com/valence-works/packboat/milestone/2).
