@@ -187,6 +187,7 @@
 @container (max-width: 590px) {
   .ahr-studies ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ahr-site:not(:focus-visible, :hover, [aria-pressed='true']) .ahr-site-label { display: none; }
+  .ahr-site[data-site='berth'] .ahr-site-label { max-width: none; flex-direction: column; gap: 2px; }
   .ahr-inspector { gap: 10px 20px; }
   .ahr-inspector-title { flex-basis: 100%; }
 }
