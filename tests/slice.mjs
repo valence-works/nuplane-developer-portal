@@ -16,6 +16,7 @@ import { proveExternalImage } from './external-image.mjs'
 import { proveHostedBerth } from './hosted-berth.mjs'
 import { checkBusinessMap } from './business-map.mjs'
 import { checkDeploymentPreviewBrowser } from './deployment-preview-browser.mjs'
+import { checkDeploymentPreviewApi } from './deployment-preview-api.mjs'
 import { checkSystemManagement } from './system-management.mjs'
 import { proveConnectedSystem } from './connected-system.mjs'
 import { proveHarborContext } from './harbor-context.mjs'
@@ -1405,6 +1406,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     docker, container, publishedPort, initialImage: managedImage, initialContainer: managedSample, initialPublication: managedPublish, initialProjectApi: managed.api, localImages })
   const systemFixture = await proveConnectedSystem({ owner, developer, outsider: contoso, portalUrl, directory, hosted })
   await checkBusinessMap(systemFixture)
+  await checkDeploymentPreviewApi(systemFixture)
   await checkSystemManagement(systemFixture)
   await checkDeploymentPreviewBrowser(systemFixture)
   await stop(registryWorker, 'SIGTERM')
