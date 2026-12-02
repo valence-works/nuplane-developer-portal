@@ -13,12 +13,17 @@ export type HostedOperation = {
   revision: string | null; error: string | null; requestedUtc: string; completedUtc: string | null
 }
 type Inventory = { target: HostedTarget | null; operations: HostedOperation[]; observation: HostedObservation | null }
-type Snapshot = { root: string; requestedOperation?: string; inventory?: Inventory; lastObserved?: HostedObservation; error?: string }
+type Snapshot = { root: string; requestedOperation?: string; inventory?: Inventory; lastObserved?: HostedObservation; error?: string; retryable?: boolean }
 export type HostedReview = { id: string; connectionId: string; publicationId: string; image: string; digest: string; target: HostedTarget; previousRevision: string; ticket: string }
 export type DeploymentCandidate = { id: string; image: string }
 
 export const describeCloudError = (reason: unknown) => reason instanceof Error ? reason.message : 'The hosted deployment service is unavailable.'
 const privateFailure = (reason: unknown) => reason instanceof HttpError && [401, 403, 404].includes(reason.status)
+
+export function readHostedDeployments(root: string, operation?: string, signal?: AbortSignal) {
+  const query = operation ? '?' + new URLSearchParams({ operation }) : ''
+  return request<Inventory>(root + '/deployments' + query, { signal })
+}
 
 export function useHostedDeployments(root: string, owner: boolean, watching: boolean, operation?: string) {
   const [snapshot, setSnapshot] = useState<Snapshot>()
@@ -28,10 +33,9 @@ export function useHostedDeployments(root: string, owner: boolean, watching: boo
     if (!owner) { setSnapshot(undefined); return }
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
-    const url = root + '/deployments' + (operation ? '?' + new URLSearchParams({ operation }) : '')
     async function read() {
       try {
-        const inventory = await request<Inventory>(url, { signal: controller.signal })
+        const inventory = await readHostedDeployments(root, operation, controller.signal)
         if (controller.signal.aborted) return
         setSnapshot(previous => {
           const priorTarget = previous?.inventory?.target
@@ -45,7 +49,7 @@ export function useHostedDeployments(root: string, owner: boolean, watching: boo
       } catch (reason) {
         if (controller.signal.aborted) return
         const denied = privateFailure(reason)
-        setSnapshot(previous => ({ ...(previous?.root === root && !denied ? previous : {}), root, requestedOperation: operation, error: describeCloudError(reason) }))
+        setSnapshot(previous => ({ ...(previous?.root === root && !denied ? previous : {}), root, error: describeCloudError(reason), retryable: !denied }))
         if (watching && !denied) timer = setTimeout(read, 5000)
       }
     }
@@ -53,7 +57,7 @@ export function useHostedDeployments(root: string, owner: boolean, watching: boo
     return () => { controller.abort(); clearTimeout(timer) }
   }, [root, owner, operation, watching, generation])
   const current = owner && snapshot?.root === root ? snapshot : undefined
-  return { inventory: current?.inventory, lastObserved: current?.lastObserved, error: current?.error,
+  return { inventory: current?.inventory, lastObserved: current?.lastObserved, error: current?.error, canRetry: current?.retryable === true,
     lookupPending: !current || current.requestedOperation !== operation, refresh }
 }
 export type HostedDeployments = ReturnType<typeof useHostedDeployments>

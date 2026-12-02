@@ -19,6 +19,7 @@ internal static class HostedPortal
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IHostedBerthObserver>();
+                services.AddHttpContextAccessor();
                 services.AddHttpClient<FixtureHostedTarget>();
                 services.AddSingleton<IHostedBerthObserver>(services => services.GetRequiredService<FixtureHostedTarget>());
             });

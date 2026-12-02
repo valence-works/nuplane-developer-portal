@@ -3,13 +3,15 @@ using System.Net.Http.Json;
 using Nuplane.Portal.Persistence;
 using Nuplane.Portal.Worker;
 
-internal sealed class FixtureHostedTarget(HttpClient http, IConfiguration config) : IHostedBerthObserver
+internal sealed class FixtureHostedTarget(HttpClient http, IConfiguration config, IHttpContextAccessor? context = null) : IHostedBerthObserver
 {
     public string Provider => "azure";
 
     public async Task<HostedObservation> ObserveAsync(CloudConnection connection, CancellationToken ct)
     {
         using var request = Request(HttpMethod.Get, connection, "observation");
+        const string hold = "X-Packboat-Fixture-Hold";
+        if (context?.HttpContext?.Request.Headers[hold].ToString() == "1") request.Headers.Add(hold, "1");
         using var result = await http.SendAsync(request, ct);
         result.EnsureSuccessStatusCode();
         return await result.Content.ReadFromJsonAsync<HostedObservation>(ct) ?? throw new InvalidDataException("Missing fixture observation.");

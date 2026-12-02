@@ -4,6 +4,37 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { createHostedTarget } from './hosted-target.mjs'
 
+// Forward the real request and lose only its acknowledgement on the browser leg.
+async function confirmWithoutAcknowledgement(page, api, reviewId, confirm) {
+  const acknowledgement = Promise.withResolvers()
+  let upstream
+  const intercept = async route => {
+    if (route.request().method() !== 'POST' || upstream) return route.continue()
+    upstream = await route.fetch()
+    await acknowledgement.promise
+    await route.abort('connectionreset')
+  }
+  await page.route(api, intercept)
+  try {
+    await confirm.click()
+    await page.getByText('Confirming deployment…', { exact: true }).waitFor()
+    const lookupUrl = api + '?operation=' + reviewId
+    const receipt = page.waitForResponse(item => item.url() === lookupUrl && item.request().method() === 'GET')
+    const lost = page.waitForEvent('requestfailed', { predicate: req => req.url() === api && req.method() === 'POST' })
+    acknowledgement.resolve()
+    const [lookup] = await Promise.all([receipt, lost])
+    assert.equal(upstream.status(), 202)
+    const accepted = await upstream.json()
+    assert.deepEqual(accepted, { id: reviewId })
+    assert.equal(lookup.status(), 200)
+    assert.ok((await lookup.json()).operations.some(op => op.id === reviewId))
+    return accepted
+  } finally {
+    acknowledgement.resolve()
+    await page.unroute(api, intercept)
+  }
+}
+
 export async function proveHostedBerth(args) {
   const { owner, developer, outsider, portalUrl, baseImage, fixture, until, directory, waitStatus, localImages } = args
   const target = await createHostedTarget(args)
@@ -100,10 +131,21 @@ export async function proveHostedBerth(args) {
     await memberPage.getByRole('region', { name: 'Cargo Yard', exact: true }).waitFor()
     assert.equal(await memberPage.getByRole('link', { name: 'Review hosted deployment' }).count(), 0)
 
+    await page.route(api, route => route.fulfill({ status: 503 }), { times: 1 })
+    await page.goto(cargo)
+    await page.getByRole('button', { name: 'Retry hosted target' }).click()
+    await page.getByRole('link', { name: 'Review hosted deployment' }).waitFor()
     const obsolete = await openReview()
     assert.deepEqual(target.calls, [])
     assert.deepEqual(mutating, [])
-    await target.externalRoll()
+    const heldHeaders = { 'X-Packboat-Fixture-Hold': '1' }
+    const ingress = target.holdRead()
+    const oldResponse = target.readEndpoint(target.endpoint, heldHeaders)
+    try {
+      await ingress.arrived()
+      await target.externalRoll()
+    } finally { ingress.resume() }
+    assert.deepEqual(await oldResponse, { status: 200, revision: obsolete.previousRevision, body: 'Hello from the Nuplane developer portal.' })
     assert.notEqual(obsolete.previousRevision, target.revision)
     assert.equal((await post(owner, api, obsolete)).status(), 409)
     assert.deepEqual((await snapshot()).operations, [])
@@ -117,7 +159,11 @@ export async function proveHostedBerth(args) {
     const confirm = scope.getByRole('button', { name: 'Confirm hosted deployment' })
     await confirm.scrollIntoViewIfNeeded()
     await page.screenshot({ path: resolve(directory, 'hosted-berth-review.png') })
-    const accepted = await clickPost(confirm, '', 202)
+    const accepted = await confirmWithoutAcknowledgement(page, api, review.id, confirm)
+    await details.getByText(accepted.id, { exact: true }).waitFor()
+    assert.equal(new URL(page.url()).searchParams.get('operation'), review.id)
+    assert.deepEqual(mutating, [api])
+    assert.equal((await snapshot()).operations.length, 1)
     const served = await finish(accepted.id, 'Succeeded')
     assert.equal(served.image, image)
     assert.equal(served.publicationId, publish.id)
@@ -125,7 +171,6 @@ export async function proveHostedBerth(args) {
     assert.equal(served.revision, target.revision)
     assert.equal(target.calls.length, 1)
     assert.equal(target.calls[0].operation, accepted.id)
-    assert.equal((await json(await post(owner, api, review), 202)).id, accepted.id)
     const observed = (await snapshot()).observation
     assert.equal(observed.state, 'Serving')
     assert.equal(observed.health, 'Healthy')
@@ -177,12 +222,27 @@ export async function proveHostedBerth(args) {
     await details.getByText(accepted.id, { exact: true }).waitFor()
     page.off('request', watchWrites)
     assert.deepEqual(blueprintWrites, [])
-    await page.goto(cargo)
+    const absent = new URL(record)
+    const missingId = randomUUID()
+    absent.searchParams.set('operation', missingId)
+    await page.goto(absent.href)
+    const unavailable = scope.getByText('This deployment operation is unavailable in this project.', { exact: true })
+    await unavailable.waitFor()
+    await page.route(api + '?operation=' + missingId, route => route.fulfill({ status: 503 }), { times: 1 })
+    const refresh = scope.getByRole('button', { name: 'Refresh hosted target' })
+    await refresh.click()
+    await scope.getByText('Could not check the selected deployment operation. Refresh the hosted target to retry.').waitFor()
+    assert.equal(await unavailable.count(), 0)
+    await scope.getByRole('navigation', { name: 'Hosted deployment history' })
+      .getByRole('link', { name: 'Succeeded · ' + served.revision }).waitFor()
+    await refresh.click()
+    await unavailable.waitFor()
     await page.goto(record)
     await details.getByText(accepted.id, { exact: true }).waitFor()
     assert.equal(target.calls.length, 1)
     assert.deepEqual(mutating, [api])
     assert.equal((await snapshot()).operations.length, 1)
+    assert.equal((await json(await post(owner, api, review), 202)).id, accepted.id)
 
     target.setOffline(true)
     assert.equal((await snapshot()).observation.state, 'Unavailable')
@@ -212,11 +272,34 @@ export async function proveHostedBerth(args) {
     await target.failRevision()
     assert.equal((await post(owner, api, recovery)).status(), 409)
     assert.equal(target.calls.length, 2)
-    await openReview()
-    const replacement = await clickPost(confirm, '', 202)
-    const recovered = await finish(replacement.id, 'Succeeded')
+    const finalReview = await openReview()
+    assert.equal((await snapshot()).observation.drift, true)
+    // Wait for the new container to be healthy before delaying the provider read.
+    // The overlap spans just the worker's durable commit, inside the portal's observation timeout.
+    const transition = target.holdDeployment()
+    const reading = target.holdRead()
+    let past, recovered
+    try {
+      const replacement = await clickPost(confirm, '', 202)
+      await transition.arrived()
+      past = owner.context.request.get(api, { headers: heldHeaders })
+      await reading.arrived()
+      transition.resume()
+      recovered = await finish(replacement.id, 'Succeeded')
+    } finally {
+      transition.resume()
+      reading.resume()
+    }
+    const old = (await json(await past)).observation
+    assert.equal(old.state, 'NotReady')
+    assert.equal(old.image, args.initialImage)
+    assert.equal(old.revision, finalReview.previousRevision)
+    assert.equal(old.drift, null)
     assert.equal(recovered.revision, target.revision)
-    assert.equal((await snapshot()).observation.state, 'Serving')
+    const fresh = (await snapshot()).observation
+    assert.equal(fresh.state, 'Serving')
+    assert.equal(fresh.revision, recovered.revision)
+    assert.equal(fresh.drift, false)
     await scope.getByRole('link', { name: 'GET /demo/hello', exact: true }).waitFor()
     assert.equal((await target.readEndpoint(appUrl)).revision, recovered.revision)
     assert.equal(target.calls.length, 3)

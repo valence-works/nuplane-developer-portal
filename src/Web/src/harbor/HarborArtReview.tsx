@@ -155,6 +155,10 @@ export function HarborArtReview({ organization, token, project, workshopLayout, 
       selected?.placement.id === 'berth-0' ? <HarborRuntimeInspector key={project.id} projectName={project.name} base={base} runtime={runtime}
       observed={observed} onWorkshop={() => navigate(workbench('workshop'))} {...historyProps}/> :
       selected?.placement.kind === 'yard' ? <aside className="pb-inspector harbor-inspector harbor-cargo" aria-label="Cargo Yard inspector">
+        {hosted.canRetry && <div className="harbor-feedback">
+          <p role="status">The hosted deployment target could not be read.</p>
+          <button type="button" className="secondary" onClick={hosted.refresh}>Retry hosted target</button>
+        </div>}
         {runtime.actionError && <p role="alert" className="harbor-feedback">{runtime.actionError}</p>}
         {runtime.error && <p role="status" className="harbor-feedback">The Berth observation is unavailable. {runtime.error}</p>}
         {runtime.state?.enabled && runtime.state.canManage && !runtime.state.canLaunchHere &&
