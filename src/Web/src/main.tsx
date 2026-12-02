@@ -107,6 +107,13 @@ function App() {
 
   const resourceView = view in resourceSections ? view as ResourceView : undefined
   const resourceLabel = resourceView && sections.find(item => item.view === resourceView)!.label
+  if (organization && project && view === 'harbor-review') return <main className="harbor-world">
+    <Suspense fallback={<p role="status">Loading Harbor review…</p>}>
+      <ProjectHarborReview key={project.id} project={project} projects={organizationProjects} organizationName={organization.name} token={session.csrfToken}
+        navigate={navigate} />
+    </Suspense>
+  </main>
+
   return <WorkspaceShell session={session} organization={organization} organizations={organizations} projects={organizationProjects}
     project={project} route={route} navigate={navigate}>
     {view === 'access' ? <div className="grid max-w-3xl gap-5">
@@ -114,10 +121,6 @@ function App() {
       <OrganizationSetup key={organization?.id} session={session} organization={organization}
         onMembershipChanged={() => setMembershipRevision(value => value + 1)} />
     </div> : !organization ? <p>Your account has no organization memberships.</p>
-    : project && view === 'harbor-review' ? <Suspense fallback={<p role="status">Loading Harbor review…</p>}>
-      <ProjectHarborReview key={project.id} project={project} projects={organizationProjects} token={session.csrfToken}
-        onOpenWorkbench={id => navigate({ organization: organization.id, project: id, view: 'project' })} />
-    </Suspense>
     : project && view === 'releases' ? <ProjectReleases key={project.id} project={project} token={session.csrfToken}
       owner={owner} selectedId={route.operation} onSelect={operation => navigate({ ...route, view: 'releases', operation })}
       back={<WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink>} />

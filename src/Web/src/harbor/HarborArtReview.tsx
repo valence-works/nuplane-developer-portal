@@ -1,112 +1,184 @@
-import { useId, useState } from 'react'
-import { artwork, sites, type SiteId } from './harborArt'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { artwork, districts, sites, type SiteId } from './harborArt'
 import { BerthArtwork, type BerthObservation, phaseLabels, stateStudies } from './BerthArtwork'
 import './harbor-review.css'
+import './world-shell.css'
 
 type HarborProject = { id: string; name: string }
+type Scale = 'harbor' | 'district' | 'facility'
+type District = typeof districts[number]['id']
 
 export interface HarborArtReviewProps {
   project: HarborProject
   projects?: HarborProject[]
+  organizationName: string
   berth?: BerthObservation
-  onOpenWorkbench?: (projectId: string) => void
+  image?: string
+  registry?: string | null
+  published?: number
+  onOpenWorkbench: (projectId: string) => void
+  onOpenResource: (view: 'packages' | 'releases' | 'workshop') => void
 }
 
 const unknown: BerthObservation = { phase: 'unknown', occupied: null }
-
-const conceptNotes: Record<SiteId, string> = {
-  workshop: '',
-  secondWorkshop: 'The sage roof marks the second project location in this layout.',
-  berth: '',
-  dock: 'Parcels, the handcart and the small davit mark the package intake.',
-  yard: 'The cobalt stacks represent registry inventory in aggregate. Inventory quantities are outside this review.',
-  supply: 'Parcel shelves and the arched delivery door identify the proposed feed facility.',
-  archive: 'The paired tanks distinguish the proposed database landmark from storage and compute.',
-  runner: 'Exhaust fans and the roof vent identify the proposed compute building.',
+const conceptNotes: Partial<Record<SiteId, string>> = {
+  secondWorkshop: 'A second workshop site is reserved for another project.',
+  supply: 'Proposed location for a package feed.',
+  archive: 'Proposed location for a database service.',
+  runner: 'Proposed location for build capacity.',
 }
 
-export function HarborArtReview({ project, projects = [], berth, onOpenWorkbench }: HarborArtReviewProps) {
-  const [view, setView] = useState<'scene' | 'studies'>('scene')
-  const [selection, select] = useState<SiteId>('workshop')
-  const [zoom, setZoom] = useState(false)
-  const [labels, setLabels] = useState(true)
-  const selectId = useId()
-  const inspectorId = useId()
-  const selected = sites.find(site => site.id === selection)!
-  const secondProject = projects.find(other => other.id !== project.id)
-  const observed = berth ?? unknown
-  const selectedProject = selection === 'workshop' ? project : selection === 'secondWorkshop' ? secondProject : undefined
-  const selectedBerth = selection === 'berth'
-  const context = selectedProject ? 'Linked project' : selectedBerth ? 'Runtime observation' : 'Concept placement'
-  const detail = selectedProject ? selectedProject.id : selectedBerth ? phaseLabels[observed.phase] : 'Design study'
-  const description = selectedProject ? 'This workshop represents a project in your workspace.'
-    : selectedBerth ? berthDescription(observed, Boolean(berth)) : conceptNotes[selection]
+function initialCamera() {
+  const params = new URLSearchParams(location.search)
+  const site = sites.find(item => item.id === params.get('facility'))
+  const district = site?.district ?? districts.find(item => item.id === params.get('district'))?.id
+  const requested = params.get('scale')
+  const scale: Scale = site && requested === 'facility' ? 'facility' : district && requested === 'district' ? 'district' : 'harbor'
+  return { site: site?.id, district, scale }
+}
 
-  function siteName(site: typeof sites[number]) {
-    if (site.id === 'workshop') return project.name
-    if (site.id === 'secondWorkshop' && secondProject) return secondProject.name
-    return site.title
+export function HarborArtReview({ project, projects = [], organizationName, berth, image, registry, published, onOpenWorkbench, onOpenResource }: HarborArtReviewProps) {
+  const [view, setView] = useState<'scene' | 'studies'>('scene')
+  const [initial] = useState(initialCamera)
+  const [selection, select] = useState<SiteId | undefined>(initial.site)
+  const [district, setDistrict] = useState<District | undefined>(initial.district)
+  const [scale, setScale] = useState<Scale>(initial.scale)
+  const frame = useRef<HTMLDivElement>(null)
+  const map = useRef<HTMLDivElement>(null)
+  const inspector = useId()
+  const site = sites.find(item => item.id === selection)
+  const area = districts.find(item => item.id === district)
+  const second = projects.find(other => other.id !== project.id)
+  const observed = berth ?? unknown
+  const linkedProject = selection === 'workshop' ? project : selection === 'secondWorkshop' ? second : undefined
+
+  function siteName(item: typeof sites[number]) {
+    if (item.id === 'workshop') return project.name
+    if (item.id === 'secondWorkshop' && second) return second.name
+    return item.title
   }
 
-  return <section className="ahr" aria-label="Artisan Harbor visual review">
-    <header className="ahr-header">
-      <div>
-        <p className="ahr-eyebrow">Visual review</p>
-        <h2>Artisan Harbor</h2>
-      </div>
-      <div className="ahr-switcher" role="group" aria-label="Review view">
-        <button type="button" onClick={() => setView('scene')} aria-pressed={view === 'scene'}>Harbor</button>
-        <button type="button" onClick={() => setView('studies')} aria-pressed={view === 'studies'}>Berth studies</button>
-      </div>
+  function focusDistrict(id: District | undefined) {
+    setDistrict(id)
+    select(undefined)
+    setScale(id ? 'district' : 'harbor')
+  }
+
+  function choose(id: SiteId, closeUp = false) {
+    const next = sites.find(item => item.id === id)!
+    select(id)
+    setDistrict(next.district)
+    if (closeUp) setScale('facility')
+  }
+
+  useEffect(() => {
+    const url = new URL(location.href)
+    if (url.searchParams.get('view') !== 'harbor-review') return
+    if (selection) url.searchParams.set('facility', selection)
+    else url.searchParams.delete('facility')
+    if (district && scale !== 'harbor') url.searchParams.set('district', district)
+    else url.searchParams.delete('district')
+    if (scale === 'harbor') url.searchParams.delete('scale')
+    else url.searchParams.set('scale', scale)
+    if (url.href !== location.href) history.replaceState(history.state, '', url)
+  }, [selection, district, scale])
+
+  useLayoutEffect(() => {
+    const viewport = frame.current
+    const stage = map.current
+    if (!viewport || !stage || view !== 'scene') return
+    function center() {
+      if (!viewport || !stage) return
+      let x = 50, y = 50
+      if (scale === 'facility' && site) {
+        const asset = artwork[site.id]
+        x = site.x
+        y = site.y - (asset.height / asset.width) * site.width * (artwork.quay.width / artwork.quay.height) / 2
+      } else if (scale === 'district' && area) { x = area.x; y = area.y }
+      viewport.scrollTo({ left: stage.offsetWidth * x / 100 - viewport.clientWidth / 2, top: stage.offsetHeight * y / 100 - viewport.clientHeight / 2 })
+    }
+    center()
+    const resize = new ResizeObserver(center)
+    resize.observe(viewport)
+    return () => resize.disconnect()
+  }, [view, scale, area, site])
+
+  const selectedBerth = site?.id === 'berth'
+  const selectedYard = site?.id === 'yard'
+  const selectedDock = site?.id === 'dock'
+  const context = linkedProject ? 'Project' : selectedBerth ? 'Runtime observation' : selectedYard && registry ? 'Registry' : selectedDock ? 'Package intake' : 'Concept placement'
+  const detail = linkedProject?.id ?? (selectedBerth ? phaseLabels[observed.phase] : selectedYard ? registry ?? 'Registry unconfirmed' : selectedDock ? project.name : 'Design study')
+  const description = linkedProject ? 'Project composition, reviewed inputs and builds.'
+    : selectedBerth ? berthDescription(observed, Boolean(berth))
+    : selectedYard && published !== undefined ? `${published} published image digest${published === 1 ? '' : 's'} in the project inventory.`
+    : site ? conceptNotes[site.id] : undefined
+
+  return <section className="ahr ahr-world" aria-label="Artisan Harbor visual review">
+    <header className="world-header">
+      <div className="world-brand">Packboat <span>{organizationName}</span></div>
+      <nav className="world-nav" aria-label="World navigation">
+        <button type="button" aria-pressed={view === 'scene'} onClick={() => setView('scene')}>Harbor</button>
+        <button type="button" aria-pressed={view === 'studies'} onClick={() => setView('studies')}>Berth studies</button>
+        <button type="button" onClick={() => onOpenWorkbench(project.id)}>Workbench ↗</button>
+      </nav>
     </header>
     {view === 'scene' ? <>
-      <div className="ahr-map-controls">
-        <label htmlFor={selectId}>Facility</label>
-        <select id={selectId} value={selection} onChange={event => select(event.target.value as SiteId)} aria-controls={inspectorId}>
-          {sites.map(site => <option key={site.id} value={site.id}>{siteName(site)} · {site.type}</option>)}
-        </select>
-        <label className="ahr-label-control"><input type="checkbox" checked={labels} onChange={event => setLabels(event.target.checked)} /> Labels</label>
-        <button className="ahr-zoom" type="button" aria-pressed={zoom} onClick={() => setZoom(value => !value)}>{zoom ? 'Fit map' : 'Zoom in'}</button>
+      <div className="world-toolbar">
+        <div><p className="ahr-eyebrow">Environmental composition study</p><h1>Artisan Harbor</h1></div>
+        <div className="world-selectors">
+          <label>District<select value={scale === 'harbor' ? '' : district ?? ''} onChange={event => focusDistrict(event.target.value as District || undefined)}>
+            <option value="">Entire harbor</option>
+            {districts.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+          </select></label>
+          <label>Facility<select value={selection ?? ''} onChange={event => event.target.value ? choose(event.target.value as SiteId, true) : focusDistrict(district)}>
+            <option value="">Select a facility</option>
+            {sites.filter(item => scale === 'harbor' || item.district === district).map(item =>
+              <option key={item.id} value={item.id}>{siteName(item)} · {item.type}</option>)}
+          </select></label>
+        </div>
       </div>
-      <div className="ahr-map-scroll" tabIndex={zoom ? 0 : undefined} aria-label="Harbor map">
-        <div className="ahr-map" data-zoom={zoom} data-labels={labels}>
-          <img className="ahr-terrain" src={artwork.quay.src} width={1440} height={960} alt="" draggable={false} />
-          {sites.map(site => {
-            const img = artwork[site.id]
-            const name = siteName(site)
-            const isProject = site.id === 'workshop' || (site.id === 'secondWorkshop' && secondProject)
-            const authority = isProject ? 'linked project' : site.id === 'berth' ? phaseLabels[observed.phase] : 'concept placement'
-            return <button type="button" className="ahr-site" key={site.id} data-site={site.id}
-              style={{ left: site.x + '%', top: site.y + '%', width: site.width + '%', zIndex: Math.round(site.y) }}
-              onClick={() => select(site.id)} aria-pressed={selection === site.id} aria-controls={inspectorId}
-              aria-label={name + ', ' + site.type + ', ' + authority}>
-              {site.id === 'berth' ? <BerthArtwork {...observed} />
-                : <img src={img.src} width={img.width} height={img.height} alt="" draggable={false} />}
-              <span className="ahr-site-label">{name}{site.id === 'berth' && <small>{phaseLabels[observed.phase]}</small>}</span>
+      <div ref={frame} className="world-viewport" data-scale={scale} tabIndex={scale === 'harbor' ? undefined : 0} role="region" aria-label="Harbor map">
+        <div ref={map} className="ahr-map world-map" data-scale={scale} data-labels="false">
+          <img className="ahr-terrain" src={artwork.quay.src} width={artwork.quay.width} height={artwork.quay.height} alt="" draggable={false} />
+          {sites.map(item => {
+            const img = artwork[item.id]
+            const name = siteName(item)
+            const authority = item.id === 'berth' ? phaseLabels[observed.phase] : item.id === 'workshop' || (item.id === 'secondWorkshop' && second)
+              ? 'linked project' : item.id === 'yard' && registry ? 'registry' : item.id === 'dock' ? 'package intake' : 'concept placement'
+            return <button type="button" className="ahr-site" key={item.id} data-site={item.id}
+              style={{ left: item.x + '%', top: item.y + '%', width: item.width + '%', zIndex: Math.round(item.y) }}
+              onClick={() => choose(item.id)} onDoubleClick={() => choose(item.id, true)}
+              aria-pressed={selection === item.id} aria-controls={inspector} aria-label={name + ', ' + item.type + ', ' + authority}>
+              {item.id === 'berth' ? <BerthArtwork {...observed} /> : <img src={img.src} width={img.width} height={img.height} alt="" draggable={false} />}
+              <span className="ahr-site-label">{name}{item.id === 'berth' && <small>{phaseLabels[observed.phase]}</small>}</span>
             </button>
           })}
         </div>
       </div>
-      <section id={inspectorId} className="ahr-inspector" aria-label="Selected facility" aria-live="polite">
-        <div className="ahr-inspector-title">
-          <p className="ahr-eyebrow">{selected.type}</p>
-          <h3>{siteName(selected)}</h3>
-          <p>{description}</p>
-        </div>
-        <dl><dt>{context}</dt><dd>{detail}</dd></dl>
-        {selectedProject && onOpenWorkbench && <button type="button" className="ahr-link"
-          onClick={() => onOpenWorkbench(selectedProject.id)}>Open workbench</button>}
+      <section id={inspector} className="world-inspector" aria-label={site ? 'Selected facility' : 'Harbor districts'} aria-live="polite">
+        {site ? <>
+          <div className="world-identity"><p className="ahr-eyebrow">{area?.title} · {site.type}</p><h2>{siteName(site)}</h2>{description && <p>{description}</p>}</div>
+          <dl><dt>{context}</dt><dd>{detail}</dd>{selectedBerth && image && <><dt>Source image</dt><dd>{image}</dd></>}</dl>
+          <div className="world-actions">
+            {scale !== 'facility' && <button onClick={() => choose(site.id, true)}>Focus facility</button>}
+            {scale !== 'harbor' && <button onClick={() => focusDistrict(undefined)}>Fit harbor</button>}
+            {linkedProject && <button onClick={() => onOpenWorkbench(linkedProject.id)}>Open workbench</button>}
+            {selectedDock && <button onClick={() => onOpenResource('packages')}>Open packages</button>}
+            {selectedYard && registry && <button onClick={() => onOpenResource('releases')}>Open releases</button>}
+            {selectedBerth && <button onClick={() => onOpenResource('workshop')}>Open Release Workshop</button>}
+          </div>
+        </> : <>
+          <div className="world-identity"><p className="ahr-eyebrow">{area ? 'District' : 'Navigate'}</p><h2>{area?.title ?? 'Harbor districts'}</h2></div>
+          <div className="world-actions">{area ?
+            <>{sites.filter(item => item.district === area.id).map(item => <button key={item.id} onClick={() => choose(item.id, true)}>{siteName(item)}</button>)}<button onClick={() => focusDistrict(undefined)}>Fit harbor</button></>
+            : districts.map(item => <button key={item.id} onClick={() => focusDistrict(item.id)}>{item.title}</button>)}</div>
+        </>}
       </section>
-      <p className="ahr-note">Select a building to inspect it. Concept placements illustrate the town plan and have no provisioning actions.</p>
     </> : <section className="ahr-studies" aria-label="Illustrated Berth state comparison">
-      <h3>One station, nine observations</h3>
-      <p>Illustrative states share one permanent pad. These studies use sample observations.</p>
-      <ul>{stateStudies.map(({ observation, caption }) =>
-        <li key={observation.phase}>
-          <BerthArtwork {...observation} />
-          <h4>{phaseLabels[observation.phase]}</h4>
-          <p>{caption}</p>
-        </li>)}</ul>
+      <h1>Berth studies</h1><p>One permanent station, shown with nine sample observations.</p>
+      <ul>{stateStudies.map(({ observation, caption }) => <li key={observation.phase}>
+        <BerthArtwork {...observation} /><h4>{phaseLabels[observation.phase]}</h4><p>{caption}</p>
+      </li>)}</ul>
     </section>}
   </section>
 }
