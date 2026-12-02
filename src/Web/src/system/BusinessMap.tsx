@@ -173,7 +173,7 @@ export default function BusinessMap({ organization, route, navigate }: { organiz
   }
   return <section className="bm-page" aria-label="Business map">
     <header className="bm-heading"><div><h1>Business map</h1><p>Configured services, deployments and project resources in {organization.name}.</p></div>
-      <div className="bm-read">{organization.role === 'Owner' && <WorkspaceLink route={{ ...route, view: 'system-configuration' }} navigate={navigate} className="project-text-link">Configure environments and services</WorkspaceLink>}{snapshot?.readAt && <small>Map read {asTime(snapshot.readAt)}</small>}
+      <div className="bm-read"><WorkspaceLink route={{view:'business-connected-services',organization:organization.id,project:route.project}} navigate={navigate} className="project-text-link">Connected services</WorkspaceLink>{organization.role === 'Owner' && <WorkspaceLink route={{ ...route, view: 'system-configuration' }} navigate={navigate} className="project-text-link">Configure environments and services</WorkspaceLink>}{snapshot?.readAt && <small>Map read {asTime(snapshot.readAt)}</small>}
         <button type="button" className="secondary" disabled={loading} onClick={() => setGeneration(i => i + 1)}>{loading ? 'Reading map…' : 'Refresh map'}</button></div>
     </header>
     {snapshot?.error && <p className="notice" role="alert">{snapshot.error}{data && ' Showing the last successful read.'}</p>}

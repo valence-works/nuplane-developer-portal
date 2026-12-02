@@ -48,12 +48,29 @@ public sealed class ServicePlacement
     public bool Detached { get; set; }
 }
 
+public sealed class ConnectedServiceRun
+{
+    public Guid OrganizationId { get; init; }
+    public Guid RunId { get; init; }
+    public DateTime CompletedUtc { get; init; }
+    public string Platform { get; init; } = "";
+    public string Observation { get; init; } = "";
+}
+
 internal static class ConnectedSystemModel
 {
     public static void Configure(ModelBuilder model, bool sqlServer)
     {
         Identity<LogicalService>(model, sqlServer);
         Identity<ServiceEnvironment>(model, sqlServer);
+        var run = model.Entity<ConnectedServiceRun>();
+        run.HasKey(x => new { x.OrganizationId, x.RunId });
+        run.HasIndex(x => new { x.OrganizationId, x.CompletedUtc, x.RunId });
+        run.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+        run.Property(x => x.Platform).HasMaxLength(11);
+        run.Property(x => x.Observation).HasMaxLength(4096);
+        run.Property(x => x.CompletedUtc).HasConversion(value => value, value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
         var placement = model.Entity<ServicePlacement>();
         placement.HasKey(x => new { x.OrganizationId, x.Id });
         placement.HasIndex(x => new { x.OrganizationId, x.ServiceId, x.EnvironmentId }).IsUnique().HasFilter("[Detached] = 0");

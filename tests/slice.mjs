@@ -16,6 +16,7 @@ import { proveExternalImage } from './external-image.mjs'
 import { proveHostedBerth } from './hosted-berth.mjs'
 import { checkBusinessMap } from './business-map.mjs'
 import { checkDeploymentPreviewBrowser } from './deployment-preview-browser.mjs'
+import { proveConnectedServiceRuns } from './connected-service-runs.mjs'
 import { checkDeploymentPreviewApi } from './deployment-preview-api.mjs'
 import { checkSystemManagement } from './system-management.mjs'
 import { proveConnectedSystem } from './connected-system.mjs'
@@ -479,6 +480,16 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const memberships = await (await developer.context.request.get(portalUrl + '/api/organizations')).json()
   assert.deepEqual(memberships, [{ id: developer.project.organizationId, name: orgBody.name, slug: 'pilot-eng', role: 'Developer', canBuild: true, canPublish: true }])
   console.log(`${provider}: operator, owner and developer onboarding passed, with expired, reused, wrong-account, and unverified links covered.`)
+  const observation = await proveConnectedServiceRuns({owner, developer, outsider:contoso, portalUrl})
+  const { proveOwnerRecordReview, proveConnectedServiceViews } = await import('./connected-service-views.mjs')
+  const ownerReview = await owner.context.newPage()
+  const memberReview = await developer.context.newPage()
+  try {
+    await proveOwnerRecordReview({page:ownerReview,owner,portalUrl,observation})
+    await proveConnectedServiceViews({page:memberReview,portalUrl,
+      organization:developer.project.organizationId,project:developer.project.id,observation,directory})
+  } finally { await Promise.all([ownerReview.close(),memberReview.close()]) }
+  if (process.argv.includes('--connected-services')) break qualification
   await provePortalWorld(developer.context, developer.project, portalUrl)
   const opId = page => new URL(page.url()).searchParams.get('operation')
   if (process.argv.includes('--monitoring')) {

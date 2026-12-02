@@ -1,26 +1,26 @@
 import { useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { dragCargoImage, imageDragType } from '../../builds/WorkshopCargo'
-import { worldArt } from '../../design/art/art'
+import { worldArt, type WorldArtKey } from '../../design/art/art'
 import { BerthArtwork, type BerthObservation } from '../BerthArtwork'
 import { coastalOffsets, DistrictMaterials, SeaEdge, TerrainTile } from './Terrain'
 import { projectGrid, tileCorners, type Direction, type DistrictFacility, type DistrictProp, type DistrictScene, type Point } from './scene'
 
-export type MapSite = { placement: DistrictFacility; title: string; label: string; description: string; projectId?: string }
+export type MapSite = { placement: DistrictFacility; title: string; label: string; description: string; projectId?: string; artwork?: WorldArtKey }
 export const scales = [65, 100, 145, 210] as const
 const vacant: BerthObservation = { phase: 'empty', occupied: false }
 const unknown: BerthObservation = { phase: 'unknown', occupied: null }
 const decorations = { cottage: 'house', olive: 'olive', cypress: 'cypress', flower: 'flowers', cat: 'cat', fountain: 'fountain', bench: 'bench', mooring: 'bollard' } as const
 const propWidths = { cottage: 99, olive: 60, cypress: 24, flower: 40, cat: 17, fountain: 61, bench: 40, mooring: 22 } as const
 
-function artFor(facility: DistrictFacility) {
-  return worldArt[facility.id === 'secondWorkshop' ? 'secondWorkshop' : facility.kind]
+function artFor(site: MapSite) {
+  return worldArt[site.artwork ?? (site.placement.id === 'secondWorkshop' ? 'secondWorkshop' : site.placement.kind)]
 }
 function footprintCenter(facility: DistrictFacility) {
   return projectGrid(facility.x + facility.width / 2, facility.y + facility.depth / 2, facility.elevation)
 }
 function geometry(site: MapSite) {
   const f = site.placement
-  const asset = artFor(f)
+  const asset = artFor(site)
   const width = (f.width + f.depth) * 32 * (f.kind === 'berth' ? 1 : .97)
   const height = width * asset.height / asset.width
   const center = footprintCenter(f)
@@ -149,8 +149,8 @@ export function DistrictMap({ scene, sites, selected, observed, hostedObserved, 
         return <g key={layer.key} data-placement={facility.id}>
           <ellipse cx={g.center.x + g.width * .035} cy={g.center.y + 2} rx={g.width * .37} ry={g.width * .10} fill="#383830" opacity=".25"/>
           <foreignObject x={g.x} y={g.y} width={g.width} height={g.height}>
-            <button type="button" className="harbor-landmark" data-site={facility.id} {...cargoEvents(facility.id)} data-project-id={site.projectId} aria-label={`${site.title}, ${site.description}`} aria-pressed={selected?.placement.id === facility.id} onClick={() => onSelect(facility.id)}>
-              {facility.kind === 'berth' ? <BerthArtwork {...(facility.planned ? vacant : facility.id === 'hosted-berth' ? hostedObserved ?? unknown : observed ?? unknown)}/> : <img alt="" src={artFor(facility).src} draggable={false}/>}
+            <button type="button" className="harbor-landmark" data-site={facility.id} {...cargoEvents(facility.id)} data-project-id={site.projectId} aria-label={[site.title, site.description].filter(Boolean).join(', ')} aria-pressed={selected?.placement.id === facility.id} onClick={() => onSelect(facility.id)}>
+              {facility.kind === 'berth' ? <BerthArtwork {...(facility.planned ? vacant : facility.id === 'hosted-berth' ? hostedObserved ?? unknown : observed ?? unknown)}/> : <img alt="" src={artFor(site).src} draggable={false}/>}
             </button></foreignObject>
         </g>
       })}

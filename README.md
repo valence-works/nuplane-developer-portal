@@ -18,6 +18,8 @@ Choose **Preview monitoring** in Harbor or in **Workbench → Releases** to revi
 
 With the local Docker runner, an owner can also choose a running application and its declared HTTP endpoint, then **Review deployment** and **Approve deployment**. If the connection fails after the monitor starts, open **Preview monitoring → Open monitoring deployments** in Workbench or Harbor. Select the execution to inspect its receipts. Once the reviewed application is running again, the approving owner can choose **Reconcile and resume**. Packboat checks the existing monitor and retained storage before retrying the connection. [Approval and recovery](docs/product/decisions/0004-connected-monitoring.md) · [See the failed and recovered connection](docs/reviews/connected-monitoring/recovery/README.md)
 
+Open **Connected services** in Harbor, Workbench Releases or the Business map to inspect a recorded Orchard, PostgreSQL and Uptime Kuma run. Select a service to see its dependencies, retained storage and replacement evidence. Switching views keeps the same run and selection. An owner can save the controlled Docker qualification’s `observation.json` in Workbench. Each record identifies where and when the services ran. [Observation contract](docs/product/decisions/0005-connected-service-observations.md)
+
 When an organization grows beyond the Harbor’s two visible Workshops, open **Layout → More projects** or **Switch project** to reach another project. Larger lists support search by name or ID. [District layout and capacity](docs/discovery/expandable-districts.md)
 
 ## From package to running image

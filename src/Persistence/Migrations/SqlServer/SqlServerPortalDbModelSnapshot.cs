@@ -101,6 +101,34 @@ namespace Persistence.Migrations.SqlServer
                     b.ToTable("CloudOperations");
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ConnectedServiceRun", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CompletedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Observation")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(11)
+                        .HasColumnType("nvarchar(11)");
+
+                    b.HasKey("OrganizationId", "RunId");
+
+                    b.HasIndex("OrganizationId", "CompletedUtc", "RunId");
+
+                    b.ToTable("ConnectedServiceRuns");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.HostedResourceRegistration", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -893,6 +921,15 @@ namespace Persistence.Migrations.SqlServer
                 });
 
             modelBuilder.Entity("Nuplane.Portal.Persistence.CloudOperation", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ConnectedServiceRun", b =>
                 {
                     b.HasOne("Nuplane.Portal.Persistence.Organization", null)
                         .WithMany()

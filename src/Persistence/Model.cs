@@ -159,6 +159,7 @@ public abstract class PortalDb(DbContextOptions options) : DbContext(options)
     public DbSet<LogicalService> LogicalServices => Set<LogicalService>();
     public DbSet<ServiceEnvironment> ServiceEnvironments => Set<ServiceEnvironment>();
     public DbSet<MonitoringExecution> MonitoringExecutions => Set<MonitoringExecution>();
+    public DbSet<ConnectedServiceRun> ConnectedServiceRuns => Set<ConnectedServiceRun>();
     public DbSet<ServicePlacement> ServicePlacements => Set<ServicePlacement>();
     public DbSet<HostedResourceRegistration> HostedResourceRegistrations => Set<HostedResourceRegistration>();
     public DbSet<CloudOperation> CloudOperations => Set<CloudOperation>();

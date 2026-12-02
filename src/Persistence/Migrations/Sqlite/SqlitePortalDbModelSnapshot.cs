@@ -96,6 +96,34 @@ namespace Persistence.Migrations.Sqlite
                     b.ToTable("CloudOperations");
                 });
 
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ConnectedServiceRun", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CompletedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Observation")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(11)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("OrganizationId", "RunId");
+
+                    b.HasIndex("OrganizationId", "CompletedUtc", "RunId");
+
+                    b.ToTable("ConnectedServiceRuns");
+                });
+
             modelBuilder.Entity("Nuplane.Portal.Persistence.HostedResourceRegistration", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -883,6 +911,15 @@ namespace Persistence.Migrations.Sqlite
                 });
 
             modelBuilder.Entity("Nuplane.Portal.Persistence.CloudOperation", b =>
+                {
+                    b.HasOne("Nuplane.Portal.Persistence.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Nuplane.Portal.Persistence.ConnectedServiceRun", b =>
                 {
                     b.HasOne("Nuplane.Portal.Persistence.Organization", null)
                         .WithMany()
