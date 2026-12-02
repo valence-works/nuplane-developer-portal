@@ -8,6 +8,12 @@ namespace Nuplane.Portal;
 
 internal static class ConnectedSystemEndpoints
 {
+    [JsonConverter(typeof(JsonStringEnumConverter<NodeKind>))]
+    private enum NodeKind { Environment, Service, Placement, Project, Feed, Registry }
+    [JsonConverter(typeof(JsonStringEnumConverter<RelationshipKind>))]
+    private enum RelationshipKind { HasPlacement, AssignedToEnvironment, UsesImageProject, UsesPackageFeed, PublishesToRegistry }
+    private sealed record NodeRef(NodeKind Kind, Guid Id);
+    private sealed record Relationship(RelationshipKind Kind, NodeRef Source, NodeRef Target);
     private sealed record NameInput(string? Name, int? ExpectedRevision);
     private sealed record PlacementInput(Guid ServiceId, Guid EnvironmentId, Guid ProjectId,
         [property: JsonRequired] Guid? HostedDeploymentId, int? ExpectedRevision);
@@ -55,7 +61,33 @@ internal static class ConnectedSystemEndpoints
         }
         var environments = await Identities<ServiceEnvironment>(db, org, ct);
         var services = await Identities<LogicalService>(db, org, ct);
-        return Results.Ok(new { OrganizationId = org, CanManage = canManage, Environments = environments.Select(Identity), Services = services.Select(Identity),
+        // Join only identities present in this authorized response. A concurrent change
+        // or a missing resource must never produce a link to a record outside the view.
+        var feeds = resources.Where(row => row.Kind == nameof(ResourceKind.Feed)).Select(row => row.Id).ToHashSet();
+        var registries = resources.Where(row => row.Kind == nameof(ResourceKind.Registry)).Select(row => row.Id).ToHashSet();
+        var projectIds = projects.Select(row => row.Id).ToHashSet();
+        var serviceIds = services.Select(row => row.Id).ToHashSet();
+        var environmentIds = environments.Select(row => row.Id).ToHashSet();
+        var relationships = new List<Relationship>();
+        foreach (var project in projects)
+        {
+            var source = new NodeRef(NodeKind.Project, project.Id);
+            if (project.FeedId is { } feed && feeds.Contains(feed))
+                relationships.Add(new(RelationshipKind.UsesPackageFeed, source, new(NodeKind.Feed, feed)));
+            if (project.RegistryId is { } registry && registries.Contains(registry))
+                relationships.Add(new(RelationshipKind.PublishesToRegistry, source, new(NodeKind.Registry, registry)));
+        }
+        foreach (var placement in placements)
+        {
+            var location = new NodeRef(NodeKind.Placement, placement.Id);
+            if (serviceIds.Contains(placement.ServiceId))
+                relationships.Add(new(RelationshipKind.HasPlacement, new(NodeKind.Service, placement.ServiceId), location));
+            if (environmentIds.Contains(placement.EnvironmentId))
+                relationships.Add(new(RelationshipKind.AssignedToEnvironment, location, new(NodeKind.Environment, placement.EnvironmentId)));
+            if (projectIds.Contains(placement.ProjectId))
+                relationships.Add(new(RelationshipKind.UsesImageProject, location, new(NodeKind.Project, placement.ProjectId)));
+        }
+        return Results.Ok(new { OrganizationId = org, Relationships = relationships, CanManage = canManage, Environments = environments.Select(Identity), Services = services.Select(Identity),
             Projects = projects, Resources = resources, Placements = placements.Select(row => Placement(row,
                 row.HostedDeploymentId is { } id && operations.TryGetValue(id, out var operation) ? Evidence(operation, row.ProjectId) : null)) });
     }

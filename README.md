@@ -6,6 +6,8 @@ Packboat turns your development workspace into an interactive harbor. Build and 
 
 ![Packboat’s Artisan Harbor in the running portal, with a selected Docker Berth and its inspector](docs/reviews/handcrafted-portal/harbor.jpg)
 
+The [connected system API](docs/api/connected-system.md) exposes the configured relationships used by the conventional business map.
+
 ## A working harbor for your software
 
 Packboat gives a project two ways to work. In **Harbor**, select a Workshop to open its project or a Berth to inspect a real container. In **Workbench**, review exact package versions, follow build logs and publish an immutable image. The Cargo Yard holds published images. A stopped container keeps its Berth until you remove it.
