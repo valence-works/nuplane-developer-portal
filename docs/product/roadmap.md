@@ -31,6 +31,10 @@ The next deployment slice is [#50](https://github.com/valence-works/packboat/iss
 
 **Milestone acceptance** requires two or more deployed and connected services on a controlled target, identities that survive refresh, an explicitly reviewed dependency change, an observed failure and recovery, matching observations across the three views, and preserved build/publish/runtime paths. A provider fixture qualifies only the contract it exercises.
 
+## Parallel design review
+
+The [operations experience study #64](https://github.com/valence-works/packboat/issues/64) covers a compact overview, resource inventory, environment comparison, release review, activity and the business map. The initial map and its typed API are available today. The proposed screens reuse the same resource identities, permissions and operations. Design changes return to the owner for visual review. [Working map screenshots](../reviews/handcrafted-portal/README.md#connected-harbor-business-map)
+
 ## Discovery horizon
 
 Writable Application Blueprint, reusable configured bundles, additional artifact handlers, preview environments, more catalog entries, SDK/events, optional Godot rendering and avatar customization, and AI-assisted summaries or draft plans each need a demonstrated consumer. Licensing and repository visibility require separate owner decisions.
