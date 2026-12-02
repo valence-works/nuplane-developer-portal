@@ -155,12 +155,16 @@ try {
       return row?.status === expected && row.id > after ? row : null
     })
   }
+  async function captureDashboard(name, expectedMessage) {
+    await page.getByRole('cell',{name:expectedMessage,exact:true}).first().waitFor()
+    await page.screenshot({path:new URL(name,evidence).pathname,fullPage:true,animations:'disabled'})
+  }
   const up = await observed(1)
-  await page.screenshot({path:new URL('monitor-up.png',evidence).pathname})
+  await captureDashboard('monitor-up.png','200 - OK')
   assert.equal(appNetworks(),before)
   assert.equal(docker(['inspect','--format','{{.HostConfig.NetworkMode}}',monitor]),'none')
   docker(['stop',app]); const down=await observed(0,up.id)
-  await page.screenshot({path:new URL('monitor-down.png',evidence).pathname})
+  await captureDashboard('monitor-down.png','Request failed with status code 503')
   remove(origin);remove(app);remove(database)
   database=pg()
   await until('retained PostgreSQL tables',() => tableCount() === tables)
@@ -180,7 +184,8 @@ try {
   const tablesAfter = tableCount()
   assert.equal(tablesAfter,tables)
   await page.reload();await login();await page.goto(dashboard+'/dashboard/1');await page.getByText('Orchard availability',{exact:true}).last().waitFor()
-  await page.screenshot({path:new URL('monitor-recovered.png',evidence).pathname})
+  await page.getByRole('cell',{name:'Down',exact:true}).first().waitFor()
+  await captureDashboard('monitor-recovered.png','200 - OK')
   await writeFile(new URL('receipt.json',evidence),JSON.stringify({platform:'linux/'+arch,orchardPlatform:'linux/amd64',images:{postgres:images.postgres,orchard:images.orchard,kuma:kumaImage,relay:python},tables,heartbeatIds:{up:up.id,down:down.id,recovered:recovered.id,reopened:reopened.id},kumaConfiguration:'upstream dashboard',kumaDatabase:'SQLite',appDatabase:'PostgreSQL'},null,2))
   const completedUtc = new Date().toISOString()
   let previous = startedUtc
