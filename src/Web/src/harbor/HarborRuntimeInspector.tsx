@@ -67,7 +67,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
       <pre aria-label="Container logs" role={log?.failed ? 'alert' : undefined}>{log?.text ?? 'Loading logs…'}</pre></div> :
       showTab === 'Config' ? <dl className="harbor-facts">
         <dt>Execution target</dt><dd>Local Docker</dd>
-        {run && <><dt>Launch ID</dt><dd><code>{run.launch.id}</code></dd>
+        {run && <><dt>{phase === 'empty' ? 'Last launch ID' : 'Launch ID'}</dt><dd><code>{run.launch.id}</code></dd>
           <dt>Publication ID</dt><dd><code>{run.launch.publicationId}</code></dd>
           <dt>Container port</dt><dd>{run.launch.containerPort}/tcp</dd><dt>App path</dt><dd><code>{run.launch.appPath}</code></dd>
           {run.containerName && <><dt>Container name</dt><dd><code>{run.containerName}</code></dd></>}
@@ -75,8 +75,8 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
           {run.exitCode != null && <><dt>Exit code</dt><dd>{run.exitCode}</dd></>}
         </>}
       </dl> : <dl className="harbor-facts">
-        {image && <><dt>Image</dt><dd><code>{image}</code></dd></>}
-        {digest && <><dt>Digest</dt><dd><details><summary>{digest.slice(0, 20)}…</summary><code>{digest}</code></details></dd></>}
+        {image && phase !== 'empty' && <><dt>Image</dt><dd><code>{image}</code></dd></>}
+        {digest && phase !== 'empty' && <><dt>Digest</dt><dd><details><summary>{digest.slice(0, 20)}…</summary><code>{digest}</code></details></dd></>}
         <dt>Target</dt><dd>Local Docker</dd>
         <dt>Endpoint</dt><dd>{endpoint ? <code>{endpoint.slice('http://'.length)}</code> : 'No observed endpoint'}</dd>
         {phase === 'empty' && <><dt>Occupancy</dt><dd>The pad is vacant.</dd></>}

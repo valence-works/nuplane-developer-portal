@@ -1,6 +1,6 @@
 # Packboat application review
 
-These are browser captures of the signed-in local application using the Acme Engineering development account. The same navigation, entity artwork and project context carry across World, Harbor, Workbench and Marketplace. The owner has approved the three supplied UX references. This implementation is in draft for a separate visual review. [Review pull request](https://github.com/valence-works/packboat/pull/30) · [Visual milestone](https://github.com/valence-works/packboat/issues/17)
+These are browser captures of the signed-in local application. The main walkthrough uses Acme Engineering. The stopped Berth and project-growth sequence use the isolated Pilot Engineering end-to-end fixture. The same navigation, entity artwork and project context carry across World, Harbor, Workbench and Marketplace. The owner has approved the three supplied UX references. This implementation is in draft for a separate visual review. [Review pull request](https://github.com/valence-works/packboat/pull/30) · [Visual milestone](https://github.com/valence-works/packboat/issues/17)
 
 ## World
 
@@ -13,6 +13,8 @@ The opening view follows the empty-workspace reference. Its count and selection 
 ![A modular coastal district and the inspector for its running Docker container](harbor.jpg)
 
 The Harbor takes the main workspace and places its inspector alongside it. The scene uses connected terrain, streets and quay pieces with separately positioned facilities and a sleeping cat. Project, image inventory and container observations determine which operational controls are available. The process state and HTTP readiness have separate readings. The additional waterfront bay is a layout preview. [Overview and extended quay](harbor-extended.jpg) · [Phone layout](harbor-phone.jpg) · [Illustrated Berth state comparison](berth-studies.jpg)
+
+The same permanent station keeps its container when Docker reports **Stopped**. Removing that instance leaves a vacant pad. Creating a second image project in Workbench adds a second Workshop. The first Workshop keeps its identity and place, and the Supply Depot continues to represent the assigned feed. [Stopped container](harbor-stopped.jpg) · [Before project creation](project-growth-before.jpg) · [After project creation](project-growth-after.jpg)
 
 ## Marketplace
 
