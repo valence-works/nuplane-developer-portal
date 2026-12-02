@@ -482,9 +482,13 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   console.log(`${provider}: operator, owner and developer onboarding passed, with expired, reused, wrong-account, and unverified links covered.`)
   const observation = await proveConnectedServiceRuns({owner, developer, outsider:contoso, portalUrl})
   const { proveOwnerRecordReview, proveConnectedServiceViews } = await import('./connected-service-views.mjs')
-  await proveOwnerRecordReview({owner,portalUrl,observation})
-  await proveConnectedServiceViews({page:developer.page,portalUrl,
-    organization:developer.project.organizationId,project:developer.project.id,observation,directory})
+  const ownerReview = await owner.context.newPage()
+  const memberReview = await developer.context.newPage()
+  try {
+    await proveOwnerRecordReview({page:ownerReview,owner,portalUrl,observation})
+    await proveConnectedServiceViews({page:memberReview,portalUrl,
+      organization:developer.project.organizationId,project:developer.project.id,observation,directory})
+  } finally { await Promise.all([ownerReview.close(),memberReview.close()]) }
   if (process.argv.includes('--connected-services')) break qualification
   await provePortalWorld(developer.context, developer.project, portalUrl)
   const opId = page => new URL(page.url()).searchParams.get('operation')

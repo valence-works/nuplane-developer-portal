@@ -6,8 +6,8 @@ const names = { orchard:'Orchard Core', postgres:'PostgreSQL', kuma:'Uptime Kuma
 const views = { Harbor:'harbor-connected-services', Workbench:'connected-services', 'Business map':'business-connected-services' }
 
 // A second ID exercises first publication from the normal owner UI while the organization already has a run.
-export async function proveOwnerRecordReview({owner, portalUrl, observation}) {
-  const page = owner.page, org = owner.project.organizationId
+export async function proveOwnerRecordReview({page, owner, portalUrl, observation}) {
+  const org = owner.project.organizationId
   await page.goto(portalUrl + '/?' + new URLSearchParams({view:'connected-services',organization:org,project:owner.project.id}))
   const candidate = structuredClone(observation)
   candidate.runId = randomUUID()
