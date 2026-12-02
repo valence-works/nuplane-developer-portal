@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import https from 'node:https'
@@ -76,7 +76,8 @@ export async function createHostedTarget({ directory, docker, container, publish
         const image = docker('inspect', '--format', '{{.Config.Image}}', cell.id)
         const ready = Boolean(cell.origin) && await serving(cell)
         await pauseMarkedRead(request)
-        return json(200, { state: ready ? 'Serving' : 'NotReady', revision: cell.revision, image,
+        return json(200, { state: ready ? 'Serving' : 'NotReady', revision: cell.stopped ? null : cell.revision, image: cell.stopped ? null : image,
+          resourceVersion: createHash('sha256').update(cell.id + (cell.stopped ? '/stopped' : '')).digest('hex'),
           health: ready ? 'Healthy' : 'Unhealthy', endpoint: ready ? endpoint : null,
           version: ready || cell.failed ? cell.id : null })
       }
@@ -97,6 +98,11 @@ export async function createHostedTarget({ directory, docker, container, publish
     holdRead() { return heldRead = gate('a marked read') },
     holdDeployment() { return heldDeployment = gate('the prepared deployment') },
     externalRoll() { return launch(initialImage) },
+    stopFixtureDeployment() {
+      if (current.id === initialContainer) throw new Error('Expected the dedicated fixture deployment.');
+      docker('stop', current.id)
+      current = { ...current, origin: null, stopped: true }
+    },
     async failRevision() {
       const id = container('--entrypoint', 'dotnet', initialImage, '/missing-fixture-application.dll')
       await until(() => Number(docker('inspect', '--format', '{{.State.ExitCode}}', id)) > 0, 'Fixture revision did not fail')

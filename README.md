@@ -108,6 +108,13 @@ Open **Cargo Yard → Registry facilities** to see registered hosts and the proj
 
 With an authorized Azure connection, select **Layout → Draft registry facility**. Enter the registry name, choose the connection and request a Pulumi preview. Inspect the subscription, region, Basic SKU, resource target and proposed changes before choosing **Approve and create**. The resulting facility shows the recorded provider operation and its configured consumers. A changed cloud connection requires a fresh preview.
 
+
+### Register an existing Container App
+
+As an organization owner, open **Workbench → Releases → Deployments** on a project whose registry selects an authorized Container App connection. **Existing Container App** shows the scoped resource ID, the latest provider observation and the registry’s provisioning provenance. Choose **Review resource registration** to inspect the organization and target, then **Confirm local registration** to save the reference. The receipt records the owner and registration time. Azure retains lifecycle ownership.
+
+The provider reader verifies the configured app, tenant, identity and container. A stopped app can be registered when its resource configuration is settled. Inaccessible targets and settings that changed during review require a fresh observation. The signed-in browser proof uses a controlled provider and checks that registration leaves both the deployment journal and provider mutation counts intact. [Registration test](tests/hosted-registration.mjs) · [Azure reader checks](tests/HostedBerthChecks/Program.cs)
+
 ## Manage organization access
 
 1. Sign in as the local `portal-operator` account. Use **Create an organization** to provision the organization's `hello-host` starter project and create its first owner's invite. Use `pilot-owner@example.invalid` for the local owner.
