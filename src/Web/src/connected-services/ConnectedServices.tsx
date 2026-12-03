@@ -163,7 +163,7 @@ export default function ConnectedServices({ organization, route, navigate, recor
   const harbor = route.view === 'harbor-connected-services', business = route.view === 'business-connected-services'
   return <div className="cs-page">
     <header className="cs-heading"><div><p className="pb-kicker">{organization.name} · Recorded observations</p><h1>Connected services</h1></div>
-      <WorkspaceLink route={{view:returnView, organization:organization.id, project:route.project}} navigate={navigate} className="project-text-link">
+      <WorkspaceLink route={{view:returnView, organization:organization.id, project:route.project, business:route.business}} navigate={navigate} className="project-text-link">
         {harbor ? route.project ? 'Return to Harbor' : 'Return to World' : business ? 'Return to Business map' : route.project ? 'Return to Releases' : 'Return to deployments'}</WorkspaceLink>
     </header>
     <div className="cs-controls"><nav aria-label="Recorded run views">{(Object.keys(connectedViews) as ConnectedView[]).map(view =>

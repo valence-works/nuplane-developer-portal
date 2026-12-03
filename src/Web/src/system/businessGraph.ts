@@ -55,22 +55,30 @@ export function businessGraph(data: SystemInventory, environment?: string) {
     }
   }
 
-  const included = new Set<string>()
-  if (environment) included.add(nodeKey('environment', environment))
   for (const node of all.values()) {
-    const placed = node.placement
-    if (!placed) continue
-    node.name = [placed.service?.name, placed.environment?.name].filter(Boolean).join(' · ') || node.name
-    if (environment && placed.environment?.id === environment) {
-      included.add(node.key)
-      if (placed.service) included.add(placed.service.key)
-      if (placed.project) included.add(placed.project.key)
+    if (node.placement) {
+      node.name = [node.placement.service?.name, node.placement.environment?.name].filter(Boolean).join(' · ') || node.name
     }
   }
-  if (!environment) return { nodes: all, bindings, servicePlacements }
-  for (const edge of bindings) {
-    if (all.get(edge.source)?.kind === 'project' && included.has(edge.source)) included.add(edge.target)
+  return filterBusinessGraph({ nodes: all, bindings, servicePlacements }, environment)
+}
+
+type BusinessGraph = { nodes: Map<string, BusinessNode>; bindings: Binding[]; servicePlacements: Map<string, BusinessNode[]> }
+
+export function filterBusinessGraph(graph: BusinessGraph, environment?: string): BusinessGraph {
+  if (!environment) return graph
+  const { nodes, bindings, servicePlacements } = graph
+  const included = new Set([nodeKey('environment', environment)])
+  for (const node of nodes.values()) {
+    const placed = node.placement
+    if (placed?.environment?.id !== environment) continue
+    included.add(node.key)
+    if (placed.service) included.add(placed.service.key)
+    if (placed.project) included.add(placed.project.key)
   }
-  return { nodes: new Map([...all].filter(([key]) => included.has(key))),
+  for (const edge of bindings) {
+    if (nodes.get(edge.source)?.kind === 'project' && included.has(edge.source)) included.add(edge.target)
+  }
+  return { nodes: new Map([...nodes].filter(([key]) => included.has(key))),
     bindings: bindings.filter(edge => included.has(edge.source) && included.has(edge.target)), servicePlacements }
 }
