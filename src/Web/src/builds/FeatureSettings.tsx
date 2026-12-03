@@ -1,6 +1,6 @@
-type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
+import { isFields, parseSettingsJson, printSettingsJson, type Fields, type Json } from './settingsJson'
+
 export type FeatureMemory = Record<string, Json>
-type Fields = { [key: string]: Json }
 interface Setting {
   name: string; displayName?: string; jsonType?: string; defaultValue?: Json; required?: boolean; secret?: boolean
   nullable?: boolean; requirementUnknown?: boolean; defaultSource?: string; nonEmpty?: boolean
@@ -14,7 +14,7 @@ export interface Feature {
 export interface PackageFeatures { name: string; features: Feature[]; error?: string }
 
 function fields(value: Json | undefined): Fields {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {}
+  return isFields(value) ? value : {}
 }
 
 function actualKey(object: Fields, key: string) {
@@ -23,13 +23,13 @@ function actualKey(object: Fields, key: string) {
 
 function jsonObject(source: string): Fields | undefined {
   try {
-    const value = JSON.parse(source)
-    if (value && typeof value === 'object' && !Array.isArray(value)) return value
+    const value = parseSettingsJson(source)
+    if (isFields(value)) return value
   } catch { /* The raw editor can hold partial JSON. */ }
 }
 
 function featureMap(value: Json | undefined): Fields | undefined {
-  if (!Array.isArray(value)) return value === undefined || value && typeof value === 'object' ? fields(value) : undefined
+  if (!Array.isArray(value)) return value === undefined || isFields(value) ? fields(value) : undefined
   const entries: [string, Json][] = []
   for (const item of value) {
     if (typeof item === 'string') { entries.push([item, {}]); continue }
@@ -61,7 +61,14 @@ function updateFeature(source: Json | undefined, id: string, value: Json | undef
 }
 
 function enabled(value: Json | undefined) {
-  return value === true || typeof value === 'string' && value.toLowerCase() === 'true' || value !== null && typeof value === 'object'
+  return value === true || typeof value === 'string' && value.toLowerCase() === 'true' || isFields(value)
+}
+
+function recalled(value: Json | undefined) {
+  if (typeof value === 'string') {
+    try { return parseSettingsJson(value) } catch { /* Older drafts also stored native string feature entries. */ }
+  }
+  return value
 }
 
 export function reviewedShells(settings: string) {
@@ -91,7 +98,7 @@ export function removeFeatures(settings: string, ids: string[]) {
     affected.push(name + ' · ' + keys.join(', '))
     for (const id of keys) shell[key] = updateFeature(shell[key], id, undefined)
   }
-  return { settings: affected.length ? JSON.stringify(root, null, 2) : settings, affected }
+  return { settings: affected.length ? printSettingsJson(root) : settings, affected }
 }
 
 export function settingsIssue(source: string) {
@@ -112,7 +119,7 @@ export function runtimeInputs(source: string, groups: PackageFeatures[]) {
   if (!protectedFields.length) return
   const paths = new Map<string, { object: Fields; key: string }>()
   function collect(value: Json, path = '') {
-    for (const [key, child] of Object.entries(value && typeof value === 'object' ? value : {})) {
+    for (const [key, child] of Object.entries(Array.isArray(value) || isFields(value) ? value : {})) {
       const current = path ? path + ':' + key.toLowerCase() : key.toLowerCase()
       paths.set(current, { object: value as Fields, key })
       collect(child, current)
@@ -136,7 +143,7 @@ export function runtimeInputs(source: string, groups: PackageFeatures[]) {
       }
     }
   }
-  if (issue) return { issue, cleaned: JSON.stringify(root, null, 2) }
+  if (issue) return { issue, cleaned: printSettingsJson(root) }
 }
 
 export interface FieldEdit { key: string; text?: string }
@@ -146,13 +153,13 @@ function JsonSetting({ label, value, array, nullable, editKey, edits, change, pe
 }) {
   const invalid = Object.hasOwn(edits, editKey)
   return <label className="grid gap-1">{label}<textarea className="field font-mono"
-    aria-invalid={invalid} value={edits[editKey] ?? (value === undefined ? '' : JSON.stringify(value, null, 2))}
+    aria-invalid={invalid} value={edits[editKey] ?? (value === undefined ? '' : printSettingsJson(value))}
     onChange={e => {
       const text = e.target.value
       if (!text) { change(undefined, { key: editKey }); return }
       try {
-        const parsed = JSON.parse(text)
-        if (parsed === null ? nullable : array ? Array.isArray(parsed) : typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const parsed = parseSettingsJson(text)
+        if (parsed === null ? nullable : array ? Array.isArray(parsed) : isFields(parsed)) {
           change(parsed, { key: editKey }); return
         }
       } catch { /* Retain incomplete input for correction. */ }
@@ -176,7 +183,7 @@ export function FeatureSettings({ groups, settings, onChange, configuration, pic
   const featureKey = actualKey(shell, 'Features')
   const map = featureMap(shell[featureKey])
   const features = map ?? {}
-  const validObject = (value: Json | undefined) => value === undefined || value !== null && typeof value === 'object' && !Array.isArray(value)
+  const validObject = (value: Json | undefined) => value === undefined || isFields(value)
   const guided = root && map && validObject(root[cshellsKey]) && validObject(cshells[shellsKey]) && validObject(shells[name])
   const declared = new Set(groups.flatMap(g => g.features.map(f => f.id.toLowerCase())))
   function dependencyState(id: string) {
@@ -189,9 +196,9 @@ export function FeatureSettings({ groups, settings, onChange, configuration, pic
   })
   const chosen = enabledFeatures.find(f => f.id === pickedFeature) ?? enabledFeatures[0]
   function changeFeature(id: string, value: Json, edit?: FieldEdit, remember?: FeatureMemory) {
-    onChange(JSON.stringify({ ...root, [cshellsKey]: { ...cshells, [shellsKey]: { ...shells, [name]: {
+    onChange(printSettingsJson({ ...root, [cshellsKey]: { ...cshells, [shellsKey]: { ...shells, [name]: {
       ...shell, [featureKey]: updateFeature(shell[featureKey], id, value),
-    } } } }, null, 2), edit, remember)
+    } } } }), edit, remember)
   }
   return <section className="grid min-w-0 gap-3" aria-label="Shell features">
     <h2>{configuration ? 'Configuration' : 'Features'}</h2>
@@ -236,10 +243,10 @@ export function FeatureSettings({ groups, settings, onChange, configuration, pic
           {!configuration && <label className="flex items-center gap-2"><input aria-label={f.displayName || id} type="checkbox" checked={active} disabled={!guided}
             onChange={e => {
               const memory = { ...remembered }
-              if (active && current !== undefined) memory[entryKey] = current
+              if (active && current !== undefined) memory[entryKey] = printSettingsJson(current)
               const defaults = Object.keys(shadowed).length ? {} : true
               const rememberedId = (JSON.parse(entryKey) as [string, string])[1]
-              changeFeature(current === undefined ? rememberedId : id, e.target.checked ? memory[entryKey] ?? defaults : false, undefined, memory)
+              changeFeature(current === undefined ? rememberedId : id, e.target.checked ? recalled(memory[entryKey]) ?? defaults : false, undefined, memory)
             }} />Enabled</label>}
           {f.description && <p className="text-sm text-muted">{f.description}</p>}
           {!!f.dependencies?.length && <ul aria-label="Feature dependencies">{f.dependencies.map(d =>
