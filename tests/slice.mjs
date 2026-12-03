@@ -416,9 +416,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const acme = await workspace(await login('acme-dev'), 'Acme Engineering')
   if (profileSettings) {
     const source = process.env.PACKBOAT_JINT_ARCHIVES
-    const before = process.argv.includes('--before')
-    if (source) await proveJint({ actor: acme, portalUrl, directory, source, until, run, localImages, before })
-    if (!before) await checkProfileSettings(acme, run, directory)
+    if (source) await proveJint({ actor: acme, portalUrl, directory, source, until, run, localImages })
+    await checkProfileSettings(acme, run, directory)
     break qualification
   }
   const contoso = await workspace(await login('contoso-dev'), 'Contoso Engineering')
@@ -1567,6 +1566,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const buildWorkspace = resolve(projectWorkspace, 'jobs', id(buildInput.operationId))
   await access(resolve(buildWorkspace, 'verified-image.tar'))
   console.log(`${provider}: a standalone runner prepared the plan, reused the completed result, and produced a verified image archive.`)
+  await checkProfileSettings(acme, run, directory)
 } finally {
   dispatchGate?.close()
   feed?.close()

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { HttpError, request, type Project, type StoredPackage } from '../api'
 import { FeedSearch, newSearch, PackageAvailability, type Discovery, type Feed } from './FeedSearch'
-import { FeatureSettings, removeFeatures, settingsIssue, type FieldEdit, type FeatureMemory, type Feature, type PackageFeatures } from './FeatureSettings'
+import { FeatureSettings, removeFeatures, runtimeInputs, settingsIssue, type FieldEdit, type FeatureMemory, type Feature, type PackageFeatures } from './FeatureSettings'
 import type { PlanSection } from '../workspace/navigation'
 import './profile-editor.css'
 
@@ -84,6 +84,7 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
   }, [base, selectedIds, library])
   function persist(next: Draft, ui: EditorContext, sourceId = profile?.planId, submitted = false) {
     draftRevision.current++
+    if (settingsIssue(next.shellSettings) || runtimeInputs(next.shellSettings, groups ?? [])) return
     const edited = next.shellSettings !== profile?.shellSettings || !!Object.keys(next.fieldEdits ?? {}).length ||
       JSON.stringify(next.packageIds) !== JSON.stringify(profile?.packageIds)
     try { sessionStorage.setItem(key, JSON.stringify({ planId: sourceId, profilePlanId: submitted ? sourceId : profile?.profilePlanId, submitted, edited, revision: profile?.projectRevision, draft: next, context: ui })) }
@@ -93,6 +94,8 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
   function changeContext(next: EditorContext) { setContext(next); if (draft) persist(draft, next) }
   function changeSettings(shellSettings: string, edit?: FieldEdit, remembered = draft?.remembered) {
     if (!draft) return
+    const runtime = runtimeInputs(shellSettings, groups ?? [])
+    if (runtime) { setError(runtime.issue); return }
     const fieldEdits = { ...draft.fieldEdits }
     if (edit?.text !== undefined) fieldEdits[edit.key] = edit.text
     else if (edit) delete fieldEdits[edit.key]
@@ -144,8 +147,8 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
     const submittedRevision = draftRevision.current
     setBusy(true); setError('')
     try {
-      if (Object.keys(draft.fieldEdits ?? {}).length) throw Error('Finish or discard incomplete JSON fields in Configuration before reviewing.')
-      const issue = settingsIssue(draft.shellSettings, groups ?? [])
+      if (Object.keys(draft.fieldEdits ?? {}).length) throw Error('Finish or discard incomplete configuration fields in Configuration before reviewing.')
+      const issue = settingsIssue(draft.shellSettings) ?? runtimeInputs(draft.shellSettings, groups ?? [])?.issue
       if (issue) throw Error(issue)
       const shellSettings = JSON.parse(draft.shellSettings)
       if (!shellSettings || Array.isArray(shellSettings) || typeof shellSettings !== 'object') throw Error('Enter a JSON object in Configuration before reviewing.')
@@ -167,6 +170,7 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
   }
   if (!draft || !profile) return error ? <div role="alert">{error} <button type="button" className="secondary" onClick={() => retry(v => v + 1)}>Retry</button></div>
     : <p role="status">Loading build plan…</p>
+  const runtime = runtimeInputs(draft.shellSettings, groups ?? [])
   const selected = draft.packageIds.map(id => library.find(p => p.id === id)!)
   const sourceName = (pkg: StoredPackage) => profile.feeds.find(f => f.id === pkg.feedId)?.name ?? (pkg.sourceFeed ? 'Previously imported feed' : 'Uploaded archive')
   function openVersions(pkg: StoredPackage) {
@@ -181,7 +185,8 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
   if (recovery) return <div className="panel grid gap-3"><h2>This draft has a different starting plan</h2>
     <p>Review your saved choices before applying them to the current project settings.</p>
     <ul>{recovery.draft.packageIds.map(id => { const p = library.find(row => row.id === id); return <li key={id}>{p ? p.packageId + ' ' + p.version : 'Unavailable package · ' + id}</li> })}</ul>
-    <details><summary>Saved shell settings</summary><pre className="whitespace-pre-wrap">{recovery.draft.shellSettings}</pre></details>
+    {groups && recovery.draft.packageIds.every(id => draft.packageIds.includes(id)) &&
+      <details><summary>Saved shell settings</summary><pre className="whitespace-pre-wrap">{runtimeInputs(recovery.draft.shellSettings, groups)?.cleaned ?? recovery.draft.shellSettings}</pre></details>}
     <div className="plan-actions"><button className="primary" disabled={!recovery.draft.packageIds.every(id => library.some(p => p.id === id))}
       onClick={() => { update(recovery.draft); setRecovery(undefined) }}>Apply saved draft</button>
       <button className="secondary" onClick={() => { update(draft); setRecovery(undefined) }}>Discard saved draft and use current plan</button></div></div>
@@ -216,7 +221,9 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
           <label>Package archive<input ref={archiveInput} type="file" accept=".nupkg" onChange={e => setFile(e.target.files?.[0])}/></label>
           <button className="secondary justify-self-start" disabled={busy || !file} onClick={() => void upload()}>Import archive into project library{file && ' · ' + file.name}</button></div></details>
       </section>}
-      {(section === 'features' || section === 'configuration') && (groups ? <FeatureSettings groups={groups} settings={draft.shellSettings}
+      {(section === 'features' || section === 'configuration') && (runtime ? <div className="notice" role="alert">{runtime.issue}
+        <button className="secondary" onClick={() => changeSettings(runtime.cleaned, undefined, {})}>Remove runtime inputs from draft</button></div>
+        : groups ? <FeatureSettings groups={groups} settings={draft.shellSettings}
         configuration={section === 'configuration'} pickedShell={context.shell} pickShell={shell => changeContext({ ...context, shell })}
         pickedFeature={context.feature} pickFeature={feature => changeContext({ ...context, feature })}
         configure={feature => { changeContext({ ...context, feature }); navigate('configuration') }}

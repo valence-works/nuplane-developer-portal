@@ -58,7 +58,6 @@ with ZipFile(argv[1], 'w') as package:
     assert.ok(!(await response.text()).includes('fixture-secret'))
   }
   assert.deepEqual(await getProfile(), previous)
-  if (!process.argv.includes('--profile-settings')) return
   const sparse = {
     cShElLs: { sHeLlS: {
       north: { Configuration: { Required: { Count: 'not effective' } }, Features: [
@@ -67,14 +66,17 @@ with ZipFile(argv[1], 'w') as package:
       south: { Features: { Required: false, Unknown: { Keep: ['value'] } } },
     } },
   }
+  const historical = previous.planId ? await context.request.get(api + '/operations/' + previous.planId + '/inputs') : null
+  const original = historical?.ok() ? await historical.body() : null
   const accepted = await review(sparse)
   assert.equal(accepted.status(), 202, await accepted.text())
   const saved = await getProfile()
   assert.deepEqual(JSON.parse(saved.shellSettings), sparse)
+  if (original) assert.deepEqual(await (await context.request.get(api + '/operations/' + previous.planId + '/inputs')).body(), original)
 }
 
-export async function proveJint({ actor, portalUrl, directory, source, until, run, localImages, before }) {
-  const { page, context, api, project, csrfToken } = actor
+export async function proveJint({ actor, portalUrl, directory, source, until, run, localImages }) {
+  const { page, context, api, project } = actor
   const archives = (await readdir(source)).filter(file => file.endsWith('.nupkg')).sort()
   const selected = 'Elsa.Expressions.JavaScript.Jint.4.0.24-preview.nupkg'
   assert.ok(archives.includes(selected))
@@ -82,40 +84,35 @@ export async function proveJint({ actor, portalUrl, directory, source, until, ru
   assert.equal(createHash('sha512').update(await readFile(resolve(source, selected))).digest('hex'), digest)
   const profile = portalUrl + '?view=profile&project=' + project.id
   await page.goto(profile)
-  await page.getByLabel('Add a package archive').waitFor()
-  for (const file of archives) {
+  await page.getByText('Project library and archives', { exact: true }).click()
+  for (const file of [resolve(directory, 'Acme.Hello.0.1.0.nupkg'), ...archives.map(name => resolve(source, name))]) {
     const uploaded = page.waitForResponse(response => response.url() === api + '/packages' && response.request().method() === 'POST')
-    await page.getByLabel('Add a package archive').setInputFiles(resolve(source, file))
+    await page.getByLabel('Package archive', { exact: true }).setInputFiles(file)
+    await page.getByRole('button', { name: /Import archive into project library/ }).click()
     const response = await uploaded
     assert.equal(response.status(), 200)
+    const packageId = file.split('/').at(-1).match(/^(.+?)\.\d+\.\d+\.\d+/)[1].toLowerCase()
+    await page.getByRole('button', { name: 'Remove ' + packageId, exact: true }).waitFor()
+    await page.waitForFunction(() => document.querySelector('input[type=file]').value === '')
   }
+  const sections = page.getByRole('navigation', { name: 'Build plan sections' })
+  await sections.getByRole('button', { name: 'Features' }).click()
   const jitter = page.getByRole('checkbox', { name: 'JavaScript Jint engine' })
   await jitter.focus()
   await jitter.press('Space')
-  const maxInputBytes = page.getByLabel('Max input bytes', { exact: true })
-  await maxInputBytes.waitFor()
-  assert.equal(await maxInputBytes.getAttribute('required') !== null, before)
-  if (before) {
-    await page.getByRole('button', { name: 'Review profile build plan' }).click()
-    assert.equal(await maxInputBytes.evaluate(input => input.validity.valueMissing), true)
-    await page.screenshot({ path: resolve(directory, 'jint-before.png'), fullPage: true })
-    return
-  }
-  await page.getByText('Shell settings JSON', { exact: true }).click()
-  const shellSettings = page.getByLabel('Profile shell settings JSON')
-  const settings = JSON.parse(await shellSettings.inputValue())
-  delete settings.CShells.Shells.demo.Features.Hello
-  assert.equal(settings.CShells.Shells.demo.Features.JavaScriptJintEngine, true)
-  await shellSettings.fill(JSON.stringify(settings, null, 2))
+  const jintCard = page.getByRole('heading', { name: 'JavaScript Jint engine', exact: true }).locator('..')
+  await jintCard.getByText('Using defaults', { exact: true }).waitFor()
   await page.reload()
+  await jitter.waitFor()
   assert.ok(await jitter.isChecked())
   await page.setViewportSize({ width: 390, height: 844 })
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
   await page.screenshot({ path: resolve(directory, 'jint-after-mobile.png'), fullPage: true })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.screenshot({ path: resolve(directory, 'jint-after.png'), fullPage: true })
+  await sections.getByRole('button', { name: 'Manifest' }).click()
   const posted = page.waitForResponse(response => response.url() === api + '/profile/plans' && response.request().method() === 'POST')
-  await page.getByRole('button', { name: 'Review profile build plan' }).click()
+  await page.getByRole('button', { name: 'Review draft' }).click()
   const submitted = await posted
   assert.equal(submitted.status(), 202)
   await page.waitForURL(url => url.searchParams.has('operation'))
@@ -132,14 +129,64 @@ export async function proveJint({ actor, portalUrl, directory, source, until, ru
   await finished(plan)
   const bundle = resolve(directory, 'jint-inputs.zip')
   await writeFile(bundle, await (await context.request.get(api + '/operations/' + plan + '/inputs')).body())
-  assert.deepEqual(JSON.parse(run(['unzip', '-p', bundle, 'shells.json'])), settings)
-  const buildResponse = await context.request.post(api + '/builds/' + plan, { headers: { 'X-CSRF': csrfToken } })
-  assert.equal(buildResponse.status(), 202, await buildResponse.text())
-  const { id: build } = await buildResponse.json()
+  const settings = JSON.parse(run(['unzip', '-p', bundle, 'shells.json']))
+  assert.equal(settings.CShells.Shells.demo.Features.JavaScriptJintEngine, true)
+  const sources = JSON.parse(run(['unzip', '-p', bundle, 'package-sources.json']))
+  const jint = sources.find(item => item.id === 'elsa.expressions.javascript.jint')
+  assert.equal(Buffer.from(jint.sha512, 'base64').toString('hex'), digest)
+  const buildResponse = page.waitForResponse(response => response.url() === api + '/builds/' + plan && response.request().method() === 'POST')
+  await page.getByRole('button', { name: 'Build image', exact: true }).click()
+  assert.equal((await buildResponse).status(), 202)
+  await page.waitForURL(url => url.searchParams.has('operation') && url.searchParams.get('operation') !== plan)
+  const build = new URL(page.url()).searchParams.get('operation')
   localImages.push('nuplane-local/candidate:' + build.replaceAll('-', ''))
   await finished(build)
   await page.goto(portalUrl + '?project=' + project.id + '&operation=' + build)
   await page.getByRole('button', { name: 'Publish candidate' }).waitFor()
   await page.screenshot({ path: resolve(directory, 'jint-verified-build.png'), fullPage: true })
-  await writeFile(resolve(directory, 'jint-receipt.json'), JSON.stringify({ plan, build, digest, settings }, null, 2))
+  await page.goto(profile + '&operation=' + plan + '&section=features')
+  await page.getByRole('button', { name: 'Configure JavaScript Jint engine' }).click()
+  const statements = page.getByLabel('Max statements', { exact: true })
+  assert.equal(await statements.inputValue(), '')
+  await statements.fill('0')
+  await sections.getByRole('button', { name: 'Features' }).click()
+  await jintCard.getByText('1 override', { exact: true }).waitFor()
+  await jitter.uncheck()
+  await page.reload()
+  await jitter.check()
+  await page.getByRole('button', { name: 'Configure JavaScript Jint engine' }).click()
+  assert.equal(await statements.inputValue(), '0')
+  await page.screenshot({ path: resolve(directory, 'jint-override.png'), fullPage: true })
+  await page.getByRole('button', { name: 'Reset Max statements' }).click()
+  assert.equal(await statements.inputValue(), '')
+  await statements.fill('100')
+  await statements.clear()
+  await page.getByRole('button', { name: 'Set Execution timeout to null' }).click()
+  await page.getByText('Shell settings JSON', { exact: true }).click()
+  const raw = page.getByLabel('Profile shell settings JSON')
+  const jintInput = async () => JSON.parse(await raw.inputValue()).CShells.Shells.demo.Features.JavaScriptJintEngine
+  assert.deepEqual(await jintInput(), { ExecutionTimeout: null })
+  await page.getByRole('button', { name: 'Reset Execution timeout' }).click()
+  assert.deepEqual(await jintInput(), {})
+  const corrected = await raw.inputValue()
+  await raw.fill('{')
+  await sections.getByRole('button', { name: 'Manifest' }).click()
+  await page.getByRole('button', { name: 'Review draft' }).click()
+  await page.getByRole('alert').getByText('Check the shell settings JSON in Configuration before reviewing.').waitFor()
+  await sections.getByRole('button', { name: 'Configuration' }).click()
+  assert.equal(await raw.inputValue(), '{')
+  await raw.fill(corrected)
+  await sections.getByRole('button', { name: 'Manifest' }).click()
+  const reReview = page.waitForResponse(response => response.url() === api + '/profile/plans' && response.request().method() === 'POST')
+  await page.getByRole('button', { name: 'Review draft' }).click()
+  assert.equal((await reReview).status(), 202)
+  await page.waitForURL(url => url.searchParams.has('operation') && url.searchParams.get('operation') !== plan)
+  const resetPlan = new URL(page.url()).searchParams.get('operation')
+  await finished(resetPlan)
+  const inputs = await context.request.get(api + '/operations/' + resetPlan + '/inputs')
+  assert.equal(inputs.status(), 200)
+  const resetBundle = resolve(directory, 'jint-reset-inputs.zip')
+  await writeFile(resetBundle, await inputs.body())
+  assert.deepEqual(JSON.parse(run(['unzip', '-p', resetBundle, 'shells.json'])).CShells.Shells.demo.Features.JavaScriptJintEngine, {})
+  await writeFile(resolve(directory, 'jint-receipt.json'), JSON.stringify({ plan, build, resetPlan, digest, settings }, null, 2))
 }
