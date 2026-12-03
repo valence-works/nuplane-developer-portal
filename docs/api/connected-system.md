@@ -39,11 +39,11 @@ All paths below are relative to `/api/orgs/{organizationId}/system/monitoring`. 
 
 | Request | Result |
 | --- | --- |
-| `GET /options?application={placement}` | Current local engine, running launch, qualified release and declared HTTP routes. |
+| `GET /options?application={placement}` | Current local engine, running launch, qualified releases in `templates` and declared HTTP routes. |
 | `PUT /placements/{placement}/binding` | Bind the selected launch and target with expected placement and environment revisions. |
 | `POST /reviews` | Resolve the selected environment, application, target, launch, release and path. Persist an immutable plan and return its ID, SHA-256 fingerprint and expiring review ticket. |
 | `GET /executions/open` | Read approved, unfinished executions in the organization. The result includes the application, environment, route and execution ID from each approved plan. This read uses the journal even when the runner is offline. |
-| `GET /executions/{id}` | Read the exact plan, action receipts, dependencies, execution state and separately timestamped endpoint health. The response includes `canResume` for the approving owner when the execution is failed or uncertain. |
+| `GET /executions/{id}` | Read the exact plan, action receipts, dependencies, execution state and separately timestamped endpoint health. The response includes `canResume` for the approving owner when the execution is failed, uncertain, or ready to verify a dashboard check. |
 | `POST /executions/{id}/approval-review` | Recheck the existing plan and issue a fresh ticket to its original approver after Owner is restored. The execution advertises this action with `canRenew`. |
 | `POST /executions/{id}/approve` | Confirm a current fingerprint and owner ticket. A duplicate confirmation of an accepted plan returns the same ID. Renewing records `reapprovedUtc` and preserves the original approval and action receipts. |
 | `POST /executions/{id}/resume` | Ask the worker to reconcile a failed or uncertain execution. It rechecks owner permission, reviewed source revisions and scoped provider identities before writing. |
@@ -51,6 +51,8 @@ All paths below are relative to `/api/orgs/{organizationId}/system/monitoring`. 
 An application can stop after its monitor starts. History continues recording unavailable samples. Once the same reviewed application is running, resuming the connection can complete without restarting the monitor. The plan retains the monitor receipt and volume and ties its endpoint relay to the reviewed launch, image, port and path. [Recovery scenario](../../tests/connected-monitoring.mjs)
 
 Version 2 reviews explicitly authorize the original relay to reconnect to the same application container after restart. Each successful reconnection has a timestamped receipt. `connectionState` reports whether the approved binding is current. Replacing the application suspends the old binding and requires a separate review of the new container. The new review identifies its own monitor and dedicated history volume. Earlier executions and retained samples remain available. Historical version 1 approvals carry their original permissions. [Restart and replacement checks](../../tests/monitoring-reconnection.mjs)
+
+The Uptime Kuma plan includes a versioned `dashboardCheck` and a read-only `check` action. After the runner starts the isolated Kuma instance and scoped relay, the execution waits at `AwaitingSetup`. The approving owner saves the reviewed check in Kuma and resumes verification. The worker compares the observed configuration and records the existing Kuma ID with the provider container ID. A missing, foreign or ambiguous configuration receives its own review state. [Dashboard workflow](../product/decisions/0004-connected-monitoring.md#uptime-kuma-dashboard-setup)
 
 ## Publish and inspect a connected-service run
 

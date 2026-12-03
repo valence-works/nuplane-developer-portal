@@ -45,7 +45,9 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
         ((plan.Version == 1 && plan.ReconnectionPolicy == null) || (plan.Version == 2 && plan.ReconnectionPolicy == MonitoringContract.SameInstanceReconnect)) &&
         plan.Organization == org && plan.Endpoint.Slot == slot && plan.Application != Guid.Empty && plan.Environment != Guid.Empty &&
         plan.Monitor == MonitoringContract.MonitorIdentity(plan.Version, org, plan.Environment, plan.Application, plan.Template, plan.Endpoint) &&
-        plan.Template == MonitoringContract.Release(plan.Target.Platform) && MonitoringContract.StaticPath(plan.Endpoint.Path);
+        plan.Template == MonitoringContract.Release(plan.Target.Platform, plan.Template.Id) &&
+        (plan.Template.Id == MonitoringContract.KumaId ? plan.Version == 2 && plan.DashboardCheck == MonitoringContract.KumaSettings(plan.Monitor)
+            : plan.DashboardCheck == null) && MonitoringContract.StaticPath(plan.Endpoint.Path);
 
     private sealed record Claim(Guid Id, string? Receipt, string? Sandbox = null, string? PendingSandbox = null, string? PreviousStart = null, DateTime? ReconnectedUtc = null);
     private static async Task<string?> SandboxAsync(string application, CancellationToken ct)
@@ -65,7 +67,7 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
         finally { File.Delete(temp); }
     }
 
-    private static async Task<ActionObservation> InspectAsync(MonitoringPlan p, string key, Claim? claim, CancellationToken ct, bool reconnecting = false)
+    private async Task<ActionObservation> InspectAsync(MonitoringPlan p, string key, Claim? claim, CancellationToken ct, bool reconnecting = false)
     {
         var volume = Volume(key);
         var result = await LocalBerths.DockerAsync([volume ? "volume" : "container", "inspect", Name(p, key)], ct);
@@ -86,10 +88,21 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
         var receipt = volume ? item.GetProperty("Name").GetString() + "@" + item.GetProperty("CreatedAt").GetString() : item.GetProperty("Id").GetString();
         if (claim.Receipt != null && receipt != claim.Receipt) return new("Conflict", Detail: "The provider resource was replaced.");
         if (volume) return item.GetProperty("Driver").GetString() == "local" ? new("Succeeded", receipt) : new("Conflict", Detail: "Storage driver changed.");
-        var expectedNetwork = key == "connect" ? "container:" + p.Endpoint.RuntimeRevision : "none";
-        if (config.GetProperty("Image").GetString() != p.Template.Image ||
+        var expectedNetwork = key switch
+        {
+            "connect" => "container:" + p.Endpoint.RuntimeRevision,
+            "bridge" => "container:" + (await ClaimAsync(p, "monitor", ct))?.Receipt,
+            _ => "none"
+        };
+        var image = ResourceImage(p, key);
+        if (config.GetProperty("Image").GetString() != image ||
             item.GetProperty("HostConfig").GetProperty("NetworkMode").GetString() != expectedNetwork)
             return new("Conflict", Detail: "The resource configuration has changed.");
+        if (p.DashboardCheck != null && key == "monitor" && !HasMount(item, Name(p, "history"), "/app/data", writable: true))
+            return new("Conflict", Detail: "The retained Kuma storage changed.");
+        if (p.DashboardCheck != null && key is ("bridge" or "connect") &&
+            !HasMount(item, Name(p, "binding"), "/binding", writable: key == "connect"))
+            return new("Conflict", Detail: "The private Kuma connection changed.");
         return item.GetProperty("State").GetProperty("Status").GetString() switch {
             "running" => new("Succeeded", receipt), "created" => new("Created", receipt),
             "exited" when reconnecting => new("Stopped", receipt),
@@ -99,7 +112,7 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
 
     private async Task<IResult> StepAsync(Guid org, Guid slot, MonitoringPlan p, string key, bool apply, CancellationToken ct, string? recordReceipt = null)
     {
-        if (!Valid(org, slot, p) || !MonitoringContract.Actions().Any(a => a.Id == key)) return Results.BadRequest();
+        if (!Valid(org, slot, p) || !MonitoringContract.Actions(p.Template.Id).Any(a => a.Id == key)) return Results.BadRequest();
         var current = await ApplicationAsync(org, slot, ct);
         if (current.Target != p.Target) return Results.Ok(new ActionObservation("Conflict", Detail: "The authorized execution target changed."));
         if (key == "application" || apply)
@@ -110,8 +123,10 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
                 return Results.Ok(new ActionObservation("Conflict", Detail: "The selected application or endpoint changed. Review again."));
             if (key == "application") return Results.Ok(new ActionObservation("Succeeded", run.ContainerId));
         }
+        if (key == "check")
+            return apply ? Results.BadRequest() : Results.Ok(await InspectKumaCheckAsync(p, ct));
         var marker = Marker(p, key);
-        var claim = File.Exists(marker) ? PortalJson.Decode<Claim>(await File.ReadAllTextAsync(marker, ct)) : null;
+        var claim = await ClaimAsync(p, key, ct);
         var observed = await InspectAsync(p, key, claim, ct);
         // Docker can succeed immediately before the runner exits. Finalize the matching ownership
         // claim on apply before issuing a durable success receipt to the worker.
@@ -127,7 +142,7 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
         if (!apply || observed.State == "Conflict") return Results.Ok(observed);
         if (!Volume(key))
         {
-            foreach (var dependency in MonitoringContract.Actions().Single(a => a.Id == key).DependsOn.Where(id => id != "application"))
+            foreach (var dependency in MonitoringContract.Actions(p.Template.Id).Single(a => a.Id == key).DependsOn.Where(id => id != "application"))
             {
                 var path = Marker(p, dependency);
                 var receipt = File.Exists(path) ? PortalJson.Decode<Claim>(await File.ReadAllTextAsync(path, ct)) : null;
@@ -152,14 +167,22 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
             args.AddRange(["--label", "io.packboat.claim=" + claim.Id, "--label", "io.packboat.organization=" + org,
                 "--label", "io.packboat.plan=" + MonitoringContract.Fingerprint(p), "--label", "io.packboat.action=" + key]);
             if (Volume(key)) args.Add(Name(p, key));
+            else if (p.DashboardCheck != null && key == "monitor")
+                args.AddRange(["--network", "none", "--security-opt", "no-new-privileges",
+                    "--mount", $"type=volume,source={Name(p, "history")},target=/app/data,volume-nocopy",
+                    "-e", "UPTIME_KUMA_DB_TYPE=sqlite", p.Template.Image]);
             else
             {
                 var app = key == "connect";
+                var bridge = key == "bridge";
+                var network = app ? "container:" + p.Endpoint.RuntimeRevision : "none";
+                if (bridge) network = "container:" + (await ClaimAsync(p, "monitor", ct))!.Receipt;
                 args.AddRange(["--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--network",
-                    app ? "container:" + p.Endpoint.RuntimeRevision : "none",
+                    network,
                     "--mount", $"type=volume,source={Name(p, "binding")},target=/binding,volume-nocopy" + (app ? "" : ",readonly")]);
-                if (!app) args.AddRange(["--mount", $"type=volume,source={Name(p, "history")},target=/history,volume-nocopy"]);
-                args.AddRange([p.Template.Image, "python", "-IBuc", app ? MonitoringContract.Relay : MonitoringContract.Monitor]);
+                if (!app && !bridge) args.AddRange(["--mount", $"type=volume,source={Name(p, "history")},target=/history,volume-nocopy"]);
+                var program = app ? MonitoringContract.Relay : bridge ? MonitoringContract.KumaBridge : MonitoringContract.Monitor;
+                args.AddRange([ResourceImage(p, key), "python", "-IBuc", program]);
                 if (app) args.AddRange([p.Endpoint.Port.ToString(System.Globalization.CultureInfo.InvariantCulture), p.Endpoint.Path]);
             }
             await LocalBerths.RequireAsync(args.ToArray(), "Docker did not acknowledge resource creation.", ct);
@@ -187,13 +210,25 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
         var claim = PortalJson.Decode<Claim>(await File.ReadAllTextAsync(marker, ct));
         var state = await InspectAsync(p, "monitor", claim, ct);
         if (state.State != "Succeeded") return new("Unknown", null, null);
-        const string query = "import sqlite3,json; db=sqlite3.connect('file:/history/history.db?mode=ro',uri=True); print(json.dumps(db.execute('SELECT observed,status FROM samples ORDER BY id DESC LIMIT 1').fetchone()))";
-        var value = await LocalBerths.DockerAsync(["exec", state.ProviderId!, "python", "-IBc", query], ct);
-        if (!value.Success) return new("Unknown", null, null);
-        using var doc = JsonDocument.Parse(value.Out);
-        if (doc.RootElement.ValueKind != JsonValueKind.Array) return new("Unknown", null, null);
-        var time = doc.RootElement[0].GetDateTimeOffset();
-        var status = doc.RootElement[1].GetInt32();
+        AvailabilityObservation observation;
+        if (p.DashboardCheck != null)
+        {
+            var check = await ReadKumaAsync(p, ct);
+            if (check.State is "Conflict" or "AwaitingSetup") return new("Unknown", null, null, "CheckChanged");
+            if (check.Row is not { ObservedAt: { } observed } row) return new("Unknown", null, null, ProviderId: check.ProviderId);
+            observation = new(observed < DateTimeOffset.UtcNow.AddSeconds(-60) ? "Stale" : row.State ?? "Unknown", observed, null, ProviderId: check.ProviderId);
+        }
+        else
+        {
+            const string query = "import sqlite3,json; db=sqlite3.connect('file:/history/history.db?mode=ro',uri=True); print(json.dumps(db.execute('SELECT observed,status FROM samples ORDER BY id DESC LIMIT 1').fetchone()))";
+            var value = await LocalBerths.DockerAsync(["exec", state.ProviderId!, "python", "-IBc", query], ct);
+            if (!value.Success) return new("Unknown", null, null);
+            using var doc = JsonDocument.Parse(value.Out);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return new("Unknown", null, null);
+            var time = doc.RootElement[0].GetDateTimeOffset();
+            var status = doc.RootElement[1].GetInt32();
+            observation = new(time < DateTimeOffset.UtcNow.AddSeconds(-45) ? "Stale" : status is >= 200 and < 300 ? "Up" : "Down", time, status);
+        }
         string? connection = null;
         var bindingMarker = Marker(p, "connect");
         if (File.Exists(bindingMarker))
@@ -205,6 +240,6 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
                 await SandboxAsync(p.Endpoint.RuntimeRevision, ct) is { } currentSandbox && binding.Sandbox != currentSandbox)
                 connection = "ApplicationRestarted";
         }
-        return new(time < DateTimeOffset.UtcNow.AddSeconds(-45) ? "Stale" : status is >= 200 and < 300 ? "Up" : "Down", time, status, connection);
+        return observation with { Connection = connection };
     }
 }

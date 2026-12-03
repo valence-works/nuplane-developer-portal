@@ -70,6 +70,7 @@
 .dp-construction { min-width: 0; }
 .dp-inspector { display: grid; justify-items: start; gap: .55rem; padding: 1rem; }
 .dp-inspector h3 { margin-top: .45rem; }
+.dp-command { overflow-wrap: anywhere; }
 .dp-compact-sequence { width: 100%; }
 .dp-compact-sequence > li { display: block; padding: 0; }
 .dp-compact-sequence button { width: 100%; display: grid; align-items: center; grid-template-columns: 1.35rem 1fr auto; gap: .35rem;

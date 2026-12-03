@@ -31,7 +31,17 @@ internal static class MonitoringConnectionService
             var runner = scope.ServiceProvider.GetRequiredService<MonitoringRunnerClient>();
             try
             {
-                observation = await runner.ConnectionAsync(plan, false, ct);
+                if (plan.DashboardCheck != null)
+                {
+                    var expectedCheck = await db.Set<MonitoringStep>().Where(step => step.OrganizationId == record.OrganizationId &&
+                        step.ExecutionId == record.Id && step.ActionId == "check" && step.State == "Succeeded")
+                        .Select(step => step.ProviderId).SingleOrDefaultAsync(ct);
+                    var check = await runner.MonitoringAsync(plan, "check", false, ct);
+                    if (check.State == "Unknown") observation = new("Unknown");
+                    else if (check.State == "Succeeded" && check.ProviderId == expectedCheck)
+                        observation = await runner.ConnectionAsync(plan, false, ct);
+                }
+                else observation = await runner.ConnectionAsync(plan, false, ct);
                 // The runner returns after stopping. Each dispatch reserves its own revision and authority.
                 for (var dispatch = 0; dispatch < 2 && observation.State is ("ReconnectRequired" or "RestartPending"); dispatch++)
                 {

@@ -10,22 +10,30 @@ public sealed record LocalApplication(ExecutionTarget Target, BerthRun? Run, str
 public sealed record ReviewedEndpoint(Guid Slot, Guid Launch, string RuntimeRevision, string Digest, int Port, string Path);
 public sealed record ComponentRelease(string Id, string Version, string Fingerprint, string Image);
 public sealed record MonitoringAction(string Id, string Intent, string Title, string[] DependsOn);
+public sealed record KumaCheck(string Name, string Description, string Url, string Method, int IntervalSeconds, int Redirects, int Retries, string StatusCodes);
 public sealed record MonitoringSecretReference(Guid OrganizationId, Guid SecretId);
 public sealed record MonitoringPlan(int Version, Guid Organization, Guid Environment, int EnvironmentRevision, Guid Application,
     string ApplicationName, string EnvironmentName, int PlacementRevision, int ServiceRevision, Guid? Project, int? ProjectRevision, ExecutionTarget Target,
     ReviewedEndpoint Endpoint, ComponentRelease Template, Guid Monitor, string Retention, MonitoringAction[] Actions,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? ReconnectionPolicy = null)
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? ReconnectionPolicy = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] KumaCheck? DashboardCheck = null)
 {
     // This release supports anonymous HTTP only.
     public MonitoringSecretReference[] SecretReferences => [];
 }
 public sealed record ActionObservation(string State, string? ProviderId = null, string? Detail = null);
-public sealed record AvailabilityObservation(string State, DateTimeOffset? ObservedAt, int? HttpStatus, string? Connection = null);
+public sealed record AvailabilityObservation(string State, DateTimeOffset? ObservedAt, int? HttpStatus, string? Connection = null, string? ProviderId = null);
 
 public sealed record RelayConnectionObservation(string State, string? RelayId = null, string? NetworkReceipt = null, DateTime? ReconnectedUtc = null);
 
 public static class MonitoringContract
 {
+    public const string KumaId = "uptime-kuma";
+    public const string HistoryId = "http-history";
+    public static KumaCheck KumaSettings(Guid monitor) =>
+        new("Packboat " + monitor.ToString("N")[..12], "Packboat deployment " + monitor.ToString("D"),
+            "http://127.0.0.1:9081/probe", "GET", 20, 0, 0, "200-299");
+
     public const string SameInstanceReconnect = "ReconnectOwnedRelayAfterSameApplicationRestart";
     static byte[] Resource(string name)
     {
@@ -37,6 +45,9 @@ public static class MonitoringContract
     }
 
     private static readonly byte[] Manifest = Resource("http-history-v1.json");
+    private static readonly byte[] KumaManifest = Resource("uptime-kuma-v1.json");
+    public static readonly string KumaBridge = Encoding.UTF8.GetString(Resource("http-binding.py"));
+    public static readonly string KumaObservation = Encoding.UTF8.GetString(Resource("kuma-observation.cjs"));
     public static readonly string Relay = Encoding.UTF8.GetString(Resource("endpoint-relay.py"));
     public static readonly string Monitor = Encoding.UTF8.GetString(Resource("http-history.py"));
     public static string Fingerprint<T>(T value) => "sha256:" + Convert.ToHexStringLower(
@@ -49,13 +60,18 @@ public static class MonitoringContract
         return version == 1 ? Identity(scope) : Identity([.. scope, endpoint.Launch.ToString(), endpoint.RuntimeRevision]);
     }
 
-    public static ComponentRelease? Release(string platform)
+    public static ComponentRelease? Release(string platform, string id = HistoryId)
     {
-        using var json = JsonDocument.Parse(Manifest);
+        if (id is not (HistoryId or KumaId)) return null;
+        var manifest = id == KumaId ? KumaManifest : Manifest;
+        using var json = JsonDocument.Parse(manifest);
         var root = json.RootElement;
         if (!root.GetProperty("images").TryGetProperty(platform, out var image)) return null;
+        var fingerprint = id == KumaId
+            ? Fingerprint(new { Manifest = Convert.ToBase64String(manifest), Relay, KumaBridge, KumaObservation, HelperImage = Release(platform)!.Image, Settings = KumaSettings(Guid.Empty), Actions = Actions(id) })
+            : Fingerprint(new { Manifest = Convert.ToBase64String(manifest), Relay, Monitor });
         return new(root.GetProperty("id").GetString()!, root.GetProperty("version").GetString()!,
-            Fingerprint(new { Manifest = Convert.ToBase64String(Manifest), Relay, Monitor }), root.GetProperty("artifact").GetString() + "@" + image.GetString());
+            fingerprint, root.GetProperty("artifact").GetString() + "@" + image.GetString());
     }
 
     public static IQueryable<Guid> CurrentPlacement(PortalDb db, MonitoringPlan plan) =>
@@ -81,7 +97,15 @@ public static class MonitoringContract
     public static bool StaticPath(string? path) => path is { Length: > 0 and <= 240 } && path[0] == '/' && !path.Contains("//") &&
         path.Split('/').All(s => s is not ("." or "..") && s.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or '~'));
 
-    public static MonitoringAction[] Actions() => [
+    public static MonitoringAction[] Actions(string component = HistoryId) => component == KumaId ? [
+        new("application", "Reuse", "Verify the existing application", []),
+        new("history", "Create", "Create retained Kuma history", []),
+        new("binding", "Create", "Create a private endpoint connection", []),
+        new("monitor", "Create", "Start Uptime Kuma", ["history"]),
+        new("bridge", "Create", "Open the scoped check URL in Kuma", ["monitor", "binding"]),
+        new("connect", "Connect", "Connect the selected HTTP endpoint", ["application", "bridge", "binding", "monitor"]),
+        new("check", "Verify", "Verify the check saved in Kuma", ["monitor", "bridge", "connect"])
+    ] : [
         new("application", "Reuse", "Verify the existing application", []),
         new("history", "Create", "Create retained monitoring storage", []),
         new("binding", "Create", "Create a private endpoint connection", []),
