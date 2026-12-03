@@ -55,6 +55,7 @@ export function FeedSearch({ base, feeds, token, initialQuery, discovery, change
   const [importError, setImportError] = useState('')
   const [adding, setAdding] = useState(false)
   const select = useRef<HTMLSelectElement>(null)
+  const prereleaseToggle = useRef<HTMLInputElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const focusVersion = useRef(false)
   const available = !source || feeds.some(f => f.id === source)
@@ -63,6 +64,7 @@ export function FeedSearch({ base, feeds, token, initialQuery, discovery, change
   const sameSource = current && current.feedId === feed?.id
   const pickedHit = matches?.find(g => g.feedId === picked?.feedId)?.packages.find(p => p.id.toLowerCase() === picked?.id.toLowerCase())
   const version = [picked?.version, sameSource ? current.version : undefined, pickedHit?.version].find(v => v && history?.includes(v)) ?? history?.[0]
+  const noStableMatches = !prerelease && matches?.some(group => !group.error) && matches.every(group => !group.packages.length)
   useEffect(() => {
     const abort = new AbortController()
     setMatches(undefined); setSearchError('')
@@ -127,16 +129,23 @@ export function FeedSearch({ base, feeds, token, initialQuery, discovery, change
         <label>Package source<select aria-label="Package source" value={source} onChange={e => update({ ...filters, source: e.target.value, picked: undefined })}>
           <option value="">All available feeds</option>{!available && <option value={source}>Unavailable source</option>}
           {feeds.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
-        <label className="plan-check"><input type="checkbox" checked={prerelease} onChange={e => update({ ...filters, prerelease: e.target.checked, picked: undefined })}/>Include prerelease versions</label>
+        <label className="plan-check"><input ref={prereleaseToggle} type="checkbox" checked={prerelease} onChange={e => update({ ...filters, prerelease: e.target.checked, picked: undefined })}/>Include prerelease versions</label>
       </div>
       {!q.trim() && <p className="text-sm text-muted">Search by package name or exact ID.</p>}
       {!available && <p role="alert">This source is unavailable. Choose another source to search.</p>}
       <div className={picked && feed ? 'plan-browser' : ''}><div className="min-w-0">
         {available && q.trim() && !matches && !searchError && <p role="status">Searching feeds…</p>}
         {searchError && <p role="alert">{searchError} <button className="secondary" onClick={() => retry(v => v + 1)}>Retry</button></p>}
+        {noStableMatches && <div className="notice plan-actions">
+          <p>No stable releases found.</p>
+          <button className="secondary" onClick={() => {
+            prereleaseToggle.current?.focus()
+            update({ ...filters, prerelease: true, picked: undefined })
+          }}>Search prerelease versions</button>
+        </div>}
         {matches?.map(group => <section key={group.feedId} className="plan-source"><h3>{group.name}</h3>
           {group.error && <p>{group.error} <button className="plan-text" onClick={() => retry(v => v + 1)}>Retry search</button></p>}
-          {!group.error && !group.packages.length && <p className="text-sm text-muted">No matching packages.</p>}
+          {!group.error && !group.packages.length && !noStableMatches && <p className="text-sm text-muted">{prerelease ? 'No matching packages.' : 'No stable releases found.'}</p>}
           {group.packages.map(hit => {
             const pin = selected.find(p => p.packageId.toLowerCase() === hit.id.toLowerCase())
             return <div key={hit.id} className="plan-result"><div>
