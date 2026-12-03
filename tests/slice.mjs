@@ -1566,7 +1566,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const buildWorkspace = resolve(projectWorkspace, 'jobs', id(buildInput.operationId))
   await access(resolve(buildWorkspace, 'verified-image.tar'))
   console.log(`${provider}: a standalone runner prepared the plan, reused the completed result, and produced a verified image archive.`)
-  await checkProfileSettings(acme, run, directory)
+  await checkProfileSettings(owner, run, directory)
 } finally {
   dispatchGate?.close()
   feed?.close()
