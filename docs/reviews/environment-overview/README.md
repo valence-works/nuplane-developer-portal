@@ -17,7 +17,7 @@ The browser signed in as a developer in Pilot Engineering. The existing system A
 | --- | --- |
 | [Desktop cards](cards.jpg) | Environment avatars, placement counts and a direct link to each environment's map |
 | [Desktop table and inspector](table-inspector.jpg) | Staging selected with keyboard focus on the inspector and an inspectable placement |
-| [Tablet table at 768px](tablet-table.jpg) | Production matches the filter while the inspector retains the selected Staging environment |
+| [Tablet table at 768px](tablet-table.jpg) | Production matches the filter while the inspector retains Staging. This independent run includes the environment added by the owner. |
 | [Compact dark table at 320px](compact-table.jpg) | Runtime observation stays visible with the environment name and the inspector flows under the table |
 
 The [signed-in test](../../../tests/environment-overview.mjs) exercises keyboard activation, search and placement filtering, focus during refresh and retry, filter resets, direct map links, scoped selection, Back and Forward, an unchanged active rail link, reload, missing and unauthorized resources, retry after HTTP 503, and the existing owner path. It checks reflow at both narrow widths, 24px link targets at 320px, and sampled text contrast in both themes. The member session issued zero API write requests.

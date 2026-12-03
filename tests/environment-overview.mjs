@@ -124,7 +124,13 @@ export async function verifyEnvironmentOverview({owner, developer, outsider, por
       await page.setViewportSize({width,height:900})
       await table.waitFor()
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1), 'Environment table overflowed at '+width)
-      if (width===768) await snapshot('tablet-table',false)
+      if (width===768) {
+        await page.evaluate(async () => {
+          window.scrollTo(0,0)
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+        })
+        await snapshot('tablet-table',false)
+      }
       if (width===320) {
         await page.getByLabel('Appearance').selectOption('dark')
         await assertContrast('.env-table thead th',4.5)
