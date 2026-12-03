@@ -85,4 +85,3 @@ export function DependencyInspector({ organization, selection, graph, data, rout
     </div>}
   </aside>
 }
-
