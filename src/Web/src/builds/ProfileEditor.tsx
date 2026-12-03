@@ -58,6 +58,8 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
         const saved: Saved | null = JSON.parse(sessionStorage.getItem(key) ?? 'null')
         if (saved?.submitted && saved.planId === source.planId && source.planStatus === 'Succeeded') sessionStorage.removeItem(key)
         else if (saved && typeof saved.draft?.shellSettings === 'string' && Array.isArray(saved.draft.packageIds)) {
+          saved.draft = { ...saved.draft, fieldEdits: restoredEntries(saved.draft.fieldEdits, 3),
+            remembered: restoredEntries(saved.draft.remembered, 2) }
           if (saved.planId === source.planId && (saved.profilePlanId === undefined || saved.profilePlanId === source.profilePlanId) && saved.revision === source.projectRevision && saved.draft.packageIds.every(id => packages.some(p => p.id === id))) {
             initial = saved.draft
             if (saved.context) ui = saved.context
@@ -260,4 +262,15 @@ function saveSnapshot(key: string, saved: Saved, groups: PackageFeatures[]) {
     remembered: protectRemembered(saved.draft.remembered, groups) }
   try { sessionStorage.setItem(key, JSON.stringify({ ...saved, draft })) }
   catch { /* Keep editing in memory. */ }
+}
+
+function restoredEntries<T>(stored: Record<string, T> | undefined, maxParts: 2 | 3) {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return
+  return Object.fromEntries(Object.entries(stored).filter(([key, value]) => {
+    try {
+      const parts: unknown = JSON.parse(key)
+      return Array.isArray(parts) && parts.length >= 2 && parts.length <= maxParts &&
+        parts.every(part => typeof part === 'string') && (maxParts === 2 || typeof value === 'string')
+    } catch { return false }
+  }))
 }

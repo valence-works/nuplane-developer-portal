@@ -60,6 +60,9 @@ with ZipFile(argv[2], 'w') as package:
     [profile({ Required: { Count: 2147483648 } }), /Count requires an integer/],
     [profile({ Required: { Count: 0, Enabled: null } }), /Enabled requires a boolean/],
     [profile({ Required: { Count: '0', Token: 'fixture-secret' } }), /Token is supplied at runtime/],
+    [profile([{ Name: 'Required', Count: 0, Token: 'fixture-secret' }]), /Token is supplied at runtime/],
+    [profile([{ Name: 'Required', Settings: { Count: 0, Token: 'fixture-secret' } }]), /Token is supplied at runtime/],
+    [profile([{ Name: 'Required', Token: 'fixture-secret', Settings: { Count: 0 } }]), /invalid Features syntax/],
     [{ 'CShells:Shells:north:Configuration:Required:Token': 'fixture-secret' }, /Token is supplied at runtime/],
     [{ Required: { Token: 'fixture-secret' } }, /Token is supplied at runtime/],
   ]) {
@@ -118,6 +121,22 @@ async function checkDraftProtection({ api, context, project }, protectedId, shad
     await clean.click()
     await openRaw()
     assert.deepEqual(JSON.parse(await raw.inputValue()), profile({ Required: { Unrelated: 'keep' } }))
+    const editKey = JSON.stringify(['north', 'Required', 'Items'])
+    const memoryKey = JSON.stringify(['north', 'Required'])
+    await page.evaluate(({ editKey, memoryKey }) => {
+      const [key, value] = Object.entries(sessionStorage).find(([name]) => name.includes('packboat.profile'))
+      const saved = JSON.parse(value)
+      saved.draft.fieldEdits = { broken: '1', [editKey]: '[' }
+      saved.draft.remembered = { broken: { Other: 'value' }, [memoryKey]: '{"Unrelated":"remembered"}' }
+      sessionStorage.setItem(key, JSON.stringify(saved))
+    }, { editKey, memoryKey })
+    await page.reload()
+    await openRaw()
+    await raw.fill(JSON.stringify(profile({ Required: { Unrelated: 'kept on reload' } })))
+    const restored = await page.evaluate(() => JSON.parse(Object.entries(sessionStorage)
+      .find(([key]) => key.includes('packboat.profile'))[1]).draft)
+    assert.deepEqual(restored.fieldEdits, { [editKey]: '[' })
+    assert.deepEqual(restored.remembered, { [memoryKey]: '{"Unrelated":"remembered"}' })
   } finally { await page.close() }
 }
 
