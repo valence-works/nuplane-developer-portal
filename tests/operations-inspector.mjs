@@ -50,10 +50,17 @@ export async function verifyOperationsInspector({owner, developer, outsider, por
   assert.equal(missingResponse.status(),201)
   const missing = await missingResponse.json()
   const run = JSON.parse(await readFile(new URL('../docs/reviews/connected-services/observation.json', import.meta.url), 'utf8'))
-  const recorded = await owner.context.request.post(api + '/connected-service-runs', {
-    headers:{'X-CSRF':owner.csrfToken}, data:run,
-  })
-  assert.equal(recorded.status(),201,'Record the archived observation')
+  const newer = JSON.parse(await readFile(new URL('../docs/reviews/orchard-severity/observation.json', import.meta.url), 'utf8'))
+  const outage = run.heartbeats.find(beat => beat.phase === 'outage')
+  assert.equal(newer.heartbeats.find(beat => beat.phase === 'outage').id, outage.id)
+  // Full qualification already stores the newer run. A focused run must have the same default selection.
+  for (const observation of [run, newer]) {
+    const recorded = await owner.context.request.post(api + '/connected-service-runs', {
+      headers:{'X-CSRF':owner.csrfToken}, data:observation,
+    })
+    assert.ok([200,201].includes(recorded.status()), 'Record the archived observation')
+    assert.deepEqual(await recorded.json(),observation)
+  }
   const credentials = await developer.context.storageState()
   const context = await developer.context.browser().newContext({storageState:{...credentials,origins:[]},
     viewport:{width:1440,height:940},reducedMotion:'reduce'})
@@ -113,16 +120,50 @@ export async function verifyOperationsInspector({owner, developer, outsider, por
     })
     await screenshot('harbor')
     await page.getByRole('link',{name:'Connected services',exact:true}).click()
-    await page.getByRole('button',{name:'Inspect heartbeat #'+run.heartbeats[1].id,exact:true}).click()
-    const historyUrl = page.url()
+    const recordedRun = page.getByRole('combobox',{name:'Recorded run',exact:true})
+    const target = page.getByRole('region',{name:'Recorded target'})
     const history = page.getByRole('region',{name:'Incident assessment'})
-    await history.getByText('Expected stop',{exact:true}).first().waitFor()
+    await target.getByText(newer.runId,{exact:true}).waitFor()
+    assert.equal(await recordedRun.inputValue(),newer.runId)
+    await recordedRun.selectOption(run.runId)
+    await target.getByText(run.runId,{exact:true}).waitFor()
+    await page.getByRole('button',{name:'PostgreSQL',exact:true}).click()
+    const heartbeat = page.getByRole('button',{name:'Inspect heartbeat #'+outage.id,exact:true})
+    await heartbeat.focus()
+    await page.keyboard.press('Enter')
+    async function expectHistoricalSelection(view) {
+      await page.waitForURL(address => address.searchParams.get('view') === view)
+      await target.getByText(run.runId,{exact:true}).waitFor()
+      await history.locator('time[datetime="'+outage.observedUtc+'"]').waitFor()
+      await history.getByText('Expected stop',{exact:true}).first().waitFor()
+      assert.equal(await recordedRun.inputValue(),run.runId)
+      assert.equal(await heartbeat.getAttribute('aria-pressed'),'true')
+      const params = new URL(page.url()).searchParams
+      for (const [key,value] of Object.entries({
+        observation:run.runId, heartbeat:String(outage.id), service:'postgres',
+        mapEnvironment:production.environmentId, mapNode:node, project:production.projectId,
+      })) assert.equal(params.get(key),value,key)
+      await page.getByRole('complementary',{name:'Service evidence'}).getByRole('heading',{name:'PostgreSQL',exact:true}).waitFor()
+    }
+    await expectHistoricalSelection('harbor-connected-services')
+    const historyUrl = page.url()
     await top.getByRole('link',{name:'Workbench',exact:true}).click()
-    await history.getByText('Expected stop',{exact:true}).first().waitFor()
-    assert.equal(new URL(page.url()).searchParams.get('observation'),run.runId)
-    assert.equal(new URL(page.url()).searchParams.get('heartbeat'),String(run.heartbeats[1].id))
+    await expectHistoricalSelection('connected-services')
+    await screenshot('recorded-workbench')
+    await page.setViewportSize({width:390,height:900})
+    await expectHistoricalSelection('connected-services')
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'Recorded selection overflowed')
+    await history.scrollIntoViewIfNeeded()
+    await page.screenshot({path:join(directory,'operations-compact-recorded-workbench.png'),animations:'disabled'})
+    await page.setViewportSize({width:1440,height:940})
+    await page.reload()
+    await expectHistoricalSelection('connected-services')
+    await top.getByRole('link',{name:'Business map',exact:true}).click()
+    await expectHistoricalSelection('business-connected-services')
     await page.goBack()
-    await history.getByText('Expected stop',{exact:true}).first().waitFor()
+    await expectHistoricalSelection('connected-services')
+    await page.goBack()
+    await expectHistoricalSelection('harbor-connected-services')
     assert.equal(page.url(),historyUrl)
     await page.getByRole('link',{name:'Return to Harbor',exact:true}).click()
     await expectPlacement(production)
