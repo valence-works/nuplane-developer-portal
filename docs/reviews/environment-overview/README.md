@@ -1,0 +1,9 @@
+# Find and inspect an environment
+
+An organization member opens **Environments** from the workspace rail, searches by the recorded name, and filters by whether visible service placements exist. Cards make the first visit easy to scan. The table uses the same rows and supports comparison. The operator can inspect an environment from either layout, follow an authorized placement in the shared inspector, and continue to Business Map with the selection intact. [Approved design study](https://packboat-environment-design-study.sfmskywalker.chatgpt.site/) · [Operations handoff](https://github.com/valence-works/packboat/issues/64#issuecomment-7379337540)
+
+Keep the existing Packboat shell and entity artwork. Use Environment, Service placements and Logical services from the current domain. Counts follow the graph's authorized placement relationships. The environment directory has no live runtime observation. Show that as unavailable and keep configuration timestamps labeled as configuration. An owner can open the existing configuration page. The directory uses the existing organization-scoped read.
+
+Keep the selected environment in view when filters hide its row. Use normal links and buttons for selection, layout and actions. Below the desktop layout, place the inspector in the same column as the directory. Address the layout, search, filter and selection so a reload or browser history restores them. Test empty, filtered, unavailable, unauthorized and failed reads. An operator can reset filters or retry the read.
+
+A separate read-only resource map and runtime severity are later increments of [#64](https://github.com/valence-works/packboat/issues/64). Inventory, release and activity expansion and the [C4 explorer](https://github.com/valence-works/packboat/issues/67) retain their own acceptance. [Shared inspector review](../operations-inspector/README.md)
