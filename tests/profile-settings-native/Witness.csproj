@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="CShells.AspNetCore" Version="0.0.31" />
+    <PackageReference Include="Elsa.Expressions.JavaScript.Jint" Version="[4.0.24-preview]" />
+  </ItemGroup>
+</Project>

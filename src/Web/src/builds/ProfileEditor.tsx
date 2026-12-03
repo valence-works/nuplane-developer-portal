@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { HttpError, request, type Project, type StoredPackage } from '../api'
 import { FeedSearch, newSearch, PackageAvailability, type Discovery, type Feed } from './FeedSearch'
-import { FeatureSettings, removeFeatures, settingsIssue, type FieldEdit, type FeatureMemory, type Feature, type PackageFeatures } from './FeatureSettings'
+import { FeatureSettings, protectFieldEdits, protectRemembered, removeFeatures, runtimeInputs, settingsIssue, type FieldEdit, type FeatureMemory, type Feature, type PackageFeatures } from './FeatureSettings'
 import type { PlanSection } from '../workspace/navigation'
 import './profile-editor.css'
 
@@ -20,7 +20,7 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
   const [profile, setProfile] = useState<Profile>()
   const [library, setLibrary] = useState<StoredPackage[]>([])
   const [draft, setDraft] = useState<Draft>()
-  const [groups, setGroups] = useState<PackageFeatures[]>()
+  const [featureLookup, setFeatureLookup] = useState<{ ids: string[]; groups: PackageFeatures[] }>()
   const [context, setContext] = useState<EditorContext>({ discovery: newSearch, shell: '', feature: '' })
   const [recovery, setRecovery] = useState<Saved>()
   const [conflict, setConflict] = useState(false)
@@ -38,6 +38,7 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
   const findButton = useRef<HTMLButtonElement>(null)
   const enteringQuery = useRef(initialQuery)
   const draftRevision = useRef(0)
+  const deferredSave = useRef<Saved | undefined>(undefined)
   const mounted = useRef(false)
   useEffect(() => {
     mounted.current = true
@@ -45,6 +46,7 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
   }, [])
   useEffect(() => {
     draftRevision.current++
+    deferredSave.current = undefined
     const abort = new AbortController()
     setError(''); setRecovery(undefined); setConflict(false); setProfile(undefined); setDraft(undefined)
     Promise.all([request<Profile>(base + '/profile' + (planId && !useCurrent ? '?planId=' + encodeURIComponent(planId) : ''), { signal: abort.signal }),
@@ -56,6 +58,8 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
         const saved: Saved | null = JSON.parse(sessionStorage.getItem(key) ?? 'null')
         if (saved?.submitted && saved.planId === source.planId && source.planStatus === 'Succeeded') sessionStorage.removeItem(key)
         else if (saved && typeof saved.draft?.shellSettings === 'string' && Array.isArray(saved.draft.packageIds)) {
+          saved.draft = { ...saved.draft, fieldEdits: restoredEntries(saved.draft.fieldEdits, 3),
+            remembered: restoredEntries(saved.draft.remembered, 2) }
           if (saved.planId === source.planId && (saved.profilePlanId === undefined || saved.profilePlanId === source.profilePlanId) && saved.revision === source.projectRevision && saved.draft.packageIds.every(id => packages.some(p => p.id === id))) {
             initial = saved.draft
             if (saved.context) ui = saved.context
@@ -69,30 +73,44 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
   }, [base, key, planId, project.revision, revision, useCurrent])
 
   const selectedIds = draft?.packageIds
+  const groups = featureLookup?.ids === selectedIds ? featureLookup?.groups : undefined
   useEffect(() => {
     if (!selectedIds) return
     const abort = new AbortController()
-    setGroups(undefined)
     Promise.all(selectedIds.map(async id => {
       const pkg = library.find(p => p.id === id)!
       try {
         const features = await request<Feature[]>(base + '/packages/' + id + '/features', { signal: abort.signal })
         return { name: pkg.packageId, features: features.filter(f => typeof f.id === 'string' && f.id) }
       } catch (reason) { return { name: pkg.packageId, features: [], error: (reason as Error).message } }
-    })).then(value => { if (!abort.signal.aborted) setGroups(value) })
+    })).then(value => {
+      if (abort.signal.aborted) return
+      setFeatureLookup({ ids: selectedIds, groups: value })
+      const saved = deferredSave.current
+      if (saved?.draft.packageIds === selectedIds) {
+        deferredSave.current = undefined
+        saveSnapshot(key, saved, value)
+      }
+    })
     return () => abort.abort()
   }, [base, selectedIds, library])
   function persist(next: Draft, ui: EditorContext, sourceId = profile?.planId, submitted = false) {
     draftRevision.current++
+    if (settingsIssue(next.shellSettings)) { deferredSave.current = undefined; return }
     const edited = next.shellSettings !== profile?.shellSettings || !!Object.keys(next.fieldEdits ?? {}).length ||
       JSON.stringify(next.packageIds) !== JSON.stringify(profile?.packageIds)
-    try { sessionStorage.setItem(key, JSON.stringify({ planId: sourceId, profilePlanId: submitted ? sourceId : profile?.profilePlanId, submitted, edited, revision: profile?.projectRevision, draft: next, context: ui })) }
-    catch { /* Keep editing in memory. */ }
+    const saved: Saved = { planId: sourceId ?? null, profilePlanId: submitted ? sourceId : profile?.profilePlanId, submitted,
+      edited, revision: profile?.projectRevision ?? project.revision, draft: next, context: ui }
+    if (featureLookup?.ids !== next.packageIds) { deferredSave.current = saved; return }
+    deferredSave.current = undefined
+    saveSnapshot(key, saved, featureLookup.groups)
   }
   function update(next: Draft) { setError(''); setDraft(next); persist(next, context) }
   function changeContext(next: EditorContext) { setContext(next); if (draft) persist(draft, next) }
   function changeSettings(shellSettings: string, edit?: FieldEdit, remembered = draft?.remembered) {
     if (!draft) return
+    const runtime = runtimeInputs(shellSettings, groups ?? [])
+    if (runtime) { setError(runtime.issue); return }
     const fieldEdits = { ...draft.fieldEdits }
     if (edit?.text !== undefined) fieldEdits[edit.key] = edit.text
     else if (edit) delete fieldEdits[edit.key]
@@ -144,13 +162,13 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
     const submittedRevision = draftRevision.current
     setBusy(true); setError('')
     try {
-      if (Object.keys(draft.fieldEdits ?? {}).length) throw Error('Finish or discard incomplete JSON fields in Configuration before reviewing.')
-      const issue = settingsIssue(draft.shellSettings, groups ?? [])
+      if (Object.keys(draft.fieldEdits ?? {}).length) throw Error('Finish or discard incomplete configuration fields in Configuration before reviewing.')
+      const issue = settingsIssue(draft.shellSettings) ?? runtimeInputs(draft.shellSettings, groups ?? [])?.issue
       if (issue) throw Error(issue)
-      const shellSettings = JSON.parse(draft.shellSettings)
-      if (!shellSettings || Array.isArray(shellSettings) || typeof shellSettings !== 'object') throw Error('Enter a JSON object in Configuration before reviewing.')
+      const envelope = JSON.stringify({ packageIds: draft.packageIds, projectRevision: profile.projectRevision, profilePlanId: profile.profilePlanId })
+      // The settings document was checked above. Keep its exact JSON number text for review.
       const plan = await request<{ id: string }>(base + '/profile/plans', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': token },
-        body: JSON.stringify({ packageIds: draft.packageIds, shellSettings, projectRevision: profile.projectRevision, profilePlanId: profile.profilePlanId }) })
+        body: envelope.slice(0, -1) + ',"shellSettings":' + draft.shellSettings + '}' })
       if (!mounted.current) return
       if (draftRevision.current !== submittedRevision) {
         setError('An earlier draft was submitted. Reopen the current settings to review your newer changes.')
@@ -167,6 +185,7 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
   }
   if (!draft || !profile) return error ? <div role="alert">{error} <button type="button" className="secondary" onClick={() => retry(v => v + 1)}>Retry</button></div>
     : <p role="status">Loading build plan…</p>
+  const runtime = runtimeInputs(draft.shellSettings, groups ?? [])
   const selected = draft.packageIds.map(id => library.find(p => p.id === id)!)
   const sourceName = (pkg: StoredPackage) => profile.feeds.find(f => f.id === pkg.feedId)?.name ?? (pkg.sourceFeed ? 'Previously imported feed' : 'Uploaded archive')
   function openVersions(pkg: StoredPackage) {
@@ -181,7 +200,8 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
   if (recovery) return <div className="panel grid gap-3"><h2>This draft has a different starting plan</h2>
     <p>Review your saved choices before applying them to the current project settings.</p>
     <ul>{recovery.draft.packageIds.map(id => { const p = library.find(row => row.id === id); return <li key={id}>{p ? p.packageId + ' ' + p.version : 'Unavailable package · ' + id}</li> })}</ul>
-    <details><summary>Saved shell settings</summary><pre className="whitespace-pre-wrap">{recovery.draft.shellSettings}</pre></details>
+    {groups?.every(group => !group.error) && recovery.draft.packageIds.every(id => draft.packageIds.includes(id)) &&
+      <details><summary>Saved shell settings</summary><pre className="whitespace-pre-wrap">{runtimeInputs(recovery.draft.shellSettings, groups)?.cleaned ?? recovery.draft.shellSettings}</pre></details>}
     <div className="plan-actions"><button className="primary" disabled={!recovery.draft.packageIds.every(id => library.some(p => p.id === id))}
       onClick={() => { update(recovery.draft); setRecovery(undefined) }}>Apply saved draft</button>
       <button className="secondary" onClick={() => { update(draft); setRecovery(undefined) }}>Discard saved draft and use current plan</button></div></div>
@@ -216,7 +236,9 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
           <label>Package archive<input ref={archiveInput} type="file" accept=".nupkg" onChange={e => setFile(e.target.files?.[0])}/></label>
           <button className="secondary justify-self-start" disabled={busy || !file} onClick={() => void upload()}>Import archive into project library{file && ' · ' + file.name}</button></div></details>
       </section>}
-      {(section === 'features' || section === 'configuration') && (groups ? <FeatureSettings groups={groups} settings={draft.shellSettings}
+      {(section === 'features' || section === 'configuration') && (runtime ? <div className="notice" role="alert">{runtime.issue}
+        <button className="secondary" onClick={() => changeSettings(runtime.cleaned, undefined, protectRemembered(draft.remembered, groups ?? []))}>Remove runtime inputs from draft</button></div>
+        : groups ? <FeatureSettings groups={groups} settings={draft.shellSettings}
         configuration={section === 'configuration'} pickedShell={context.shell} pickShell={shell => changeContext({ ...context, shell })}
         pickedFeature={context.feature} pickFeature={feature => changeContext({ ...context, feature })}
         configure={feature => { changeContext({ ...context, feature }); navigate('configuration') }}
@@ -230,4 +252,25 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
       {message && <p role="status" className="text-sm">{message}</p>}
     </div>
   </div>
+}
+
+function saveSnapshot(key: string, saved: Saved, groups: PackageFeatures[]) {
+  if (groups.some(group => group.error)) return
+  const runtime = runtimeInputs(saved.draft.shellSettings, groups)
+  const draft = { ...saved.draft, shellSettings: runtime?.cleaned ?? saved.draft.shellSettings,
+    fieldEdits: protectFieldEdits(saved.draft.fieldEdits, groups),
+    remembered: protectRemembered(saved.draft.remembered, groups) }
+  try { sessionStorage.setItem(key, JSON.stringify({ ...saved, draft })) }
+  catch { /* Keep editing in memory. */ }
+}
+
+function restoredEntries<T>(stored: Record<string, T> | undefined, maxParts: 2 | 3) {
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return
+  return Object.fromEntries(Object.entries(stored).filter(([key, value]) => {
+    try {
+      const parts: unknown = JSON.parse(key)
+      return Array.isArray(parts) && parts.length >= 2 && parts.length <= maxParts &&
+        parts.every(part => typeof part === 'string') && (maxParts === 2 || typeof value === 'string')
+    } catch { return false }
+  }))
 }
