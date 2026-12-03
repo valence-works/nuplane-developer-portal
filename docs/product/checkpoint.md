@@ -4,7 +4,7 @@
 
 [Issue #77](https://github.com/valence-works/packboat/issues/77) uses the reviewed [Build Plan editor #73](https://github.com/valence-works/packboat/pull/73). A signed-in developer enabled published Elsa Jint 4.0.24-preview with the keyboard, skipped optional tuning and built the reviewed profile with stock-host verification offline. Reset removed the property in a fresh reviewed plan. A native CShells 0.0.31 witness loaded the archive's assembly, observed initialized defaults and evaluated JavaScript to `42`.
 
-The plan preserves explicit false, zero, empty and permitted null values, and review rejects confirmed missing inputs, incompatible values and declared runtime inputs in build JSON. The source audit distinguishes legacy ambiguity from explicit author requirements. The witness observed that CShells 0.0.31 retained the native initializer for an explicit JSON null. [Signed-in evidence and receipts](../reviews/profile-settings/README.md) · [Upstream metadata #6](https://github.com/elsa-workflows/elsa-specifications/issues/6)
+The plan preserves explicit false, zero, empty and permitted null values. Guided edits and reset preserve the exact digits of existing numeric settings elsewhere in the draft. Review rejects confirmed missing inputs, incompatible values and declared runtime inputs in build JSON. The witness observed that CShells 0.0.31 retained the native initializer for an explicit JSON null. [Implementation PR #96](https://github.com/valence-works/packboat/pull/96) · [Signed-in evidence and receipts](../reviews/profile-settings/README.md) · [Upstream metadata #6](https://github.com/elsa-workflows/elsa-specifications/issues/6)
 
 ## Recover a Kuma dashboard save
 

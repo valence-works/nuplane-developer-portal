@@ -25,5 +25,13 @@
   "shellSettingsSha256": {
     "initial": "27459f4a73cdd22896f1daeb2f04078bd5fc2f32e40d1416c4696bd308b4503d",
     "reset": "975ce705e47b1adcd9d5b929e1fb4a10a7c439a5c0600f800ac797944f8cd62f"
+  },
+  "guidedEditRoundTrip": {
+    "baseCommit": "82dc3136d4b10c875f2d3fe78150981f8605cf4c",
+    "applicationCommit": "6760f684765e983d6ba4aa587788cb23af9f307c",
+    "build": "453427ef-05ad-4aea-9d72-891476f6cb88",
+    "reviewedPlan": "69bb19cc-976b-44b3-8671-392670713463",
+    "unknownIntegerText": "9007199254740993",
+    "shellSettingsSha256": "20786679bc2632249ef7bdd1a8dfb76937ff5674c18b5fc29f77524adeb2dc7f"
   }
 }
