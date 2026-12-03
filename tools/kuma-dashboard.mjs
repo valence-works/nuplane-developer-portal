@@ -38,6 +38,7 @@ export async function openKumaDashboard(container) {
     child.stdout.pipe(socket)
   })
   let address
+  const agent = new http.Agent({keepAlive:true,maxSockets:8,maxFreeSockets:4})
   const allowed = request => {
     const { host = [], origin = [] } = request.headersDistinct
     return host.length === 1 && host[0] === address && origin.length <= 1 &&
@@ -48,15 +49,22 @@ export async function openKumaDashboard(container) {
       response.writeHead(403,{Connection:'close'}).end()
       return
     }
-    const upstream = http.request({socketPath,path:request.url,method:request.method,headers:{...request.headers,connection:'close'}}, reply => {
-      response.writeHead(reply.statusCode,reply.headers)
+    const headers = {...request.headers}
+    delete headers.connection
+    delete headers['keep-alive']
+    const upstream = http.request({agent,socketPath,path:request.url,method:request.method,headers}, reply => {
+      const headers = {...reply.headers}
+      delete headers.connection
+      delete headers['keep-alive']
+      response.writeHead(reply.statusCode,headers)
       reply.pipe(response)
     })
+    upstream.setTimeout(45000, () => upstream.destroy(new Error('Kuma dashboard response timed out.')))
     upstream.on('error', () => {
       if (response.headersSent) response.destroy()
       else response.writeHead(502).end()
     })
-    response.on('close', () => upstream.destroy())
+    response.on('close', () => { if (!response.writableFinished) upstream.destroy() })
     request.pipe(upstream)
   })
   server.on('upgrade',(request,socket,head) => {
@@ -80,6 +88,7 @@ export async function openKumaDashboard(container) {
     socket.once('close', () => sockets.delete(socket))
   })
   async function close() {
+    agent.destroy()
     for (const socket of sockets) socket.destroy()
     await Promise.all([server,backhaul].filter(listener => listener.listening)
       .map(listener => new Promise(resolve => listener.close(resolve))))
