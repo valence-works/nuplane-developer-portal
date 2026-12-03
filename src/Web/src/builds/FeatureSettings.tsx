@@ -32,13 +32,13 @@ function featureMap(value: Json | undefined): Fields | undefined {
   if (!Array.isArray(value)) return value === undefined || isFields(value) ? fields(value) : undefined
   const entries: [string, Json][] = []
   for (const item of value) {
-    if (typeof item === 'string') { entries.push([item, {}]); continue }
+    if (typeof item === 'string') { entries.push([item.trim(), {}]); continue }
     const props = fields(item)
     const key = actualKey(props, 'Name')
     if (typeof props[key] !== 'string') return undefined
     const config = Object.fromEntries(Object.entries(props).filter(([k]) => k !== key))
     const wrapper = actualKey(config, 'Settings')
-    entries.push([props[key], Object.keys(config).length === 1 && Object.hasOwn(config, wrapper) ? config[wrapper] : config])
+    entries.push([props[key].trim(), Object.keys(config).length === 1 && Object.hasOwn(config, wrapper) ? config[wrapper] : config])
   }
   return Object.fromEntries(entries)
 }
@@ -50,13 +50,19 @@ function updateFeature(source: Json | undefined, id: string, value: Json | undef
     else updated[id] = value
     return updated
   }
-  const index = source.findIndex(item => typeof item === 'string' ? item === id : fields(item)[actualKey(fields(item), 'Name')] === id)
-  if (value === undefined || value === false) return source.filter((_, position) => position !== index)
+  const matches = (item: Json) => {
+    const name = typeof item === 'string' ? item : fields(item)[actualKey(fields(item), 'Name')]
+    return typeof name === 'string' && name.trim().toLowerCase() === id.trim().toLowerCase()
+  }
+  if (value === undefined || value === false) return source.filter(item => !matches(item))
+  const index = source.findIndex(matches)
   const entry = fields(source[index])
   const nameKey = actualKey(entry, 'Name')
   const wrapper = actualKey(entry, 'Settings')
-  const replacement = Object.keys(fields(value)).length === 0 && !Object.hasOwn(entry, nameKey) ? id
-    : Object.hasOwn(entry, wrapper) ? { ...entry, [wrapper]: value } : { [nameKey]: id, ...fields(value) }
+  const settings = fields(value)
+  const needsWrapper = Object.hasOwn(entry, wrapper) || ['Name', 'Settings'].some(key => Object.hasOwn(settings, actualKey(settings, key)))
+  const replacement = Object.keys(settings).length === 0 && !Object.hasOwn(entry, nameKey) ? id
+    : needsWrapper ? { [nameKey]: id, [wrapper]: value } : { [nameKey]: id, ...settings }
   return index < 0 ? [...source, replacement] : source.map((item, position) => position === index ? replacement : item)
 }
 
@@ -117,11 +123,13 @@ export function runtimeInputs(source: string, groups: PackageFeatures[]) {
   const protectedFields = groups.flatMap(group => group.features).flatMap(feature =>
     (feature.settings ?? []).filter(field => field.secret).map(field => ({ feature, field })))
   if (!protectedFields.length) return
-  const paths = new Map<string, { object: Fields; key: string }>()
+  const paths = new Map<string, { object: Fields; key: string }[]>()
   function collect(value: Json, path = '') {
     for (const [key, child] of Object.entries(Array.isArray(value) || isFields(value) ? value : {})) {
       const current = path ? path + ':' + key.toLowerCase() : key.toLowerCase()
-      paths.set(current, { object: value as Fields, key })
+      const entries = paths.get(current) ?? []
+      entries.push({ object: value as Fields, key })
+      paths.set(current, entries)
       collect(child, current)
     }
   }
@@ -131,19 +139,39 @@ export function runtimeInputs(source: string, groups: PackageFeatures[]) {
     const id = feature.id.toLowerCase()
     const property = field.name.toLowerCase()
     const prefix = id + ':' + property
-    for (const [path, { object, key }] of paths) {
+    for (const [path, entries] of paths) {
       const shell = /^cshells:shells:[^:]+:(configuration|features):(.*)$/.exec(path)
       const array = /^(cshells:shells:[^:]+:features:\d+):(?:settings:)?(.*)$/.exec(path)
-      const name = array ? paths.get(array[1] + ':name') : undefined
-      const sameEntry = name && String(name.object[name.key]).trim().toLowerCase() === id && array?.[2] === property
+      const names = array ? paths.get(array[1] + ':name') : undefined
+      const sameEntry = array?.[2] === property && names?.some(name => String(name.object[name.key]).trim().toLowerCase() === id)
       if (path === prefix || shell?.[2] === prefix || sameEntry) {
-        delete object[key]
+        for (const { object, key } of entries) delete object[key]
         issue ??= [feature.displayName || feature.id, field.displayName || field.name].join(' · ') +
           ' is supplied at runtime. Remove it from the build settings.'
       }
     }
   }
   if (issue) return { issue, cleaned: printSettingsJson(root) }
+}
+
+export function protectRemembered(remembered: FeatureMemory | undefined, groups: PackageFeatures[]) {
+  if (!remembered || !groups.some(group => group.features.some(feature => feature.settings?.some(setting => setting.secret)))) return remembered
+  return Object.fromEntries(Object.entries(remembered).map(([key, saved]) => {
+    const [, id] = JSON.parse(key) as [string, string]
+    const value = recalled(saved)
+    if (value === undefined) return [key, saved]
+    const runtime = runtimeInputs(printSettingsJson({ [id]: value }), groups)
+    return [key, runtime ? printSettingsJson(fields(parseSettingsJson(runtime.cleaned))[id]) : saved]
+  }))
+}
+
+export function protectFieldEdits(edits: Record<string, string> | undefined, groups: PackageFeatures[]) {
+  if (!edits) return
+  return Object.fromEntries(Object.entries(edits).filter(([key]) => {
+    const [, id, setting] = JSON.parse(key) as [string, string, string?]
+    return !groups.some(group => group.features.some(feature => feature.id.toLowerCase() === id.toLowerCase() &&
+      feature.settings?.some(field => field.secret && (!setting || field.name.toLowerCase() === setting.toLowerCase()))))
+  }))
 }
 
 export interface FieldEdit { key: string; text?: string }
@@ -265,6 +293,9 @@ export function FeatureSettings({ groups, settings, onChange, configuration, pic
             const invalid = Object.hasOwn(edits, editKey)
             const hasOverride = Object.hasOwn(config, settingKey)
             const value = hasOverride ? config[settingKey] : undefined
+            const inheritedKey = actualKey(inheritedValues, s.name)
+            const hint = Object.hasOwn(inheritedValues, inheritedKey) ? 'Inherited · ' + printSettingsJson(inheritedValues[inheritedKey])
+              : s.defaultSource === 'manifest' ? 'Package default · ' + JSON.stringify(s.defaultValue) : 'Uses the host value when omitted'
             const clear = { key: editKey }
             const set = (next: Json | undefined, edit?: FieldEdit) => {
               const props = next === undefined ? { ...config } : { ...config, [settingKey]: next }
@@ -292,8 +323,7 @@ export function FeatureSettings({ groups, settings, onChange, configuration, pic
                     if (!valid || !Number.isFinite(number)) { pending({ ...clear, text }); return }
                     set(String(number) === text && (!Number.isInteger(number) || Number.isSafeInteger(number)) ? number : text)
                   }} />{invalid && <span role="alert">Enter {s.jsonType === 'integer' ? 'an integer' : 'a number'}.</span>}</label>}
-              {!hasOverride && !invalid && <small className="text-muted">{s.defaultSource === 'manifest'
-                ? 'Package default · ' + JSON.stringify(s.defaultValue) : 'Uses the host value when omitted'}</small>}
+              {!hasOverride && !invalid && <small className="text-muted">{hint}</small>}
               <div className="plan-actions">
                 {(hasOverride || invalid) && <button className="plan-text" aria-label={'Reset ' + label} onClick={() => set(undefined)}>Reset to inherited value</button>}
                 {s.nullable && value !== null && s.jsonType !== 'boolean' && <button className="plan-text" aria-label={'Set ' + label + ' to null'} onClick={() => set(null)}>Set null</button>}

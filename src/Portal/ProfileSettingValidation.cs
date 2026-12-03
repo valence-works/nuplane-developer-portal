@@ -9,7 +9,7 @@ internal static class ProfileSettingValidation
 {
     internal static async Task<string?> CheckAsync(JsonElement document, IEnumerable<PackageFeatures.Feature> features, CancellationToken ct)
     {
-        var catalog = features.DistinctBy(f => f.Id, StringComparer.OrdinalIgnoreCase).ToArray();
+        var catalog = PackageFeatures.Combine(features);
         var byId = catalog.ToDictionary(f => f.Id, StringComparer.OrdinalIgnoreCase);
         foreach (var feature in catalog)
             if (feature.ManifestId is { } id) byId.TryAdd(id, feature);

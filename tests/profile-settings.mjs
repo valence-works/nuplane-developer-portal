@@ -7,14 +7,16 @@ export async function checkProfileSettings(actor, run, directory) {
   const { api, context, csrfToken } = actor
   const headers = { 'X-CSRF': csrfToken }
   const archive = resolve(directory, 'configuration-check.nupkg')
+  const shadowArchive = resolve(directory, 'configuration-shadow.nupkg')
   run(['python3', '-c', `
+from json import dumps
 from sys import argv
-from zipfile import ZipFile
-with ZipFile(argv[1], 'w') as package:
+from zipfile import ZIP_DEFLATED, ZipFile
+with ZipFile(argv[1], 'w', compression=ZIP_DEFLATED) as package:
     package.writestr('Acme.ConfigurationCheck.nuspec', '<package><metadata><id>Acme.ConfigurationCheck</id><version>1.0.0</version><authors>Test</authors><description>Profile settings check</description></metadata></package>')
     package.writestr('lib/net10.0/_._', '')
     package.writestr('elsa-package.json', '''{"schemaVersion":"1.0","features":[
-      {"id":"Acme.Required","extensions":{"cshellsFeatureName":"Required"},"settings":[
+      {"id":"Acme.Required","typeName":"Acme.RequiredFeature","extensions":{"cshellsFeatureName":"Required"},"settings":[
         {"name":"Count","jsonType":"integer","clrType":"System.Int32","required":true,"validation":{"required":true}},
         {"name":"Enabled","jsonType":"boolean","required":false,"defaultValue":false,"extensions":{"nullable":false}},
         {"name":"Maybe","jsonType":"string","extensions":{"nullable":true}},
@@ -24,12 +26,20 @@ with ZipFile(argv[1], 'w') as package:
         {"name":"Unresolved","jsonType":"integer","required":true,"extensions":{"nullable":false}}
       ]}
     ]}''')
-`, archive])
-  const uploaded = await context.request.post(api + '/packages', {
-    headers: { ...headers, 'Content-Type': 'application/octet-stream' }, data: await readFile(archive),
-  })
-  assert.equal(uploaded.status(), 200, await uploaded.text())
-  const { id } = await uploaded.json()
+    package.writestr('lib/net10.0/oversized-evidence.dll', bytes(32 * 1024 * 1024 + 1))
+with ZipFile(argv[2], 'w') as package:
+    package.writestr('Acme.ConfigurationShadow.nuspec', '<package><metadata><id>Acme.ConfigurationShadow</id><version>1.0.0</version><authors>Test</authors><description>Alternate feature declaration</description></metadata></package>')
+    package.writestr('elsa-package.json', dumps({"features":[{"id":"Required","settings":[{"name":"Token","jsonType":"string"}]}]}))
+`, archive, shadowArchive])
+  async function upload(file) {
+    const response = await context.request.post(api + '/packages', {
+      headers: { ...headers, 'Content-Type': 'application/octet-stream' }, data: await readFile(file),
+    })
+    assert.equal(response.status(), 200, await response.text())
+    return (await response.json()).id
+  }
+  const id = await upload(archive)
+  const shadow = await upload(shadowArchive)
   const getProfile = () => context.request.get(api + '/profile').then(response => response.json())
   const previous = await getProfile()
   const metadata = await context.request.get(api + '/packages/' + id + '/features')
@@ -39,8 +49,8 @@ with ZipFile(argv[1], 'w') as package:
   assert.equal(feature.settings.find(s => s.name === 'Enabled').defaultSource, null)
   assert.ok(!(await metadata.text()).includes('fixture-sensitive-default'))
 
-  const review = shellSettings => context.request.post(api + '/profile/plans', {
-    headers, data: { packageIds: [id], shellSettings, projectRevision: previous.projectRevision, profilePlanId: previous.profilePlanId },
+  const review = (shellSettings, packageIds = [id]) => context.request.post(api + '/profile/plans', {
+    headers, data: { packageIds, shellSettings, projectRevision: previous.projectRevision, profilePlanId: previous.profilePlanId },
   })
   const profile = features => ({ CShells: { Shells: { north: { Features: features } } } })
   for (const [source, error] of [
@@ -58,7 +68,11 @@ with ZipFile(argv[1], 'w') as package:
     assert.match((await response.json()).error, error)
     assert.ok(!(await response.text()).includes('fixture-secret'))
   }
+  const duplicated = await review(profile({ Required: { Token: 'fixture-secret' } }), [shadow, id])
+  assert.equal(duplicated.status(), 400, await duplicated.text())
+  assert.match((await duplicated.json()).error, /Token is supplied at runtime/)
   assert.deepEqual(await getProfile(), previous)
+  if (process.argv.includes('--profile-settings')) await checkDraftProtection(actor, id, shadow, profile)
   const sparse = {
     CShells: { Shells: {
       north: { Configuration: { Required: { Count: 'not effective' } }, Features: [
@@ -74,6 +88,37 @@ with ZipFile(argv[1], 'w') as package:
   const saved = await getProfile()
   assert.deepEqual(JSON.parse(saved.shellSettings), sparse)
   if (original) assert.deepEqual(await (await context.request.get(api + '/operations/' + previous.planId + '/inputs')).body(), original)
+}
+
+async function checkDraftProtection({ api, context, project }, protectedId, shadowId, profile) {
+  const page = await context.newPage()
+  try {
+    await page.goto(new URL('/?view=profile&project=' + project.id, api).href)
+    const sections = page.getByRole('navigation', { name: 'Build plan sections' })
+    const openLibrary = () => page.getByText('Project library and archives', { exact: true }).click()
+    const library = page.getByLabel('Add from project library', { exact: true })
+    await openLibrary()
+    await library.selectOption(shadowId)
+    await sections.getByRole('button', { name: 'Configuration' }).click()
+    const openRaw = () => page.getByText('Shell settings JSON', { exact: true }).click()
+    await openRaw()
+    const raw = page.getByLabel('Profile shell settings JSON')
+    const unprotected = profile({ Required: { Token: 'private-fixture-a', toKEN: 'private-fixture-b', Unrelated: 'keep' } })
+    await raw.fill(JSON.stringify(unprotected))
+    await sections.getByRole('button', { name: 'Packages' }).click()
+    await openLibrary()
+    await library.selectOption(protectedId)
+    await sections.getByRole('button', { name: 'Configuration' }).click()
+    const clean = page.getByRole('button', { name: 'Remove runtime inputs from draft' })
+    await clean.waitFor()
+    const saved = await page.evaluate(() => JSON.parse(Object.entries(sessionStorage)
+      .find(([key]) => key.includes('packboat.profile'))[1]))
+    assert.ok(saved.draft.packageIds.includes(protectedId))
+    assert.doesNotMatch(saved.draft.shellSettings, /private-fixture/)
+    await clean.click()
+    await openRaw()
+    assert.deepEqual(JSON.parse(await raw.inputValue()), profile({ Required: { Unrelated: 'keep' } }))
+  } finally { await page.close() }
 }
 
 export async function proveJint({ actor, portalUrl, directory, source, until, run, localImages }) {

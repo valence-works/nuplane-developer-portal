@@ -18,6 +18,14 @@ internal static class PackageFeatures
     internal static bool Unreadable(Exception error) => error is JsonException or InvalidDataException or KeyNotFoundException or
         InvalidOperationException or EndOfStreamException or BadImageFormatException;
 
+    internal static Feature[] Combine(IEnumerable<Feature> features) =>
+        features.GroupBy(f => f.Id, StringComparer.OrdinalIgnoreCase).Select(group =>
+        {
+            var first = group.First();
+            var runtime = group.SelectMany(feature => feature.Settings).Where(setting => setting.Secret);
+            return first with { Settings = runtime.Concat(first.Settings).DistinctBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToArray() };
+        }).ToArray();
+
     internal static async Task<Feature[]> ReadAsync(Stream stream, CancellationToken ct)
     {
         using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
@@ -26,7 +34,7 @@ internal static class PackageFeatures
             using var document = JsonDocument.Parse(await ReadEntryAsync(manifest, 512 * 1024, ct));
             var root = document.RootElement;
             var legacyElsa = Text(root, "schemaVersion") == "1.0";
-            var libraries = new Lazy<Task<byte[][]>>(() => ReadLibrariesAsync(archive, ct));
+            var libraries = new Lazy<Task<byte[][]>>(() => ReadOptionalLibrariesAsync(archive, ct));
             var features = new List<Feature>();
             foreach (var feature in root.GetProperty("features").EnumerateArray())
             {
@@ -41,7 +49,7 @@ internal static class PackageFeatures
                 features.Add(new Feature(id, Text(feature, "displayName"), Text(feature, "description"), dependencies,
                     settings.Select(setting => ReadSetting(setting, legacyElsa, hints)).ToArray(), Text(feature, "id")));
             }
-            return features.DistinctBy(f => f.Id, StringComparer.OrdinalIgnoreCase).ToArray();
+            return Combine(features);
         }
 
         // Scan one target per library. Prefer the host framework over fallback targets.
@@ -220,6 +228,16 @@ internal static class PackageFeatures
         foreach (var library in libraries)
             bytes.Add(await ReadEntryAsync(library, 32 * 1024 * 1024, ct));
         return bytes.ToArray();
+    }
+
+    private static async Task<byte[][]> ReadOptionalLibrariesAsync(ZipArchive archive, CancellationToken ct)
+    {
+        try { return await ReadLibrariesAsync(archive, ct); }
+        catch (Exception error) when (Unreadable(error))
+        {
+            // Legacy evidence is optional. The manifest still supplies declared settings.
+            return [];
+        }
     }
 
     private static string ConventionalName(string name)
