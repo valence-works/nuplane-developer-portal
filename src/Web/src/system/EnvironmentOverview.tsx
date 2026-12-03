@@ -1,0 +1,161 @@
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import type { Organization } from '../api'
+import { EmptyState, EntityIcon, StatusBadge } from '../design/Primitives'
+import { WorkspaceLink } from '../workspace/WorkspaceShell'
+import type { EnvironmentListLocation, WorkspaceLocation } from '../workspace/navigation'
+import { asTime, DependencyInspector } from './DependencyInspector'
+import { OperationsLinks, useOperationsContext } from './OperationsContext'
+import { nodeKey, type BusinessNode, type Identity } from './businessGraph'
+import { placementLocation, selectionLocation, type MapGraph, type Navigate } from './operationsSelection'
+import './environment-overview.css'
+
+type EnvironmentRow = Identity & { placements: number; services: number }
+
+function environmentRows(environments: Identity[], graph: MapGraph): EnvironmentRow[] {
+  const counts = new Map<string, { placements: number; services: Set<string> }>()
+  for (const node of graph.nodes.values()) {
+    const placement = node.placement
+    if (!placement?.environment || !placement.service) continue
+    const id = placement.environment.id
+    const count = counts.get(id) ?? { placements: 0, services: new Set<string>() }
+    count.placements++
+    count.services.add(placement.service.id)
+    counts.set(id, count)
+  }
+  return environments.map(environment => ({ ...environment, placements: counts.get(environment.id)?.placements ?? 0,
+    services: counts.get(environment.id)?.services.size ?? 0 }))
+}
+
+export default function EnvironmentOverview({ organization, route, navigate }: {
+  organization: Organization; route: WorkspaceLocation; navigate: Navigate
+}) {
+  const scope = route.business?.environment
+  const requested = route.business?.node
+  const contextRoute = scope && !requested ? { ...route, business: { environment: scope, node: nodeKey('environment', scope) } } : route
+  const context = useOperationsContext(organization, contextRoute)
+  const { data, fullGraph, graph, loading, readAt, error, missingEnvironment } = context
+  const rows = useMemo(() => data && fullGraph ? environmentRows(data.environments, fullGraph) : [], [data, fullGraph])
+  const list = route.environmentList ?? {}
+  const query = list.query?.trim().toLocaleLowerCase() ?? ''
+  const shown = rows.filter(row => row.name.toLocaleLowerCase().includes(query)
+    && (!list.placements || (row.placements > 0) === (list.placements === 'with')))
+  const selected = scope || requested ? context.selection : undefined
+  const activeEnvironment = selected?.environment?.id ?? (selected?.selected.kind === 'environment' ? selected.selected.id : undefined)
+  const hidden = activeEnvironment && !shown.some(row => row.id === activeEnvironment)
+  const narrowed = Boolean(list.query || list.placements)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const pageHeading = useRef<HTMLHeadingElement>(null)
+  const search = useRef<HTMLInputElement>(null)
+  const pendingFocus = useRef(false)
+
+  useLayoutEffect(() => {
+    if (pendingFocus.current && heading.current) {
+      heading.current.focus()
+      pendingFocus.current = false
+    }
+  }, [selected?.selected.key, selected?.environment?.id])
+
+  function updateList(change: EnvironmentListLocation, replace = false) {
+    navigate({ ...route, environmentList: { ...list, ...change } }, replace)
+  }
+
+  function destination(node: BusinessNode): WorkspaceLocation {
+    return node.kind === 'placement' ? placementLocation(contextRoute, node) : selectionLocation(contextRoute, node, fullGraph)
+  }
+
+  function inspect(next: WorkspaceLocation) {
+    if (next.view !== route.view) document.getElementById('workspace-main')?.focus({ preventScroll: true })
+    else if (next.business?.node === contextRoute.business?.node && next.business?.environment === scope) heading.current?.focus()
+    else pendingFocus.current = true
+    navigate(next)
+  }
+
+  function environmentLocation(row: EnvironmentRow): WorkspaceLocation {
+    return { ...route, operation: undefined, business: { environment: row.id, node: nodeKey('environment', row.id) } }
+  }
+
+  function environmentLink(row: EnvironmentRow, card = false) {
+    const target = environmentLocation(row)
+    return <WorkspaceLink route={target} navigate={inspect} current={activeEnvironment === row.id}
+      className={card ? 'primary' : 'project-text-link'}>{card ? <>Open environment<span className="sr-only"> {row.name}</span></> : row.name}</WorkspaceLink>
+  }
+
+  function mapLink(row: EnvironmentRow) {
+    return <WorkspaceLink route={{ ...environmentLocation(row), view:'business-map' }} navigate={inspect} className="project-text-link">
+      View map<span className="sr-only"> for {row.name}</span>
+    </WorkspaceLink>
+  }
+
+  return <section className="env-page" aria-labelledby="env-overview-heading">
+    <header className="env-heading">
+      <div><h1 id="env-overview-heading" ref={pageHeading} tabIndex={-1}>Environments</h1><p>Find environments and inspect their configured service placements.</p></div>
+      <div className="env-actions">
+        {data?.canManage && <WorkspaceLink route={{ ...route, view: 'system-configuration', operation: undefined }}
+          className="secondary" navigate={navigate}>Configure environments and services</WorkspaceLink>}
+        <button type="button" className="secondary" aria-disabled={loading} onClick={() => {
+          if (!loading) context.refresh()
+        }}>{loading ? 'Reading environments…' : 'Refresh environments'}</button>
+      </div>
+    </header>
+    {error && <p className="notice" role="alert">{error}{data && ' Showing the last successful read.'}</p>}
+    {!data && loading && <p role="status">Reading configured environments…</p>}
+    {data && <div className="env-directory">
+      <div className="env-list">
+        {rows.length ? <>
+          <div className="env-toolbar">
+            <label>Search environments<input ref={search} type="search" className="field" maxLength={120} value={list.query ?? ''}
+              onChange={event => updateList({ query: event.target.value }, true)}/></label>
+            <label>Service placements<select value={list.placements ?? ''} onChange={event => {
+              const value = event.target.value
+              updateList({ placements: value === 'with' || value === 'without' ? value : undefined })
+            }}>
+              <option value="">All environments</option><option value="with">With placements</option><option value="without">Without placements</option>
+            </select></label>
+            <div className="env-view" role="group" aria-label="Environment view">
+              <button type="button" className="secondary" aria-pressed={!list.layout} onClick={() => updateList({ layout: undefined })}>Cards</button>
+              <button type="button" className="secondary" aria-pressed={list.layout === 'table'} onClick={() => updateList({ layout: 'table' })}>Table</button>
+            </div>
+          </div>
+          <div className="env-result"><p role="status">{shown.length} of {rows.length} environments</p>
+            {narrowed && <button type="button" className="project-text-link" onClick={() => {
+              search.current?.focus()
+              updateList({ query: undefined, placements: undefined })
+            }}>Clear filters</button>}
+            {readAt && <small>Configuration read {asTime(readAt)}</small>}
+          </div>
+          {!shown.length ? <EmptyState title="No matching environments" icon="environment">Change the search or clear the filters.</EmptyState>
+            : list.layout === 'table' ? <table className="env-table" aria-label="Configured environments">
+              <thead><tr><th scope="col">Environment</th><th scope="col">Service placements</th><th scope="col">Logical services</th><th scope="col" className="env-table-runtime">Runtime observation</th></tr></thead>
+              <tbody>{shown.map(row => <tr key={row.id} data-selected={activeEnvironment === row.id || undefined}>
+                <th scope="row">
+                  <span className="env-cell"><EntityIcon kind="environment" size={30}/><span>{environmentLink(row)}{mapLink(row)}</span></span>
+                  <span className="env-table-compact-runtime">Runtime observation <StatusBadge>Unavailable</StatusBadge></span>
+                </th>
+                <td>{row.placements}</td><td>{row.services}</td><td className="env-table-runtime"><StatusBadge>Unavailable</StatusBadge></td>
+              </tr>)}</tbody>
+            </table> : <ul className="env-cards" aria-label="Configured environments">
+              {shown.map(row => <li key={row.id} className="pb-panel env-card" data-selected={activeEnvironment === row.id || undefined}>
+                <div className="env-card-title"><EntityIcon kind="environment" size={54}/><h2>{row.name}</h2></div>
+                <dl><div><dt>Service placements</dt><dd>{row.placements}</dd></div>
+                  <div><dt>Logical services</dt><dd>{row.services}</dd></div>
+                  <div className="env-observation"><dt>Runtime observation</dt><dd><StatusBadge>Unavailable</StatusBadge></dd></div>
+                </dl>
+                <div className="env-card-actions">{environmentLink(row, true)}{mapLink(row)}</div>
+              </li>)}
+            </ul>}
+        </> : <EmptyState title="No configured environments" icon="environment">An organization owner can create an environment in configuration.</EmptyState>}
+      </div>
+      {(scope || requested) && <div className="ops-context env-inspector">
+        {selected && graph ? <>
+          {hidden && <p className="notice" role="status">The selected environment is outside the filtered results.</p>}
+          <OperationsLinks route={contextRoute} selection={selected} navigate={navigate}/>
+          <DependencyInspector organization={organization} selection={selected} graph={graph} data={data} route={contextRoute}
+            navigate={inspect} destination={destination} titleRef={heading}/>
+        </> : <EmptyState icon="environment" title={missingEnvironment ? 'Environment unavailable' : 'Resource unavailable'}>
+          Select an environment or resource you can access.
+        </EmptyState>}
+        <WorkspaceLink className="project-text-link" route={{ ...route, business: undefined }} navigate={next => { pageHeading.current?.focus(); navigate(next) }}>Clear resource selection</WorkspaceLink>
+      </div>}
+    </div>}
+  </section>
+}

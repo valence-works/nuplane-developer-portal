@@ -1,6 +1,7 @@
 import { useEffect, useState, type Ref } from 'react'
 import { request, type Organization } from '../api'
 import { connectionChange, endpointHealthTitle } from '../deployment-preview/contract'
+import { EntityIcon } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { kinds, type BusinessNode, type SystemInventory } from './businessGraph'
@@ -42,6 +43,11 @@ export function DependencyInspector({ organization, selection, graph, data, rout
   const recorded = placed?.deployment
   const incoming = graph.bindings.filter(edge => edge.target === selected.key)
   const placements = graph.servicePlacements.get(selected.key) ?? []
+  const environmentPlacements = selected.kind === 'environment' && route.view === 'environments'
+    ? incoming.flatMap(edge => {
+      const node = graph.nodes.get(edge.source)
+      return node?.placement?.environment?.id === selected.id ? [node] : []
+    }) : []
   const projectId = realization?.projectId ?? selected.projectId
   return <aside aria-label="Dependency inspector" className="pb-inspector bm-inspector">
     <p className="pb-kicker">Dependency inspector</p><h2 ref={titleRef} tabIndex={-1}>{selected.name}</h2><span className="bm-type">{kinds[selected.kind]}</span>
@@ -69,6 +75,14 @@ export function DependencyInspector({ organization, selection, graph, data, rout
         {placed.project && <WorkspaceLink route={{ ...route, project: placed.project.id, view: 'harbor-review', operation: recorded.id, harbor: { facility: 'hosted-berth' } }} navigate={navigate}>Inspect hosted operation</WorkspaceLink>}
       </> : placed.localLaunchId ? <><p>Local Berth launch</p><code className="bm-record">{placed.localLaunchId}</code></> : <p>{data.canManage ? 'No hosted operation is linked to this placement.' : 'Hosted operation details require owner access.'}</p>}
       <p className="bm-muted">Live runtime health is available from its runtime inspector when supported.</p></section>}
+    {environmentPlacements.length > 0 && <section>
+      <h3>Service placements</h3>
+      <ul>{environmentPlacements.map(node => <li key={node.key}>
+        <WorkspaceLink route={destination(node)} navigate={navigate} className="env-placement">
+          <EntityIcon kind="deployment" size={26}/><span>{node.name}</span>
+        </WorkspaceLink>
+      </li>)}</ul>
+    </section>}
     <dl className="bm-facts">
       <dt>Owning organization</dt><dd>{organization.name}</dd>
       <dt>Resource ID</dt><dd><code>{selected.id}</code></dd>

@@ -3,7 +3,11 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-export async function proveOperationsInspector({owner, developer, outsider, portalUrl, directory}) {
+export async function proveOperationsInspector(actors) {
+  await verifyOperationsInspector({ ...actors, ...await seedOperationsInventory(actors) })
+}
+
+export async function seedOperationsInventory({owner, portalUrl}) {
   const org = owner.project.organizationId
   const headers = { 'X-CSRF': owner.csrfToken }
   const api = portalUrl + '/api/orgs/' + org
@@ -32,7 +36,7 @@ export async function proveOperationsInspector({owner, developer, outsider, port
     const env = await create('environments', { name })
     await create('placements', {serviceId:service.id,environmentId:env.id,projectId,hostedDeploymentId:null})
   }
-  await verifyOperationsInspector({owner, developer, outsider, portalUrl, directory, organizationId:org, service})
+  return { organizationId:org, service }
 }
 
 export async function verifyOperationsInspector({owner, developer, outsider, portalUrl, directory, organizationId, service}) {

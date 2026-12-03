@@ -30,7 +30,7 @@ export function WorkspaceLink({ route, navigate, children, current, className }:
   return <a href={workspaceHref(route)} onClick={follow} className={className} aria-current={current ? 'page' : undefined}>{children}</a>
 }
 
-const sectionIcons = { projects: 'project', 'base-images': 'baseImage', packages: 'package', feeds: 'feed', registries: 'registry', deployments: 'deployment', access: 'organization' } as const
+const sectionIcons = { projects: 'project', 'base-images': 'baseImage', packages: 'package', feeds: 'feed', registries: 'registry', deployments: 'deployment', environments: 'environment', access: 'organization' } as const
 const projectNavigation = [...projectViews, { view: 'workshop', label: 'Release Workshop' }, { view: 'releases', label: 'Releases' }] as const
 
 export function WorkspaceShell({ session, organization, organizations, projects, project, route, navigate, children }: {
@@ -54,11 +54,12 @@ export function WorkspaceShell({ session, organization, organizations, projects,
   ]
   function navigateTo(view: WorkspaceView): WorkspaceLocation {
     if (isConnectedView(view)) return { ...route, view }
+    if (view === 'environments' && view === route.view) return route
     if (view === 'deployments') return { view, organization: route.organization }
     return { view, organization: route.organization, project: project?.id, environment: route.environment, business: route.business }
   }
 
-  return <div className="pb-shell">
+  return <div className="pb-shell" data-view={route.view}>
     <a className="pb-skip" href="#workspace-main">Skip to content</a>
     <header className="pb-masthead">
       <WorkspaceLink route={navigateTo(organization ? 'world' : 'access')} navigate={navigate} className="pb-brand-link"><Brand/></WorkspaceLink>
@@ -89,7 +90,7 @@ export function WorkspaceShell({ session, organization, organizations, projects,
           {projectNavigation.map(item => <WorkspaceLink key={item.view} navigate={navigate} current={item.view === route.view || (item.view === 'project' && route.view === 'profile')}
             route={item.view === 'project' && route.view === 'profile' ? { ...route, planSection: 'packages', packageQuery: undefined } : { ...navigateTo(item.view), operation: item.view === route.view ? route.operation : undefined }}>{item.label}</WorkspaceLink>)}
         </nav>}
-        {!inProject && !isConnectedView(route.view) && organization && projects.length > 1 && route.view !== 'projects' && route.view !== 'business-map' && route.view !== 'deployment-preview' && route.view !== 'harbor-change-preview' && <ProjectDirectory projects={projects}
+        {!inProject && !isConnectedView(route.view) && organization && projects.length > 1 && route.view !== 'projects' && route.view !== 'environments' && route.view !== 'business-map' && route.view !== 'deployment-preview' && route.view !== 'harbor-change-preview' && <ProjectDirectory projects={projects}
           className="pb-project-shortcuts" label="Switch project" navigationLabel="Project shortcuts"
           renderLink={item => <WorkspaceLink route={{view:'project',organization:organization.id,project:item.id}} navigate={navigate}>{item.name}</WorkspaceLink>}/>}
         {children}

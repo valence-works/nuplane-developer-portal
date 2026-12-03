@@ -469,8 +469,10 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const ownerSession = await (await acme.context.request.get(portalUrl + '/api/session')).json()
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
   const operationsInspector = process.argv.includes('--operations-inspector')
-  const externalDraft = operationsInspector ? undefined : await proveExternalImage({ owner, other: contoso, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory })
-  if (!operationsInspector && !process.argv.includes('--monitoring-kuma')) await proveOrchardMarketplace({ owner, other:contoso, portalUrl, provider, docker, until, containers, volumes, directory })
+  const environmentOverview = process.argv.includes('--environment-overview')
+  const focusedOperations = operationsInspector || environmentOverview
+  const externalDraft = focusedOperations ? undefined : await proveExternalImage({ owner, other: contoso, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory })
+  if (!focusedOperations && !process.argv.includes('--monitoring-kuma')) await proveOrchardMarketplace({ owner, other:contoso, portalUrl, provider, docker, until, containers, volumes, directory })
   assert.equal(owner.project.organizationId, ownerInvite.organizationId)
   assert.equal((await command(operator, replacePath, { email: orgBody.ownerEmail })).status(), 404)
   assert.equal((await command(owner, redeemPath, { token: ownerInvite.token })).status(), 410)
@@ -514,6 +516,12 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const memberships = await (await developer.context.request.get(portalUrl + '/api/organizations')).json()
   assert.deepEqual(memberships, [{ id: developer.project.organizationId, name: orgBody.name, slug: 'pilot-eng', role: 'Developer', canBuild: true, canPublish: true }])
   console.log(`${provider}: operator, owner and developer onboarding passed, with expired, reused, wrong-account, and unverified links covered.`)
+  if (environmentOverview) {
+    const actors = {owner, developer, outsider:contoso, portalUrl, directory}
+    const {seedOperationsInventory} = await import('./operations-inspector.mjs')
+    await (await import('./environment-overview.mjs')).verifyEnvironmentOverview({...actors,...await seedOperationsInventory(actors)})
+    break qualification
+  }
   if (operationsInspector) {
     await (await import('./operations-inspector.mjs')).proveOperationsInspector({owner, developer, outsider:contoso, portalUrl, directory})
     break qualification
@@ -576,7 +584,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   })
   assert.equal(unknown.status(), 404)
   const projectNav = developer.page.getByRole('navigation', { name: 'Workspace', exact: true })
-  assert.deepEqual(await projectNav.getByRole('link').allTextContents(), ['Projects', 'Base images', 'Packages', 'Package feeds', 'Container registries', 'Deployments'])
+  assert.deepEqual(await projectNav.getByRole('link').allTextContents(), ['Projects', 'Base images', 'Packages', 'Package feeds', 'Container registries', 'Deployments', 'Environments'])
   const projectViews = developer.page.getByRole('navigation', { name: 'Project workspace', exact: true })
   assert.deepEqual(await projectViews.getByRole('link').allTextContents(), ['Build plan', 'Builds', 'Candidates', 'Release Workshop', 'Releases'])
   const currentProjectView = () => projectViews.locator('[aria-current="page"]').innerText()
@@ -1499,6 +1507,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const systemFixture = await proveConnectedSystem({ owner, developer, outsider: contoso, portalUrl, directory, hosted })
   await checkBusinessMap(systemFixture)
   await (await import('./operations-inspector.mjs')).verifyOperationsInspector({...systemFixture})
+  await (await import('./environment-overview.mjs')).verifyEnvironmentOverview(systemFixture)
   await checkDeploymentPreviewApi(systemFixture)
   await checkSystemManagement(systemFixture)
   await checkDeploymentPreviewBrowser(systemFixture)
