@@ -128,13 +128,6 @@
   min-height: 2.5rem;
 }
 
-.plan-browser {
-  display: grid;
-  grid-template-columns: minmax(0,1.5fr) minmax(14rem,1fr);
-  align-items: start;
-  gap: 1.25rem;
-}
-
 .plan-inspector {
   display: grid;
   min-width: 0;
@@ -162,11 +155,8 @@
 }
 
 @container (max-width:700px) {
-  .plan-browser,.plan-filters {
+  .plan-filters {
     grid-template-columns: 1fr;
-  }
-  .plan-inspector {
-    grid-row: 1;
   }
   .plan-package {
     grid-template-columns: 1fr 1fr;

@@ -222,8 +222,8 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
         configure={feature => { changeContext({ ...context, feature }); navigate('configuration') }}
         onChange={changeSettings} remembered={draft.remembered ?? {}} edits={draft.fieldEdits ?? {}} pending={edit => changeSettings(draft.shellSettings, edit)}/> : <p role="status">Reading package features…</p>)}
       {section === 'manifest' && <section><div className="plan-heading"><h2>Build Manifest</h2>
-        <button className="primary" disabled={busy || !selected.length || !groups} onClick={() => void review()}>Review draft</button></div>
-        <p>Review this draft to resolve its packages and freeze its shell settings.</p>
+        <button className="primary" disabled={busy || !selected.length || !groups} onClick={() => void review()}>Resolve build manifest</button></div>
+        <p>Resolve packages and freeze the draft settings for review. This queues a planning job; you can build the image after inspecting the resolved manifest.</p>
         {selected.map(p => <div key={p.id} className="plan-result"><div><strong>{p.title}</strong><small>{p.packageId} · {sourceName(p)}</small></div><div><small>Selected</small><strong>{p.version}</strong></div></div>)}
         {profile.planId && <button className="plan-text" onClick={() => reviewed(profile.planId!)}>Open previous plan record</button>}</section>}
       {error && <div className="notice" role="alert">{error} {conflict && <button className="secondary" onClick={() => { setUseCurrent(true); retry(v => v + 1) }}>Reopen current settings</button>}</div>}
