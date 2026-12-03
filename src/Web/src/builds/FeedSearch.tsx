@@ -64,7 +64,7 @@ export function FeedSearch({ base, feeds, token, initialQuery, discovery, change
   const sameSource = current && current.feedId === feed?.id
   const pickedHit = matches?.find(g => g.feedId === picked?.feedId)?.packages.find(p => p.id.toLowerCase() === picked?.id.toLowerCase())
   const version = [picked?.version, sameSource ? current.version : undefined, pickedHit?.version].find(v => v && history?.includes(v)) ?? history?.[0]
-  const noStableMatches = !prerelease && matches?.some(group => !group.error) && matches.every(group => !group.packages.length)
+  const noStableMatches = !prerelease && !!matches?.length && matches.every(group => !group.error && !group.packages.length)
   useEffect(() => {
     const abort = new AbortController()
     setMatches(undefined); setSearchError('')

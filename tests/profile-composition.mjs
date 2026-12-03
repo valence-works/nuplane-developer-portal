@@ -62,6 +62,12 @@ export async function composeProfile(page, portalUrl, projectId, evidence, decis
     await page.getByLabel('Package source',{exact:true}).selectOption('')
     await page.getByText('Feed search is unavailable.',{exact:false}).waitFor()
     await button('Acme.Decisions').waitFor()
+    await pre.uncheck()
+    await page.getByText('Feed search is unavailable.',{exact:false}).waitFor()
+    await page.getByText('No stable releases found.',{exact:true}).waitFor()
+    assert.equal(await button('Search prerelease versions').count(),0)
+    await pre.check()
+    await button('Acme.Decisions').waitFor()
     feedScenario.unavailable = false
     await button('Retry search').click()
     await button('Hello endpoint').waitFor()
