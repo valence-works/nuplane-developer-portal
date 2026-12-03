@@ -56,14 +56,19 @@ export function OperationsLinks({ route, selection, navigate }: {
   route: WorkspaceLocation; selection: SelectedResource; navigate: Navigate
 }) {
   const project = selection.realization?.projectId ?? selection.selected.projectId ?? route.project
+  function follow(next: WorkspaceLocation) {
+    // The contextual links remount, while the workspace landmark stays in the document.
+    if (next.view !== route.view) document.getElementById('workspace-main')?.focus({ preventScroll: true })
+    navigate(next)
+  }
   return <nav className="ops-links" aria-label="Resource views">
     <WorkspaceLink route={{ ...route, view: 'business-map', project, operation: undefined, harbor: undefined }}
-      current={route.view === 'business-map'} navigate={navigate}>Business map</WorkspaceLink>
+      current={route.view === 'business-map'} navigate={follow}>Business map</WorkspaceLink>
     {project && <>
       <WorkspaceLink route={{ ...route, view: 'releases', project, operation: undefined, harbor: undefined }}
-        current={route.view === 'releases'} navigate={navigate}>Workbench Releases</WorkspaceLink>
+        current={route.view === 'releases'} navigate={follow}>Workbench Releases</WorkspaceLink>
       <WorkspaceLink route={{ ...route, view: 'harbor-review', project, operation: undefined, harbor: undefined }}
-        current={route.view === 'harbor-review'} navigate={navigate}>Harbor</WorkspaceLink>
+        current={route.view === 'harbor-review'} navigate={follow}>Harbor</WorkspaceLink>
     </>}
   </nav>
 }
