@@ -7,6 +7,7 @@ export const sections = [
   { view: 'feeds', label: 'Package feeds' },
   { view: 'registries', label: 'Container registries' },
   { view: 'deployments', label: 'Deployments' },
+  { view: 'environments', label: 'Environments' },
 ] as const
 
 export const projectViews = [
@@ -35,7 +36,14 @@ export type PreviewLocation = { environment?: string; application?: string; moni
 export function isPreviewView(view: string | null) {
   return view === 'deployment-preview' || view === 'harbor-change-preview'
 }
+export type EnvironmentListLocation = {
+  layout?: 'table'
+  query?: string
+  placements?: 'with' | 'without'
+}
+
 export type WorkspaceLocation = {
+  environmentList?: EnvironmentListLocation
   view: WorkspaceView; planSection?: PlanSection; packageQuery?: string; observation?: string; service?: string; heartbeat?: string; catalog?: 'applications'; template?: 'orchard-core'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }; preview?: PreviewLocation
 }
 
@@ -54,6 +62,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
   return {
     view: isConnectedView(view) || isPreviewView(view) || view === 'profile' || view === 'business-map' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'workshop' || view === 'releases' ? view
       : projectViews.find(item => item.view === view)?.view ?? sections.find(section => section.view === view)?.view ?? defaultView,
+    ...(view === 'environments' && { environmentList: readEnvironmentList(query) }),
     planSection: view === 'profile' ? planSections.find(section => section === query.get('section')) : undefined,
     packageQuery: view === 'profile' ? query.get('q')?.slice(0, 100) : undefined,
     catalog: view === 'marketplace' && query.get('catalog') === 'applications' ? 'applications' : undefined,
@@ -74,6 +83,15 @@ export function readWorkspaceLocation(): WorkspaceLocation {
   }
 }
 
+function readEnvironmentList(query: URLSearchParams): EnvironmentListLocation {
+  const placements = query.get('placements')
+  return {
+    layout: query.get('layout') === 'table' ? 'table' : undefined,
+    query: query.get('environmentSearch')?.slice(0, 120),
+    placements: placements === 'with' || placements === 'without' ? placements : undefined,
+  }
+}
+
 function readHarborLocation(query: URLSearchParams): HarborLocation {
   const facility = query.get('facility') ?? undefined
   const study = query.get('study')
@@ -89,6 +107,12 @@ function readHarborLocation(query: URLSearchParams): HarborLocation {
 export function workspaceHref(route: WorkspaceLocation) {
   const query = new URLSearchParams()
   if (route.view !== 'project') query.set('view', route.view)
+  if (route.view === 'environments') {
+    const list = route.environmentList
+    if (list?.layout) query.set('layout', list.layout)
+    if (list?.query) query.set('environmentSearch', list.query)
+    if (list?.placements) query.set('placements', list.placements)
+  }
   if (route.view === 'profile' && route.planSection) query.set('section', route.planSection)
   if (route.view === 'profile' && route.packageQuery) query.set('q', route.packageQuery)
   if (route.view === 'marketplace' && route.catalog) query.set('catalog', route.catalog)

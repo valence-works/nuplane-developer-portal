@@ -24,7 +24,7 @@ export function useOperationsContext(organization: Organization, route: Workspac
       if (controller.signal.aborted) return
       const denied = reason instanceof HttpError && [401,403,404].includes(reason.status)
       setSnapshot(previous => ({ ...(denied ? {} : previous),
-        error: denied ? 'The organization map is unavailable.' : 'The configured resources could not be refreshed.' }))
+        error: denied ? 'The organization resources are unavailable.' : 'The configured resources could not be refreshed.' }))
     }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [organization.id, generation])
@@ -55,14 +55,22 @@ export function EnvironmentControl({ data, route, missing, change }: {
 export function OperationsLinks({ route, selection, navigate }: {
   route: WorkspaceLocation; selection: SelectedResource; navigate: Navigate
 }) {
-  const project = selection.realization?.projectId ?? selection.selected.projectId ?? route.project
+  const project = selection.realization?.projectId ?? selection.selected.projectId
+    ?? (route.view === 'environments' ? undefined : route.project)
+  const environment = selection.environment ?? (selection.selected.kind === 'environment' ? selection.selected : undefined)
+  const business = route.view === 'environments' && environment
+    ? { environment: environment.id, node: selection.selected.key }
+    : route.business
   function follow(next: WorkspaceLocation) {
     // The contextual links remount, while the workspace landmark stays in the document.
     if (next.view !== route.view) document.getElementById('workspace-main')?.focus({ preventScroll: true })
     navigate(next)
   }
   return <nav className="ops-links" aria-label="Resource views">
-    <WorkspaceLink route={{ ...route, view: 'business-map', project, operation: undefined, harbor: undefined }}
+    {environment && <WorkspaceLink route={{ ...route, view: 'environments', operation: undefined, harbor: undefined,
+      business: { environment: environment.id, node: selection.selected.key } }}
+      current={route.view === 'environments'} navigate={follow}>Environments</WorkspaceLink>}
+    <WorkspaceLink route={{ ...route, view: 'business-map', project, business, operation: undefined, harbor: undefined }}
       current={route.view === 'business-map'} navigate={follow}>Business map</WorkspaceLink>
     {project && <>
       <WorkspaceLink route={{ ...route, view: 'releases', project, operation: undefined, harbor: undefined }}

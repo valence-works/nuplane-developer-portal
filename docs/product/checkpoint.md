@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Environment directory · implementation review
+
+Open **Environments** from the workspace rail to compare configured environments in cards or a searchable table. A signed-in developer filtered service placements, inspected Staging, and carried the exact placement into Business Map and back. Bookmarks and browser history restore the directory state. Runtime observation reads **Unavailable** because the organization system read reports configured relationships. An owner opened the existing configuration form and created an environment. The signed-in inspection recorded zero writes. [Desktop, tablet and 320px evidence](../reviews/environment-overview/README.md#signed-in-implementation-evidence) · [Open design issue #64](https://github.com/valence-works/packboat/issues/64)
+
 ## Shared resource inspector · implementation review
 
 A signed-in developer selected one logical service in Business Map, changed its environment in Workbench Releases and reopened the same Production placement in Harbor. The inspector follows authorized project and placement identities from the existing graph. It retains the selected service when an environment has no placement and keeps historical heartbeat navigation separate. The browser exercised keyboard focus, reload, Back and Forward, a failed read and retry, cross-organization denial and a 320px Harbor layout with zero inspection writes. [Screenshots and test evidence](../reviews/operations-inspector/README.md#signed-in-implementation-evidence) · [Draft #97](https://github.com/valence-works/packboat/pull/97) · [Open design issue #64](https://github.com/valence-works/packboat/issues/64)

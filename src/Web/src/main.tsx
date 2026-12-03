@@ -19,6 +19,7 @@ const SystemManagement = lazy(() => import('./system/SystemManagement').then(mod
 const DeploymentChangePreview = lazy(() => import('./deployment-preview/DeploymentPreview'))
 const ConnectedServices = lazy(() => import('./connected-services/ConnectedServices'))
 const BusinessMap = lazy(() => import('./system/BusinessMap'))
+const EnvironmentOverview = lazy(() => import('./system/EnvironmentOverview'))
 const ProjectOperationsContext = lazy(() => import('./system/OperationsContext').then(module => ({ default: module.ProjectOperationsContext })))
 const PublicationBlueprint = lazy(() => import('./blueprint/PublicationBlueprint'))
 const World = lazy(() => import('./workspace/World').then(module => ({ default: module.World })))
@@ -83,7 +84,9 @@ function App() {
         history.pushState(null, '', href)
         const inspectingSameRun = isConnectedView(next.view) && next.view === locationState.view &&
           next.organization === locationState.organization && next.observation === locationState.observation
-        if (!inspectingSameRun && (next.view !== 'harbor-review' || locationState.view !== next.view || locationState.project !== next.project)) window.scrollTo(0, 0)
+        const inSameEnvironmentOverview = next.view === 'environments' && locationState.view === 'environments' &&
+          next.organization === locationState.organization
+        if (!inspectingSameRun && !inSameEnvironmentOverview && (next.view !== 'harbor-review' || locationState.view !== next.view || locationState.project !== next.project)) window.scrollTo(0, 0)
       }
     }
     setLocationState(next)
@@ -121,6 +124,7 @@ function App() {
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
     ...(isConnectedView(view) && { observation: locationState.observation, service: locationState.service, heartbeat: locationState.heartbeat }),
     preview: isPreviewView(view) ? locationState.preview : undefined,
+    environmentList: view === 'environments' ? locationState.environmentList : undefined,
     environment: locationState.environment, business: locationState.business, deployment: view === 'blueprint' ? locationState.deployment : undefined, catalog: locationState.catalog, template: locationState.template,
     harbor: view === 'harbor-review' || view === 'deployments' ? locationState.harbor : undefined,
   }
@@ -141,7 +145,7 @@ function App() {
     {projectContext && !project && (locationState.project || unavailableOrganization) && <p className="notice" role="status">This project is unavailable.</p>}
     {organization && view === 'world' ? <Suspense fallback={<p role="status">Opening World…</p>}>
       <World key={organization.id + session.subject} organization={organization} projects={organizationProjects} subject={session.subject} route={route} navigate={navigate}/>
-    </Suspense> : unavailableOrganization && (isConnectedView(view) || isPreviewView(view) || view === 'deployments' || view === 'marketplace' || view === 'business-map' || view === 'system-configuration') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access to inspect its deployments.</EmptyState>
+    </Suspense> : unavailableOrganization && (isConnectedView(view) || isPreviewView(view) || view === 'deployments' || view === 'marketplace' || view === 'environments' || view === 'business-map' || view === 'system-configuration') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access.</EmptyState>
     : organization && isConnectedView(view) ? <Suspense fallback={<p role="status">Opening connected services…</p>}>
       <ConnectedServices key={organization.id + session.subject} route={route} navigate={navigate} organization={organization}
         recordAction={<RecordConnectedRun organizationId={organization.id} organizationName={organization.name} token={session.csrfToken}
@@ -151,6 +155,9 @@ function App() {
     </Suspense> : organization && view === 'system-configuration' ? owner ? <Suspense fallback={<p role="status">Opening configuration…</p>}>
       <SystemManagement key={organization.id + session.subject} organization={organization} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : <EmptyState title="Owner access required" icon="organization">Open the business map to inspect configured dependencies.</EmptyState>
+    : organization && view === 'environments' ? <Suspense fallback={<p role="status">Opening environments…</p>}>
+      <EnvironmentOverview key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
+    </Suspense>
     : organization && view === 'business-map' ? <Suspense fallback={<p role="status">Opening business map…</p>}>
       <BusinessMap key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'deployments' ? <Suspense fallback={<p role="status">Opening organization deployments…</p>}>
