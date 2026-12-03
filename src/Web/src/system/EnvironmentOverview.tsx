@@ -92,9 +92,9 @@ export default function EnvironmentOverview({ organization, route, navigate }: {
       <div className="env-actions">
         {data?.canManage && <WorkspaceLink route={{ ...route, view: 'system-configuration', operation: undefined }}
           className="secondary" navigate={navigate}>Configure environments and services</WorkspaceLink>}
-        <button type="button" className="secondary" disabled={loading} onClick={context.refresh}>
-          {loading ? 'Reading environments…' : 'Refresh environments'}
-        </button>
+        <button type="button" className="secondary" aria-disabled={loading} onClick={() => {
+          if (!loading) context.refresh()
+        }}>{loading ? 'Reading environments…' : 'Refresh environments'}</button>
       </div>
     </header>
     {error && <p className="notice" role="alert">{error}{data && ' Showing the last successful read.'}</p>}

@@ -84,7 +84,10 @@ export async function verifyEnvironmentOverview({owner, developer, outsider, por
     await page.keyboard.type('stag')
     await screen.getByText('1 of '+data.environments.length+' environments',{exact:true}).waitFor()
     assert.ok(await focusIs(search))
-    await filter.selectOption('without')
+    await filter.focus()
+    await page.keyboard.press('w')
+    await page.keyboard.press('w')
+    assert.equal(await filter.inputValue(),'without')
     await screen.getByRole('heading',{name:'No matching environments'}).waitFor()
     await pressLink(screen.getByRole('button',{name:'Clear filters'}))
     assert.ok(await focusIs(search))
@@ -125,6 +128,9 @@ export async function verifyEnvironmentOverview({owner, developer, outsider, por
       if (width===320) {
         await page.getByLabel('Appearance').selectOption('dark')
         await assertContrast('.env-table thead th',4.5)
+        for (const link of await table.getByRole('link').all()) {
+          assert.ok((await link.boundingBox()).height>=24,'Compact environment link target is shorter than 24px')
+        }
         await page.evaluate(()=>window.scrollTo(0,0))
         await snapshot('compact-table')
       }
@@ -147,12 +153,26 @@ export async function verifyEnvironmentOverview({owner, developer, outsider, por
     await screen.getByRole('heading',{name:'Environment unavailable'}).waitFor()
     await pressLink(screen.getByRole('link',{name:'Clear resource selection'}))
     assert.ok(await focusIs(screen.getByRole('heading',{name:'Environments',exact:true})))
-    await context.route(api,route=>route.fulfill({status:503,body:'Unavailable'}))
-    await screen.getByRole('button',{name:'Refresh environments'}).click()
+    const refresh = screen.getByRole('button',{name:'Refresh environments'})
+    const reading = screen.getByRole('button',{name:'Reading environments…'})
+    let releaseRead
+    const heldRead = new Promise(resolve=>{ releaseRead=resolve })
+    await context.route(api,async route=>{
+      await heldRead
+      await route.fulfill({status:503,body:'Unavailable'})
+    })
+    await pressLink(refresh)
+    try {
+      await reading.waitFor()
+      assert.equal(await reading.getAttribute('aria-disabled'),'true')
+      assert.ok(await focusIs(reading))
+    } finally { releaseRead() }
     await screen.getByRole('alert').filter({hasText:'Showing the last successful read.'}).waitFor()
+    assert.ok(await focusIs(refresh))
     await context.unroute(api)
-    await screen.getByRole('button',{name:'Refresh environments'}).click()
+    await pressLink(refresh)
     await screen.getByRole('alert').waitFor({state:'detached'})
+    assert.ok(await focusIs(refresh))
 
     const otherPage = await outsider.context.newPage()
     try {

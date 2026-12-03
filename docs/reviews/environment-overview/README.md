@@ -20,6 +20,6 @@ The browser signed in as a developer in Pilot Engineering. The existing system A
 | [Tablet table at 768px](tablet-table.jpg) | Production matches the filter while the inspector retains the selected Staging environment |
 | [Compact dark table at 320px](compact-table.jpg) | Runtime observation stays visible with the environment name and the inspector flows under the table |
 
-The [signed-in test](../../../tests/environment-overview.mjs) exercises keyboard activation and focus, search and filter resets, direct map links, scoped selection, Back and Forward, an unchanged active rail link, reload, missing and unauthorized resources, retry after HTTP 503, and the existing owner path. It checks reflow at both narrow widths and text contrast in the light and dark screenshots. The member session issued zero API write requests.
+The [signed-in test](../../../tests/environment-overview.mjs) exercises keyboard activation, search and placement filtering, focus during refresh and retry, filter resets, direct map links, scoped selection, Back and Forward, an unchanged active rail link, reload, missing and unauthorized resources, retry after HTTP 503, and the existing owner path. It checks reflow at both narrow widths, 24px link targets at 320px, and sampled text contrast in both themes. The member session issued zero API write requests.
 
 From a built checkout, run `node tests/slice.mjs Sqlite --environment-overview` or substitute `SqlServer`. The scenario also runs inside the existing First slice CI matrix.

@@ -6,6 +6,7 @@
 .env-heading p,.env-result small { color:var(--pb-muted); }
 .env-heading p { margin-top:5px; }
 .env-actions { align-items:center; }
+.env-actions button[aria-disabled=true] { opacity:.6;cursor:not-allowed; }
 .env-toolbar { border-block:1px solid var(--pb-line);padding:10px 0; }
 .env-toolbar label { display:grid;flex:0 1 200px;gap:5px;min-width:0;font-size:.81rem;font-weight:650; }
 .env-toolbar :is(input,select) { width:100%;min-width:0;background:var(--pb-panel);color:var(--pb-ink);border-color:var(--pb-control-line); }
@@ -51,6 +52,7 @@
   .env-table .env-table-runtime { display:none; }
   .env-table-compact-runtime { display:grid;justify-items:start;gap:3px;margin-top:8px;font-size:.72rem;font-weight:500; }
   .env-cell { display:grid;gap:3px; }
+  .env-cell a { display:flex;align-items:center;min-block-size:24px; }
   .env-table .pb-status { padding:2px 3px;overflow-wrap:anywhere; }
 }
 .env-card-actions { display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px; }
