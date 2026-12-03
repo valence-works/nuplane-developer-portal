@@ -1,0 +1,11 @@
+# Inspect the same resource across operations views
+
+An operator starts in the Business map with access to one organization. Select a service, choose an environment, and identify the configured placement and any recorded deployment. Open Workbench Releases or Harbor to continue in that context. The same inspector stays available alongside the existing content. Use Back, Forward or a saved link to reopen the selection. [Approved design handoff](https://github.com/valence-works/packboat/issues/64#issuecomment-7379337540)
+
+## First slice
+
+The existing map selector and dependency diagram remain the entry point. Keep the inspector beside the existing surface on wide screens and put it ahead of that surface in a single column on narrow screens. This keeps the selected environment in view while operators switch tools. Existing Build Plan and project links still lead to their established destinations.
+
+Use the existing typed nodes and relationships. A logical service survives an environment change. If a placement was selected, follow the server-reported parent service into the new environment. The target placement, project and historical deployment are resolved from that environment's data. An unassigned environment shows the same service with no placement. A saved placement link must resolve that exact placement. Unknown environments, missing resources, authorization denial and unsuccessful reads have explicit states. The operator can retry a read, change the environment or clear the selection. Existing recorded-run links retain the run, service and heartbeat under the recorded-observations contract.
+
+The browser journey covers keyboard selection and focus, two configured environments, an unassigned environment, exact placement links, a cross-organization link, read failures, browser history and narrow reflow. Navigation submits no writes. Inventory, environment comparison, C4 views, activity expansion and independent designer and QA acceptance remain tracked by [#64](https://github.com/valence-works/packboat/issues/64) and [#67](https://github.com/valence-works/packboat/issues/67). [Identity decision](../../product/decisions/0002-system-identities.md) · [Recorded severity](../../product/decisions/0006-observed-severity-and-impact.md)
