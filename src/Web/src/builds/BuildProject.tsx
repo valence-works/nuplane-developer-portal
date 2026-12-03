@@ -270,6 +270,8 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
               onClick={() => void run('Publish', () => post(`/publications/${id}`))}>Publish candidate</button>}
           </div>
           {!id && <p className="text-sm text-muted" role="status">{selectionReady ? emptyMessage[activePhase.kind] : loadingMessage}</p>}
+          {operation?.kind === 'Plan' && operation.status !== 'Succeeded' && operation.status !== 'Failed' &&
+            <p className="text-sm text-muted">Preparing the build manifest. The image build is a separate action after resolution.</p>}
           {operation && <div className="text-sm text-muted empty:hidden"><QueueMessage status={operation.status} /></div>}
           {operation?.error && <p className="notice" role="alert">{operation.error}</p>}
           {operation?.parentId && operation.kind !== 'Plan' && <div className="text-sm">
