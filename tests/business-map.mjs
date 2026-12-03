@@ -75,6 +75,7 @@ export async function checkBusinessMap({ owner, developer, outsider, portalUrl, 
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),'Compact map overflowed')
     await page.screenshot({path:resolve(directory,'business-map-compact.png'),fullPage:true})
     await page.getByRole('combobox',{name:'Environment',exact:true}).selectOption(emptyId)
+    await page.getByRole('link',{name:'Clear resource selection'}).click()
     await inspect.getByText('No service placements are configured in this environment.').waitFor()
     assert.equal(await map.getByRole('link').count(),0)
     await page.goto(url('business-map',{mapNode:node('service',randomUUID())}))

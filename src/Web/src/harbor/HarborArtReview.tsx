@@ -77,7 +77,8 @@ export function HarborArtReview({ organization, token, project, workshopLayout, 
     ? workshopLayout.workshops.find(item => item.project.id === selected.projectId)?.project
     : workshopLayout.overflow.find(item => item.id === harbor.resource)
   const workbench = (view: WorkspaceLocation['view'], id = project.id, operation?: string): WorkspaceLocation =>
-    ({ view, project: id, operation, organization: project.organizationId, environment: route.environment })
+    ({ view, project: id, operation, organization: project.organizationId, environment: route.environment,
+      business: view === 'releases' && id === project.id ? route.business : undefined })
   function goHarbor(next: HarborLocation, replace = false, operation?: string) {
     navigate({ ...route, harbor: next, operation }, replace)
   }
@@ -137,7 +138,7 @@ export function HarborArtReview({ organization, token, project, workshopLayout, 
         }}/>
       <div className="harbor-map-tools"><button type="button" aria-expanded={showLayout} aria-controls="harbor-layout" onClick={() => setShowLayout(!showLayout)}>Layout</button>
         <WorkspaceLink route={{view:'harbor-change-preview',organization:organization.id,project:project.id,environment:route.environment}} navigate={navigate}>Preview monitoring</WorkspaceLink>
-        <WorkspaceLink route={{view:'harbor-connected-services', organization:organization.id, project:project.id}} navigate={navigate}>Connected services</WorkspaceLink>
+        <WorkspaceLink route={{view:'harbor-connected-services', organization:organization.id, project:project.id, business:route.business}} navigate={navigate}>Connected services</WorkspaceLink>
         <button type="button" aria-pressed={labels} onClick={() => setLabels(!labels)}>Labels</button></div>
       {showLayout && <div id="harbor-layout" className="harbor-layout-popover" role="region" aria-label="Harbor layout">
         <label>Facility<select aria-label="Facility" value={selected?.placement.id ?? ''} onChange={event => choose(event.target.value)}>{sites.map(site => <option key={site.placement.id} value={site.placement.id}>{site.title}</option>)}</select></label>

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ProfileEditor } from './builds/ProfileEditor'
 import { BuildProject } from './builds/BuildProject'
@@ -19,6 +19,7 @@ const SystemManagement = lazy(() => import('./system/SystemManagement').then(mod
 const DeploymentChangePreview = lazy(() => import('./deployment-preview/DeploymentPreview'))
 const ConnectedServices = lazy(() => import('./connected-services/ConnectedServices'))
 const BusinessMap = lazy(() => import('./system/BusinessMap'))
+const ProjectOperationsContext = lazy(() => import('./system/OperationsContext').then(module => ({ default: module.ProjectOperationsContext })))
 const PublicationBlueprint = lazy(() => import('./blueprint/PublicationBlueprint'))
 const World = lazy(() => import('./workspace/World').then(module => ({ default: module.World })))
 const OrganizationBerth = lazy(() => import('./runtime/OrganizationBerth'))
@@ -124,6 +125,15 @@ function App() {
     harbor: view === 'harbor-review' || view === 'deployments' ? locationState.harbor : undefined,
   }
 
+  function projectOperations(content: ReactNode) {
+    if (!organization || !route.business?.node) return content
+    return <Suspense fallback={<p role="status">Opening selected resource…</p>}>
+      <ProjectOperationsContext key={organization.id + session?.subject} organization={organization} route={route} navigate={navigate}>
+        {content}
+      </ProjectOperationsContext>
+    </Suspense>
+  }
+
   const resourceView = view in resourceSections ? view as ResourceView : undefined
   const resourceLabel = resourceView && sections.find(item => item.view === resourceView)!.label
   return <WorkspaceShell session={session} organization={organization} organizations={organizations} projects={organizationProjects}
@@ -148,21 +158,21 @@ function App() {
     </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><IngredientCatalog route={route} navigate={navigate}/></Suspense>
     : project && view === 'blueprint' ? <Suspense fallback={<p role="status">Opening Blueprint…</p>}>
       <PublicationBlueprint key={[project.id,route.operation,route.deployment].join('/')} project={project} route={route} navigate={navigate}/>
-    </Suspense> : organization && project && view === 'harbor-review' ? <Suspense fallback={<p role="status">Opening Harbor…</p>}>
+    </Suspense> : organization && project && view === 'harbor-review' ? projectOperations(<Suspense fallback={<p role="status">Opening Harbor…</p>}>
       <ProjectHarborReview organization={organization} key={project.id} project={project} projects={organizationProjects} subject={session.subject} token={session.csrfToken}
         route={route} navigate={navigate}/>
-    </Suspense> : view === 'access' ? <div className="grid max-w-3xl gap-5">
+    </Suspense>) : view === 'access' ? <div className="grid max-w-3xl gap-5">
       <h1>Organization access</h1>
       <OrganizationSetup key={organization?.id} session={session} organization={organization}
         onMembershipChanged={() => setMembershipRevision(value => value + 1)} />
     </div> : !organization ? <EmptyState title="Your account has no organization memberships." icon="organization"/>
-    : project && view === 'releases' ? <ProjectReleases key={project.id} project={project} token={session.csrfToken}
+    : project && view === 'releases' ? projectOperations(<ProjectReleases key={project.id} project={project} token={session.csrfToken}
       harborLink={candidate => <WorkspaceLink route={{ ...route, view: 'harbor-review', operation: undefined,
         harbor: { facility: 'yard', digest: candidate.digest, publication: candidate.id } }} navigate={navigate} className="project-text-link">Show in Harbor</WorkspaceLink>}
       owner={owner} selectedId={route.operation} onSelect={operation => navigate({ ...route, view: 'releases', operation })}
       back={<div className="flex flex-wrap gap-2"><WorkspaceLink route={{view:'deployment-preview',organization:organization.id,project:project.id}} navigate={navigate} className="secondary">Preview monitoring</WorkspaceLink>
-        <WorkspaceLink route={{view:'connected-services',organization:organization.id,project:project.id}} navigate={navigate} className="secondary">Connected services</WorkspaceLink>
-        <WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink></div>} />
+        <WorkspaceLink route={{view:'connected-services',organization:organization.id,project:project.id,business:route.business}} navigate={navigate} className="secondary">Connected services</WorkspaceLink>
+        <WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink></div>} />)
     : project && view === 'profile' && organization.canBuild ? <section className="plan-editor">
       <header className="plan-title"><h1>Build plan</h1><span>Draft in this tab</span></header><ProfileEditor key={[project.id, route.operation].join('/')} project={project} subject={session.subject}
         token={session.csrfToken} planId={route.operation} initialQuery={route.packageQuery} section={route.planSection ?? 'packages'}

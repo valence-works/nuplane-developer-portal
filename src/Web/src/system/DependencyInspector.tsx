@@ -1,0 +1,87 @@
+import { useEffect, useState, type Ref } from 'react'
+import { request, type Organization } from '../api'
+import { connectionChange, endpointHealthTitle } from '../deployment-preview/contract'
+import { WorkspaceLink } from '../workspace/WorkspaceShell'
+import type { WorkspaceLocation } from '../workspace/navigation'
+import { kinds, type BusinessNode, type SystemInventory } from './businessGraph'
+import { placementLocation, type MapGraph, type Navigate, type SelectedResource } from './operationsSelection'
+
+export const asTime = (value: string) => <time dateTime={value}>{new Date(value).toLocaleString()}</time>
+
+function MonitorObservation({ organization, execution }: { organization: string; execution: string }) {
+  type Snapshot = { status: string; plan: {reconnectionPolicy?: string}; connectionState?: string; lastReconnection?: {reconnectedUtc:string}; availability: { state: string; connection?: string; observedAt?: string; httpStatus?: number } | null }
+  const [snapshot, setSnapshot] = useState<Snapshot>(), [error, setError] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function read() {
+      try {
+        const value = await request<Snapshot>('/api/orgs/' + organization + '/system/monitoring/executions/' + execution, {signal:controller.signal})
+        if (!controller.signal.aborted) { setSnapshot(value); setError(false) }
+      } catch { if (!controller.signal.aborted) setError(true) }
+      if (!controller.signal.aborted) timer = setTimeout(read, 10000)
+    }
+    void read()
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [organization, execution])
+  return <section aria-label="Monitoring evidence"><h3>Monitoring deployment</h3>
+    <p>{snapshot?.status ?? 'Reading receipt…'}</p><code className="bm-record">{execution}</code>
+    <h3>{endpointHealthTitle(snapshot?.availability?.connection, error)}</h3><p>{error ? 'Observation unavailable' : snapshot?.availability?.state ?? 'Awaiting observation'}
+      {!error && snapshot?.availability?.httpStatus ? ' · HTTP ' + snapshot.availability.httpStatus : ''}</p>
+    {!error && <p>{connectionChange(snapshot?.availability?.connection, snapshot?.connectionState, snapshot?.plan.reconnectionPolicy)}</p>}
+    {snapshot?.lastReconnection && <p>Relay reconnected {asTime(snapshot.lastReconnection.reconnectedUtc)}</p>}
+    {!error && snapshot?.availability?.observedAt && <small>{asTime(snapshot.availability.observedAt)}</small>}</section>
+}
+
+export function DependencyInspector({ organization, selection, graph, data, route, navigate, destination, titleRef }: {
+  organization: Organization; selection: SelectedResource; titleRef?: Ref<HTMLHeadingElement>; graph: MapGraph; data: SystemInventory; route: WorkspaceLocation
+  navigate: Navigate; destination: (node: BusinessNode) => WorkspaceLocation
+}) {
+  const { selected, realization, environment } = selection
+  const placed = realization?.placement
+  const recorded = placed?.deployment
+  const incoming = graph.bindings.filter(edge => edge.target === selected.key)
+  const placements = graph.servicePlacements.get(selected.key) ?? []
+  const projectId = realization?.projectId ?? selected.projectId
+  return <aside aria-label="Dependency inspector" className="pb-inspector bm-inspector">
+    <p className="pb-kicker">Dependency inspector</p><h2 ref={titleRef} tabIndex={-1}>{selected.name}</h2><span className="bm-type">{kinds[selected.kind]}</span>
+    {(selected.kind === 'registry' || selected.kind === 'feed') && <section><h3>Configured consumers</h3>
+      {incoming.length ? <ul>{incoming.map(edge => {
+        const node = graph.nodes.get(edge.source)!
+        return <li key={node.key}><WorkspaceLink route={destination(node)} navigate={navigate}>{node.name}</WorkspaceLink></li>
+      })}</ul> : <p>No project assignments in this view.</p>}</section>}
+    {selected.kind === 'service' && <section><h3>Environment placements</h3>
+      {placements.length ? <ul>{placements.map(p => <li key={p.id}><WorkspaceLink route={placementLocation(route, p)} navigate={navigate}>
+        {p.placement?.environment?.name ?? 'Environment'} · {p.placement?.project?.name ?? 'Direct deployment'}
+      </WorkspaceLink></li>)}</ul> : <p>No configured placements.</p>}</section>}
+    {(selected.kind === 'service' || selected.kind === 'placement') && <section aria-label="Environment placement">
+      <h3>Environment placement</h3>
+      {environment && <p>{environment.name}</p>}
+      {realization ? <dl className="bm-facts">
+        {selected.kind !== 'placement' && <><dt>Placement ID</dt><dd><code>{realization.id}</code></dd></>}
+        <dt>Image project</dt><dd>{placed?.project?.name ?? 'Direct deployment'}</dd>
+      </dl> : <p>{environment ? 'No placement is configured for this service in this environment.' : 'Choose an environment to inspect its placement.'}</p>}
+    </section>}
+    {placed?.monitoringExecutionId && <MonitorObservation key={placed.monitoringExecutionId} organization={organization.id} execution={placed.monitoringExecutionId}/>}
+    {placed && !placed.monitoringExecutionId && <section><h3>Recorded deployment</h3>
+      {recorded ? <><p className="bm-record">Revision <strong>{recorded.revision}</strong></p><code className="bm-record">{recorded.image}</code>
+        <p>Completed {asTime(recorded.completedUtc)}</p>
+        {placed.project && <WorkspaceLink route={{ ...route, project: placed.project.id, view: 'harbor-review', operation: recorded.id, harbor: { facility: 'hosted-berth' } }} navigate={navigate}>Inspect hosted operation</WorkspaceLink>}
+      </> : placed.localLaunchId ? <><p>Local Berth launch</p><code className="bm-record">{placed.localLaunchId}</code></> : <p>{data.canManage ? 'No hosted operation is linked to this placement.' : 'Hosted operation details require owner access.'}</p>}
+      <p className="bm-muted">Live runtime health is available from its runtime inspector when supported.</p></section>}
+    <dl className="bm-facts">
+      <dt>Owning organization</dt><dd>{organization.name}</dd>
+      <dt>Resource ID</dt><dd><code>{selected.id}</code></dd>
+      {selected.revision != null && <><dt>Configuration revision</dt><dd>{selected.revision}</dd></>}
+      <dt>Configuration updated</dt><dd>{selected.updatedUtc ? asTime(selected.updatedUtc) : 'Time not recorded'}</dd>
+    </dl>
+    {selected.kind === 'environment' && !incoming.length && <p>No service placements are configured in this environment.</p>}
+    {route.view === 'business-map' && placed?.environment && <WorkspaceLink route={{ view:'deployment-preview', organization:organization.id, project:projectId,
+      preview:{ environment:placed.environment.id, application:placed.monitoringExecutionId ? undefined : realization?.id, execution:placed.monitoringExecutionId } }}
+      navigate={navigate}>{placed.monitoringExecutionId ? 'View monitoring deployment' : 'Add monitoring to this application'}</WorkspaceLink>}
+    {route.view === 'business-map' && projectId && <div className="bm-project-links">
+      <WorkspaceLink route={{ ...route, project: projectId, view: 'harbor-review', operation: undefined, harbor: { facility: 'workshop', resource: projectId } }} navigate={navigate}>Open project in Harbor</WorkspaceLink>
+      <WorkspaceLink route={{ ...route, project: projectId, view: 'project', operation: undefined, harbor: undefined }} navigate={navigate}>Open project in Workbench</WorkspaceLink>
+    </div>}
+  </aside>
+}
