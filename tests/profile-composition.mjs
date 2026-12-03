@@ -100,7 +100,8 @@ export async function composeProfile(page, portalUrl, projectId, evidence, decis
     const valid=JSON.stringify(legacy)
     await json.fill(valid)
     await page.reload()
-    assert.equal(await page.getByLabel('Attempt limit').inputValue(),'3')
+    const attemptLimit = page.getByLabel('Attempt limit', { exact: true })
+    assert.equal(await attemptLimit.inputValue(),'3')
     await page.getByText('Shell settings JSON',{exact:true}).click()
     const twoShells=JSON.parse(valid)
     twoShells.CShells.Shells.second={Features:{Hello:{Greeting:'Second shell'}}}
@@ -148,7 +149,7 @@ export async function composeProfile(page, portalUrl, projectId, evidence, decis
     await page.reload()
     await button('Apply saved draft').click()
     assert.equal(await greeting.inputValue(),'Hello from the composed profile.')
-    assert.equal(await page.getByLabel('Attempt limit').inputValue(),'3')
+    assert.equal(await attemptLimit.inputValue(),'3')
     await section('Manifest').click()
     await button('Open previous plan record').click()
     await page.getByRole('link',{name:'Edit build plan',exact:true}).waitFor({timeout:120000})

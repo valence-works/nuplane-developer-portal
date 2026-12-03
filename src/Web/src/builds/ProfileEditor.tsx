@@ -150,10 +150,10 @@ export function ProfileEditor({ project, subject, token, planId, initialQuery, r
       if (Object.keys(draft.fieldEdits ?? {}).length) throw Error('Finish or discard incomplete configuration fields in Configuration before reviewing.')
       const issue = settingsIssue(draft.shellSettings) ?? runtimeInputs(draft.shellSettings, groups ?? [])?.issue
       if (issue) throw Error(issue)
-      const shellSettings = JSON.parse(draft.shellSettings)
-      if (!shellSettings || Array.isArray(shellSettings) || typeof shellSettings !== 'object') throw Error('Enter a JSON object in Configuration before reviewing.')
+      const envelope = JSON.stringify({ packageIds: draft.packageIds, projectRevision: profile.projectRevision, profilePlanId: profile.profilePlanId })
+      // The settings document was checked above. Keep its exact JSON number text for review.
       const plan = await request<{ id: string }>(base + '/profile/plans', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF': token },
-        body: JSON.stringify({ packageIds: draft.packageIds, shellSettings, projectRevision: profile.projectRevision, profilePlanId: profile.profilePlanId }) })
+        body: envelope.slice(0, -1) + ',"shellSettings":' + draft.shellSettings + '}' })
       if (!mounted.current) return
       if (draftRevision.current !== submittedRevision) {
         setError('An earlier draft was submitted. Reopen the current settings to review your newer changes.')

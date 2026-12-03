@@ -1,0 +1,29 @@
+{
+  "plan": "9999d0bf-339e-4226-bfd5-61eace0f5cfb",
+  "build": "9de649f8-4bc8-49cd-a886-9c3b853533cb",
+  "resetPlan": "699fdfa3-7639-4eb9-9831-dc5c93fa6d81",
+  "digest": "f8a754d4cd533872cbc8b6b282fbe4908dceb4a0e47488005c03d47225877d5c17c2063b5897a5925b0d4976e714528297e0209cfa3ea3a9e8e182e35f26827d",
+  "settings": {
+    "CShells": {
+      "Shells": {
+        "demo": {
+          "Configuration": {
+            "WebRouting": {
+              "Path": "demo"
+            }
+          },
+          "Features": {
+            "Hello": true,
+            "JavaScriptJintEngine": true
+          }
+        }
+      }
+    }
+  },
+  "baseCommit": "c1ea39c366db4f0efe4b530d3e46e75504abc553",
+  "verifiedImageId": "sha256:efce4e2d21296507880de18721d3a391a28141e6300e2f213b87a0889d59a2aa",
+  "shellSettingsSha256": {
+    "initial": "27459f4a73cdd22896f1daeb2f04078bd5fc2f32e40d1416c4696bd308b4503d",
+    "reset": "975ce705e47b1adcd9d5b929e1fb4a10a7c439a5c0600f800ac797944f8cd62f"
+  }
+}

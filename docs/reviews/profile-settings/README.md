@@ -18,6 +18,15 @@ The generator combines explicit requirements with non-nullability and an undisco
 
 The native witness loaded DLL SHA-256 `a9ac744538018e3ee81b103665ae335b8b13ecb8c823ec116d79c3b7be208960` from that archive and evaluated `6 * 7` to `42` in both shells. The default shell reported a 5-second timeout, 10,000,000 statements, and depth 64. The configured shell used quoted depth `"42"` in preference to shell configuration depth 21, honored the explicit zero statement limit, and retained the 5-second timeout on explicit JSON null. CShells 0.0.31 skips null feature assignments. Packboat preserves permitted null and empty collections in the reviewed JSON. The host owns how those values bind. The signed-in build verifies stock-host activation from the reviewed image. The separate witness directly inspects Jint options and invokes its evaluator. [Native witness](../../../tests/profile-settings-native/Program.cs) · [CShells configuration](https://github.com/valence-works/cshells/blob/b7611aadb49789d3b282749df18ffe68d0eacec5/src/CShells/Configuration/ConfigurationHelper.cs) · [Native binder](https://github.com/valence-works/cshells/blob/b7611aadb49789d3b282749df18ffe68d0eacec5/src/CShells/Features/FeatureConfigurationBinder.cs)
 
+## Signed-in local qualification
+
+| Step | Evidence |
+| --- | --- |
+| Reproduce the reported failure | On `23a5f08`, the browser blocked submission and focused the empty **Max input bytes** control from the published archive. [Baseline](jint-before.png) |
+| Enable and review | On the branch integrated with `c1ea39c`, keyboard activation produced **Using defaults**. The developer went straight to Manifest. The archive had the published package checksum and `"JavaScriptJintEngine": true`. [Desktop](jint-after.png) · [390 px viewport](jint-after-mobile.png) |
+| Verify the resulting image | The normal build action exercised stock-host startup and shell activation with networking disabled. [Build record](jint-verified-build.png) |
+| Override and reset | Explicit zero survived a disable, reload, and re-enable. The browser then removed it using Reset, checked clearing a numeric value, inspected an explicit null, corrected malformed raw JSON, and reviewed a new plan with an empty Jint settings object. The API regression compares a prior exported archive byte for byte after a subsequent review. [Override](jint-override.png) · [Plan, build, and reset receipt](jint-receipt.json) |
+
 ## Reproduce the checks
 
 The focused browser check uses a directory containing the published Jint 4.0.24-preview, JavaScript Core 4.0.17-preview, Expressions Core 4.0.28-preview and Primitives 4.0.28-preview archives. The browser uploads these as explicit selections. With the normal README prerequisites installed, set `PACKBOAT_JINT_ARCHIVES` to that directory. The regular browser suite exercises the signed-in API regression with a controlled package. The focused run exercises it alongside real Jint review and verification.
@@ -28,3 +37,5 @@ npm --prefix src/Web run test:e2e -- Sqlite --profile-settings
 ```
 
 Declared secret or sensitive inputs are excluded from optional configuration and rejected in authored build settings. Unknown settings and packages without usable metadata retain the raw JSON path. Environment-specific binding of other runtime inputs belongs to the existing [#79](https://github.com/valence-works/packboat/issues/79) and [#78](https://github.com/valence-works/packboat/issues/78) work. Upstream metadata publication and the native null behavior remain separate follow-ups. Raw malformed JSON can be corrected while the editor is open. Browser storage retains the most recent valid draft.
+
+The reviewed JSON keeps authored spelling and values inside the standard `CShells` and `Shells` envelope required by the image builder. The browser regression includes a large integer in an unknown shell setting and compares its exact number text in the reviewed archive. [Image Builder 0.1.0-preview.2 pin](../../../Directory.Packages.props) · [Browser and API regression](../../../tests/profile-settings.mjs)

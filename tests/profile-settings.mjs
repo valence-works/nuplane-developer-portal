@@ -45,6 +45,7 @@ with ZipFile(argv[1], 'w') as package:
   const profile = features => ({ CShells: { Shells: { north: { Features: features } } } })
   for (const [source, error] of [
     [profile({ Required: true }), /Count requires an authored value/],
+    [profile({ Required: { Count: null } }), /Count requires a non-empty value/],
     [profile([{ name: 'Required', Settings: { cOuNt: 'overflow' } }]), /Count requires an integer/],
     [profile({ Required: { Count: 2147483648 } }), /Count requires an integer/],
     [profile({ Required: { Count: 0, Enabled: null } }), /Enabled requires a boolean/],
@@ -59,7 +60,7 @@ with ZipFile(argv[1], 'w') as package:
   }
   assert.deepEqual(await getProfile(), previous)
   const sparse = {
-    cShElLs: { sHeLlS: {
+    CShells: { Shells: {
       north: { Configuration: { Required: { Count: 'not effective' } }, Features: [
         { nAmE: 'Required', Settings: { cOuNt: '0', Enabled: false, Maybe: null, Label: '', Items: [], Unknown: { x: 1 } } },
       ] },
@@ -85,7 +86,8 @@ export async function proveJint({ actor, portalUrl, directory, source, until, ru
   const profile = portalUrl + '?view=profile&project=' + project.id
   await page.goto(profile)
   await page.getByText('Project library and archives', { exact: true }).click()
-  for (const file of [resolve(directory, 'Acme.Hello.0.1.0.nupkg'), ...archives.map(name => resolve(source, name))]) {
+  const supporting = archives.filter(file => file !== selected).map(file => resolve(source, file))
+  for (const file of [resolve(source, selected), ...supporting, resolve(directory, 'Acme.Hello.0.1.0.nupkg')]) {
     const uploaded = page.waitForResponse(response => response.url() === api + '/packages' && response.request().method() === 'POST')
     await page.getByLabel('Package archive', { exact: true }).setInputFiles(file)
     await page.getByRole('button', { name: /Import archive into project library/ }).click()
@@ -105,9 +107,10 @@ export async function proveJint({ actor, portalUrl, directory, source, until, ru
   await page.reload()
   await jitter.waitFor()
   assert.ok(await jitter.isChecked())
-  await page.setViewportSize({ width: 390, height: 844 })
+  await page.setViewportSize({ width: 390, height: 900 })
+  await page.evaluate(() => window.scrollTo(0, 0))
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
-  await page.screenshot({ path: resolve(directory, 'jint-after-mobile.png'), fullPage: true })
+  await page.screenshot({ path: resolve(directory, 'jint-after-mobile.png') })
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.screenshot({ path: resolve(directory, 'jint-after.png'), fullPage: true })
   await sections.getByRole('button', { name: 'Manifest' }).click()
@@ -175,7 +178,7 @@ export async function proveJint({ actor, portalUrl, directory, source, until, ru
   await page.getByRole('alert').getByText('Check the shell settings JSON in Configuration before reviewing.').waitFor()
   await sections.getByRole('button', { name: 'Configuration' }).click()
   assert.equal(await raw.inputValue(), '{')
-  await raw.fill(corrected)
+  await raw.fill(corrected.replace(/"Configuration": \{/, '"Configuration":{"UnknownLargeInteger":9007199254740993,'))
   await sections.getByRole('button', { name: 'Manifest' }).click()
   const reReview = page.waitForResponse(response => response.url() === api + '/profile/plans' && response.request().method() === 'POST')
   await page.getByRole('button', { name: 'Review draft' }).click()
@@ -187,6 +190,8 @@ export async function proveJint({ actor, portalUrl, directory, source, until, ru
   assert.equal(inputs.status(), 200)
   const resetBundle = resolve(directory, 'jint-reset-inputs.zip')
   await writeFile(resetBundle, await inputs.body())
-  assert.deepEqual(JSON.parse(run(['unzip', '-p', resetBundle, 'shells.json'])).CShells.Shells.demo.Features.JavaScriptJintEngine, {})
+  const resetSettings = run(['unzip', '-p', resetBundle, 'shells.json'])
+  assert.match(resetSettings, /"UnknownLargeInteger":9007199254740993/)
+  assert.deepEqual(JSON.parse(resetSettings).CShells.Shells.demo.Features.JavaScriptJintEngine, {})
   await writeFile(resolve(directory, 'jint-receipt.json'), JSON.stringify({ plan, build, resetPlan, digest, settings }, null, 2))
 }

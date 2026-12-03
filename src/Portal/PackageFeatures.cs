@@ -97,11 +97,12 @@ internal static class PackageFeatures
             declared && !unknown && (!legacyElsa || nullable == true || rawDefault.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null));
         JsonElement? defaultValue = rawDefault.ValueKind == JsonValueKind.Undefined || secret ||
             legacyElsa && IsLegacyBooleanDefault(setting) && property?.DeclaredDefault != true ? null : rawDefault.Clone();
+        var acceptsNull = validationRequired || property?.RejectNull == true ? false : nullable;
         return new(name, Text(setting, "displayName"), Text(setting, "jsonType"), defaultValue, required, secret,
-            nullable, unknown, defaultValue.HasValue ? "manifest" : null, Text(setting, "clrType"), property?.NonEmpty ?? validationRequired);
+            acceptsNull, unknown, defaultValue.HasValue ? "manifest" : null, Text(setting, "clrType"), property?.NonEmpty ?? validationRequired);
     }
 
-    private sealed record SettingHints(bool Required, bool NonEmpty, bool DeclaredDefault);
+    private sealed record SettingHints(bool Required, bool RejectNull, bool NonEmpty, bool DeclaredDefault);
 
     private static Dictionary<string, SettingHints>? ReadSettingHints(byte[][] libraries, string typeName)
     {
@@ -131,6 +132,7 @@ internal static class PackageFeatures
     private static SettingHints ReadHints(MetadataReader metadata, PropertyDefinition property)
     {
         var required = false;
+        var rejectNull = false;
         var nonEmpty = false;
         var declaredDefault = false;
         foreach (var handle in property.GetCustomAttributes())
@@ -146,6 +148,7 @@ internal static class PackageFeatures
             {
                 case "System.ComponentModel.DataAnnotations.RequiredAttribute":
                     required = true;
+                    rejectNull = true;
                     nonEmpty = !ReadNamedArguments(metadata.GetBlobReader(attribute.Value)).AllowEmptyStrings;
                     break;
                 case "System.ComponentModel.DefaultValueAttribute":
@@ -158,7 +161,7 @@ internal static class PackageFeatures
                     break;
             }
         }
-        return new(required, nonEmpty, declaredDefault);
+        return new(required, rejectNull, nonEmpty, declaredDefault);
     }
 
     // Both hint attributes have a parameterless constructor and use boolean/string named arguments.
