@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Organization } from '../api'
 import { EmptyState, EntityIcon } from '../design/Primitives'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
@@ -69,9 +69,8 @@ function DependencyDiagram({ selected, graph, destination, navigate }: {
 
 export default function BusinessMap({ organization, route, navigate }: { organization: Organization; route: WorkspaceLocation; navigate: Navigate }) {
   const context = useOperationsContext(organization, route)
-  const { data, graph, selected, selection, loading, readAt, error, refresh, missingEnvironment } = context
+  const { data, graph, nodes, selected, selection, loading, readAt, error, refresh, missingEnvironment } = context
   const requested = route.business?.node
-  const nodes = useMemo(() => [...(graph?.nodes.values() ?? [])].sort((a,b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key)), [graph])
   const titleRef = useRef<HTMLHeadingElement>(null)
   const focusInspector = useRef(false)
   const destination = (node: BusinessNode) => selectionLocation(route, node, context.fullGraph)

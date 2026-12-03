@@ -32,14 +32,13 @@ export function useOperationsContext(organization: Organization, route: Workspac
   const fullGraph = useMemo(() => data ? businessGraph(data) : undefined, [data])
   const graph = useMemo(() => fullGraph ? filterBusinessGraph(fullGraph, selectedEnvironment) : undefined, [selectedEnvironment, fullGraph])
   const missingEnvironment = Boolean(data && selectedEnvironment && !data.environments.some(env => env.id === selectedEnvironment))
-  const first = useMemo(() => {
-    const nodes = [...(graph?.nodes.values() ?? [])].sort((a,b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key))
-    return graph?.nodes.get(nodeKey('project', route.project ?? '')) ?? nodes.find(node => node.kind === 'service')
-      ?? nodes.find(node => node.kind === 'project') ?? nodes[0]
-  }, [graph, route.project])
+  const nodes = useMemo(() => [...(graph?.nodes.values() ?? [])]
+    .sort((a,b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key)), [graph])
+  const first = graph?.nodes.get(nodeKey('project', route.project ?? '')) ?? nodes.find(node => node.kind === 'service')
+    ?? nodes.find(node => node.kind === 'project') ?? nodes[0]
   const key = requested ?? first?.key
   const selection = key && fullGraph && graph && !missingEnvironment ? selectResource(fullGraph, graph, key, selectedEnvironment) : undefined
-  return { data, fullGraph, graph, selection, selected: selection?.selected, missingEnvironment, loading,
+  return { data, fullGraph, graph, nodes, selection, selected: selection?.selected, missingEnvironment, loading,
     readAt: snapshot?.readAt, error: snapshot?.error, refresh: () => setGeneration(i => i + 1) }
 }
 

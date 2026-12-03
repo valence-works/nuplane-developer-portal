@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Shared resource inspector · implementation review
+
+A signed-in developer selected one logical service in Business Map, changed its environment in Workbench Releases and reopened the same Production placement in Harbor. The inspector follows authorized project and placement identities from the existing graph. It retains the selected service when an environment has no placement and keeps historical heartbeat navigation separate. The browser exercised keyboard focus, reload, Back and Forward, a failed read and retry, cross-organization denial and a 320px Harbor layout with zero inspection writes. [Screenshots and test evidence](../reviews/operations-inspector/README.md#signed-in-implementation-evidence) · [Draft #97](https://github.com/valence-works/packboat/pull/97) · [Open design issue #64](https://github.com/valence-works/packboat/issues/64)
+
 ## Sparse profile settings · 3 December 2026
 
 [Issue #77](https://github.com/valence-works/packboat/issues/77) uses the reviewed [Build Plan editor #73](https://github.com/valence-works/packboat/pull/73). A signed-in developer enabled published Elsa Jint 4.0.24-preview with the keyboard, skipped optional tuning and built the reviewed profile with stock-host verification offline. Reset removed the property in a fresh reviewed plan. A native CShells 0.0.31 witness loaded the archive's assembly, observed initialized defaults and evaluated JavaScript to `42`.

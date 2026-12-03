@@ -45,13 +45,6 @@ export function DependencyInspector({ organization, selection, graph, data, rout
   const projectId = realization?.projectId ?? selected.projectId
   return <aside aria-label="Dependency inspector" className="pb-inspector bm-inspector">
     <p className="pb-kicker">Dependency inspector</p><h2 ref={titleRef} tabIndex={-1}>{selected.name}</h2><span className="bm-type">{kinds[selected.kind]}</span>
-    <dl className="bm-facts">
-      <dt>Owning organization</dt><dd>{organization.name}</dd>
-      <dt>Resource ID</dt><dd><code>{selected.id}</code></dd>
-      {selected.revision != null && <><dt>Configuration revision</dt><dd>{selected.revision}</dd></>}
-      <dt>Configuration updated</dt><dd>{selected.updatedUtc ? asTime(selected.updatedUtc) : 'Time not recorded'}</dd>
-    </dl>
-    {selected.kind === 'environment' && !incoming.length && <p>No service placements are configured in this environment.</p>}
     {(selected.kind === 'registry' || selected.kind === 'feed') && <section><h3>Configured consumers</h3>
       {incoming.length ? <ul>{incoming.map(edge => {
         const node = graph.nodes.get(edge.source)!
@@ -76,6 +69,13 @@ export function DependencyInspector({ organization, selection, graph, data, rout
         {placed.project && <WorkspaceLink route={{ ...route, project: placed.project.id, view: 'harbor-review', operation: recorded.id, harbor: { facility: 'hosted-berth' } }} navigate={navigate}>Inspect hosted operation</WorkspaceLink>}
       </> : placed.localLaunchId ? <><p>Local Berth launch</p><code className="bm-record">{placed.localLaunchId}</code></> : <p>{data.canManage ? 'No hosted operation is linked to this placement.' : 'Hosted operation details require owner access.'}</p>}
       <p className="bm-muted">Live runtime health is available from its runtime inspector when supported.</p></section>}
+    <dl className="bm-facts">
+      <dt>Owning organization</dt><dd>{organization.name}</dd>
+      <dt>Resource ID</dt><dd><code>{selected.id}</code></dd>
+      {selected.revision != null && <><dt>Configuration revision</dt><dd>{selected.revision}</dd></>}
+      <dt>Configuration updated</dt><dd>{selected.updatedUtc ? asTime(selected.updatedUtc) : 'Time not recorded'}</dd>
+    </dl>
+    {selected.kind === 'environment' && !incoming.length && <p>No service placements are configured in this environment.</p>}
     {route.view === 'business-map' && placed?.environment && <WorkspaceLink route={{ view:'deployment-preview', organization:organization.id, project:projectId,
       preview:{ environment:placed.environment.id, application:placed.monitoringExecutionId ? undefined : realization?.id, execution:placed.monitoringExecutionId } }}
       navigate={navigate}>{placed.monitoringExecutionId ? 'View monitoring deployment' : 'Add monitoring to this application'}</WorkspaceLink>}
