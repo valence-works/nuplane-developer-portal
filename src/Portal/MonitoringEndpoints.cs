@@ -24,7 +24,8 @@ internal static class MonitoringEndpoints
             { return Results.Json(new { error = "The controlled local target is unavailable." }, statusCode: 503); }
         });
         group.MapGet("/options", OptionsAsync);
-        group.MapPut("/placements/{application:guid}/binding", BindAsync);
+        group.MapPut("/placements/{application:guid}/binding", (Guid org, Guid application, Bind input, HttpContext http, PortalDb db, LocalBerthClient client, CancellationToken ct) =>
+            LocalPlacementRuntime.SerializeAsync(db, org, http, () => BindAsync(org, application, input, db, client, ct), ct));
         group.MapPost("/reviews", ReviewAsync);
         group.MapGet("/executions/open", OpenExecutionsAsync);
         group.MapGet("/executions/{id:guid}", ReadAsync);
@@ -41,6 +42,8 @@ internal static class MonitoringEndpoints
         var environment = await db.ServiceEnvironments.SingleAsync(e => e.OrganizationId == org && e.Id == placement.EnvironmentId, ct);
         var service = await db.LogicalServices.SingleAsync(s => s.OrganizationId == org && s.Id == placement.ServiceId, ct);
         var project = placement.ProjectId.HasValue ? await db.Projects.AsNoTracking().SingleAsync(p => p.OrganizationId == org && p.Id == placement.ProjectId, ct) : null;
+        if (placement.ProjectId is null && await LocalPlacementRuntime.HasLaunchAsync(client, org, application, ct))
+            throw new ReviewProblem("Monitoring is unavailable for placement-scoped template deployments.");
         var runtime = await client.ReadAsync<LocalApplication>(org, placement.ProjectId ?? Guid.Empty, "monitoring/target", ct)
             ?? throw new ReviewProblem("The selected target is unavailable.");
         return new(environment, placement, service, project, runtime);
@@ -71,6 +74,8 @@ internal static class MonitoringEndpoints
         if (s.Environment.ExecutionTargetId != null && s.Environment.ExecutionTargetId != input.Target)
             throw new ReviewProblem("This environment is already assigned to a different target.");
         if (s.Environment.ExecutionTargetId == input.Target && s.Placement.LocalLaunchId == input.Launch) return Results.NoContent();
+        if (await LocalPlacementRuntime.IsLinkedElsewhereAsync(db, org, application, input.Launch, ct))
+            throw new ReviewProblem("This launch is already linked to another active placement.");
         if (s.Environment.Revision != input.EnvironmentRevision || s.Placement.Revision != input.PlacementRevision)
             throw new ReviewProblem("The placement changed. Refresh and review the current application.");
         if (s.Environment.ExecutionTargetId == null)

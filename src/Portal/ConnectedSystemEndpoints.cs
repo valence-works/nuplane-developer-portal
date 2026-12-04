@@ -39,10 +39,21 @@ internal static class ConnectedSystemEndpoints
         system.MapMonitoring();
         system.MapConnectedServiceRuns();
         system.MapGet("/deployment-previews/http-monitor/v1", HttpMonitoringPreviewV1.ReadAsync);
-        system.MapPut("/environments/{id:guid}", PutIdentityAsync<ServiceEnvironment>);
-        system.MapPut("/services/{id:guid}", PutIdentityAsync<LogicalService>);
-        system.MapPut("/placements/{id:guid}", PutPlacementAsync);
-        system.MapDelete("/placements/{id:guid}", DetachAsync);
+        system.MapPut("/environments/{id:guid}", PutIdentityAsync<ServiceEnvironment>).AddEndpointFilter(SerializeLocalChangeAsync);
+        system.MapPut("/services/{id:guid}", PutIdentityAsync<LogicalService>).AddEndpointFilter(SerializeLocalChangeAsync);
+        system.MapPut("/placements/{id:guid}", (Guid org, Guid id, PlacementInput input, HttpContext http, PortalDb db,
+            TimeProvider clock, LocalBerthClient client, IWebHostEnvironment host, CancellationToken ct) =>
+            PutPlacementAsync(org, id, input, http, db, clock, client, host, ct)).AddEndpointFilter(SerializeLocalChangeAsync);
+        system.MapDelete("/placements/{id:guid}", DetachAsync).AddEndpointFilter(SerializeLocalChangeAsync);
+    }
+
+    private static async ValueTask<object?> SerializeLocalChangeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        if (!http.RequestServices.GetRequiredService<LocalBerthClient>().Enabled) return await next(context);
+        var org = Guid.Parse((string)http.Request.RouteValues["org"]!);
+        var db = http.RequestServices.GetRequiredService<PortalDb>();
+        return await LocalPlacementRuntime.SerializeAsync(db, org, http, async () => (IResult)(await next(context))!, http.RequestAborted);
     }
 
     private static async Task<IResult> DirectSourceAsync(Guid org, Guid? placement, PortalDb db, LocalBerthClient client, CancellationToken ct)
@@ -176,7 +187,7 @@ internal static class ConnectedSystemEndpoints
     }
 
     private static async Task<IResult> PutPlacementAsync(Guid org, Guid id, PlacementInput input, HttpContext http, PortalDb db,
-        TimeProvider clock, LocalBerthClient client, CancellationToken ct)
+        TimeProvider clock, LocalBerthClient client, IWebHostEnvironment host, CancellationToken ct)
     {
         if (id == Guid.Empty || input.ServiceId == Guid.Empty || input.EnvironmentId == Guid.Empty || input.ProjectId == Guid.Empty ||
             input.HostedDeploymentId == Guid.Empty || input.ExpectedRevision is not >= 0)
@@ -186,6 +197,19 @@ internal static class ConnectedSystemEndpoints
             (input.ProjectId.HasValue && !await PortalFeature.VisibleProjects(db, http.User).AnyAsync(row => row.OrganizationId == org && row.Id == input.ProjectId, ct))) return Results.NotFound();
         var rows = db.ServicePlacements.Where(row => row.OrganizationId == org && row.Id == id);
         var row = await rows.SingleOrDefaultAsync(ct);
+        if (input.ProjectId.HasValue && row is { ProjectId: null } && host.IsDevelopment())
+        {
+            if (!client.Enabled) return CannotVerifyDeploymentSource();
+            try
+            {
+                if (await LocalPlacementRuntime.HasLaunchAsync(client, org, id, ct))
+                    return Conflict("This placement owns a template deployment. Keep its deployment source or detach the placement and configure a new one.");
+            }
+            catch (Exception error) when (error is HttpRequestException || error is OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                return CannotVerifyDeploymentSource();
+            }
+        }
         if (input.ProjectId == null && (input.LocalLaunchId.HasValue || input.Target is not null))
         {
             if (!client.Enabled || input.LocalLaunchId == null || input.Target == null || input.HostedDeploymentId != null)
@@ -204,6 +228,8 @@ internal static class ConnectedSystemEndpoints
                     running.Launch.Id != input.LocalLaunchId || direct.Target.Id != input.Target)
                     return Conflict("The selected organization deployment or target changed.");
             }
+            if (await LocalPlacementRuntime.IsLinkedElsewhereAsync(db, org, id, input.LocalLaunchId.Value, ct))
+                return Conflict("This launch is already linked to another active placement.");
             var environment = await db.ServiceEnvironments.SingleAsync(e => e.OrganizationId == org && e.Id == input.EnvironmentId, ct);
             if (environment.ExecutionTargetId != null && environment.ExecutionTargetId != direct.Target.Id)
                 return Conflict("This environment uses a different execution target.");
@@ -275,6 +301,8 @@ internal static class ConnectedSystemEndpoints
 
     private static bool ConflictingWrite(DbUpdateException error) => error is DbUpdateConcurrencyException ||
         error.InnerException is SqlException { Number: 2601 or 2627 or 547 } or SqliteException { SqliteExtendedErrorCode: 1555 or 2067 or 787 };
+    private static IResult CannotVerifyDeploymentSource() =>
+        Results.Json(new { error = "The deployment source could not be verified. Try again when the local runner is available." }, statusCode: 503);
     private static IResult Changed() => Conflict("The configuration changed. Refresh and review the current revision.");
     private static IResult Bad(string error) => Results.BadRequest(new { error });
     private static IResult Conflict(string error) => Results.Conflict(new { error });

@@ -42,6 +42,8 @@ export default function OrganizationBerth({ organization, subject, token, route,
   const [binding, setBinding] = useState<ScopedDeployment>()
   const [legacyLaunch, setLegacyLaunch] = useState<string>()
   const [bindingError, setBindingError] = useState('')
+  const [linkError, setLinkError] = useState('')
+  const [bindingRefresh, setBindingRefresh] = useState(0)
   const [linking, setLinking] = useState(false)
   const run = runtime.state?.run
   const launched = run?.launch.id
@@ -64,7 +66,9 @@ export default function OrganizationBerth({ organization, subject, token, route,
       const value = await request<ScopedDeployment>(base + '/templates/' + encodeURIComponent(activeTemplate ?? essentials), options)
       if (options.signal.aborted) return
       setBinding(value)
+      setBindingError('')
       const attached = value.scopedPlacement.localLaunchId
+      if (attached && attached === launched) setLinkError('')
       if (!attached || attached === launched) return
       try {
         await request(base + '/berth/launches/' + encodeURIComponent(attached), options)
@@ -78,11 +82,11 @@ export default function OrganizationBerth({ organization, subject, token, route,
       if (!options.signal.aborted) setBindingError(reason instanceof Error ? reason.message : 'The deployment link is unavailable.')
     })
     return () => controller.abort()
-  }, [scope, activeTemplate, base, launched, runtime.state?.enabled, route.template])
+  }, [scope, activeTemplate, base, launched, runtime.state?.enabled, route.template, bindingRefresh])
   async function linkPlacement() {
     if (!binding?.targetId || !scope || !launched || linking) return
     setLinking(true)
-    setBindingError('')
+    setLinkError('')
     const selection = binding.scopedPlacement
     try {
       const saved = await request<ScopedDeployment['scopedPlacement']>(root + '/system/placements/' + encodeURIComponent(scope), {
@@ -91,7 +95,11 @@ export default function OrganizationBerth({ organization, subject, token, route,
           hostedDeploymentId:null, localLaunchId:launched, target:binding.targetId, expectedRevision:selection.revision }),
       })
       setBinding({ ...binding, scopedPlacement:saved })
-    } catch (reason) { setBindingError(reason instanceof Error ? reason.message : 'The deployment could not be linked.') }
+    } catch (reason) {
+      setLinkError(reason instanceof Error ? reason.message : 'The deployment could not be linked.')
+      setBinding(undefined)
+      setBindingRefresh(value => value + 1)
+    }
     finally { setLinking(false) }
   }
   const observation = observeBerth(runtime.state, Boolean(runtime.error))
@@ -122,7 +130,9 @@ export default function OrganizationBerth({ organization, subject, token, route,
         {scope && !route.template && binding?.canLink && run?.status === 'Running' && binding.scopedPlacement.localLaunchId !== launched &&
           <button type="button" onClick={() => void linkPlacement()} disabled={linking}>Link deployment to placement</button>}
         {scope && !route.template && binding?.scopedPlacement.localLaunchId === launched && launched && <span role="status">Deployment linked</span>}
-        {scope && !route.template && bindingError && <p role="alert">{bindingError}</p>}
+        {scope && !route.template && linkError && <p role="alert">{linkError}</p>}
+        {scope && !route.template && bindingError && <><p role="alert">{bindingError}</p>
+          <button type="button" onClick={() => setBindingRefresh(value => value + 1)}>Refresh placement</button></>}
       </div>
       <div className="harbor-zoom" aria-label="Map zoom">
         <button aria-label="Zoom out" disabled={!zoomIndex} onClick={() => magnify(zoomIndex - 1)}>−</button>

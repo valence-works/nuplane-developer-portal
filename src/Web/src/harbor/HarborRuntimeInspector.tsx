@@ -76,9 +76,9 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
     <div className="harbor-badges">
       {showHistory && <span>Current Berth</span>}
       <StatusBadge tone={phase === 'running' ? 'success' : phase === 'failed' || phase === 'dead' ? 'error' : phase === 'unavailable' || phase === 'unknown' ? 'warning' : 'neutral'}>{status}</StatusBadge>
-      {running && run.launch.source?.template && <StatusBadge tone={run.readiness === 'Healthy' ? 'success' : run.readiness === 'Unhealthy' ? 'warning' : 'neutral'}>HTTP probe · {run.readiness ?? 'Unknown'}</StatusBadge>}
+      {running && run.launch.source?.template && <StatusBadge tone={run.readiness === 'Healthy' ? 'success' : run.readiness === 'Unhealthy' ? 'warning' : 'neutral'}>{berthTitle ? 'Application HTTP readiness' : 'HTTP probe'} · {run.readiness ?? 'Unknown'}</StatusBadge>}
       {running && (readiness || !run.launch.source?.template) && <StatusBadge tone={readiness === 'healthy' ? 'success' : readiness === 'unhealthy' ? 'error' : 'neutral'}>
-        {readiness ? `Health: ${readiness}` : 'Readiness unknown'}
+        {readiness ? `${berthTitle ? 'Container health' : 'Health'}: ${readiness}` : 'Readiness unknown'}
       </StatusBadge>}
     </div>
     <nav className="harbor-tabs" aria-label="Berth details">

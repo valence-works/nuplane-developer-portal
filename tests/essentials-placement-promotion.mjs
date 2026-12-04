@@ -10,7 +10,7 @@ const compact = id => id.replaceAll('-', '')
 const organizationSlot = '00000000-0000-0000-0000-000000000000'
 
 export async function proveEssentialsPlacementPromotion(fixture) {
-  const { owner, other, portalUrl, docker, until, containers, volumes, directory } = fixture
+  const { owner, reader, other, portalUrl, docker, until, containers, volumes, directory } = fixture
   const baseline = await proveEssentialsDevelopment(fixture)
   const dev = baseline.receipt
   const org = dev.organization
@@ -60,6 +60,23 @@ export async function proveEssentialsPlacementPromotion(fixture) {
     }, 'The stock workflow did not complete', 30000)
   }
 
+  async function berth(status, launch) {
+    return until(async () => {
+      const {run} = await get(root + '/berth')
+      if (run?.status === 'Failed') throw Error(run.error)
+      return run?.status === status && (!launch || run.launch.id === launch) && (status !== 'Running' || run.readiness === 'Healthy') ? run : null
+    }, 'The scoped Staging launch did not reach ' + status, 120000)
+  }
+
+  async function command(launch, action, status) {
+    await expect(await api.post(root + '/berth/' + launch + '/' + action, {headers}), 202)
+    return berth(status, launch)
+  }
+
+  async function readPlacement(id) {
+    return (await get(orgApi + '/system')).placements.find(row => row.id === id)
+  }
+
   async function review(info) {
     const requested = { id:randomUUID(), name:'Elsa Essentials Staging', version:info.version, contractDigest:info.contractDigest }
     const reviewed = await expect(await api.post(descriptor + '/review', {headers, data:requested}))
@@ -79,8 +96,30 @@ export async function proveEssentialsPlacementPromotion(fixture) {
     const inputs = serviceId => ({ serviceId, environmentId:stage, projectId:null, hostedDeploymentId:null, expectedRevision:0 })
     await put('placements/' + placement, inputs(dev.service), 201)
     await put('placements/' + control, inputs(otherService), 201)
+    const localLaunchId = dev.replacement.id
+    const target = dev.replacement.placement.target
+    const [duplicate,monitorDuplicate] = await Promise.all([
+      put('placements/' + control, { ...inputs(otherService), localLaunchId, target, expectedRevision:1 }, 409),
+      api.put(orgApi + '/system/monitoring/placements/' + control + '/binding', {
+        headers, data:{target,launch:localLaunchId,placementRevision:1,environmentRevision:1},
+      }).then(response => expect(response,409)),
+    ])
+    assert.match(duplicate.error, /already linked to another active placement/i)
+    assert.match(monitorDuplicate.error, /already linked to another active placement/i)
+    const legacyMonitor = await get(orgApi + '/system/monitoring/options?application=' + dev.replacement.placement.id)
+    assert.equal(legacyMonitor.launch,localLaunchId)
+    assert.equal(legacyMonitor.bound,true)
     if (other) assert.equal((await other.context.request.get(descriptor)).status(), 404)
+    assert.equal((await expect(await reader.context.request.get(descriptor))).canManage,false)
+    assert.equal((await reader.context.request.post(descriptor + '/review', {
+      headers:{'X-CSRF':reader.csrfToken}, data:{id:randomUUID(),name:'Read-only control'},
+    })).status(),403)
     const initial = await get(descriptor)
+    await reader.page.goto(portalUrl + '/?' + new URLSearchParams({view:'deployments',organization:org,placement,template}))
+    const readerReview = reader.page.getByRole('button',{name:'Review deployment to Staging',exact:true})
+    await readerReview.waitFor()
+    assert.equal(await readerReview.isDisabled(),true)
+    await reader.page.getByText('Your access permits inspection of this template.',{exact:true}).waitFor()
     assert.equal(initial.environment, 'Staging')
     assert.equal(initial.storageState, 'New')
     assert.equal(initial.contractDigest, dev.configuration.contractDigest)
@@ -103,14 +142,39 @@ export async function proveEssentialsPlacementPromotion(fixture) {
     const reviewLink = inspector.getByRole('link', {name:'Review Essentials deployment',exact:true})
     await reviewLink.focus()
     await reviewLink.press('Enter')
-    await page.getByLabel('Deployment name',{exact:true}).fill('Elsa Essentials Staging')
-    await page.getByRole('button', {name:'Review Elsa Essentials Development deployment',exact:true}).click()
-    const reviewed = page.getByRole('complementary', {name:'Review Elsa Essentials Development deployment inspector'})
-    await reviewed.getByText(initial.targetId, {exact:true}).waitFor()
+    const field = page.getByLabel('Deployment name',{exact:true})
+    await field.fill('Elsa Essentials Staging')
+    const openReview = page.getByRole('button', {name:'Review deployment to Staging',exact:true})
+    await openReview.focus()
+    await openReview.press('Enter')
+    const reviewed = page.getByRole('complementary', {name:'Review deployment to Staging inspector'})
+    const confirmButton = reviewed.getByRole('button',{name:'Confirm deployment to Staging',exact:true})
+    await reviewed.getByText(initial.targetId,{exact:true}).waitFor()
+    await reviewed.getByText(initial.engineId,{exact:true}).waitFor()
+    await reviewed.getByText('Elsa Essentials',{exact:true}).waitFor()
+    await put('environments/' + stage,{name:'Staging review control',expectedRevision:3},200)
+    await put('environments/' + stage,{name:'Staging',expectedRevision:4},200)
+    await confirmButton.click()
+    await reviewed.getByRole('alert').filter({hasText:'reviewed placement or environment changed'}).waitFor()
+    await reviewed.getByRole('button',{name:'Edit inputs',exact:true}).click()
+    assert.equal(await field.inputValue(),'Elsa Essentials Staging')
+    await openReview.click()
+    await confirmButton.waitFor()
+    await page.setViewportSize({width:320,height:780})
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+    await reviewed.getByRole('heading',{name:'Review deployment to Staging',exact:true}).scrollIntoViewIfNeeded()
+    await snapshot('essentials-staging-review-mobile')
+    await page.setViewportSize({width:1440,height:980})
     await reviewed.evaluate(element => { element.scrollTop = 0 })
     await snapshot('essentials-staging-reviewed')
+    await confirmButton.focus()
+    await confirmButton.press('Tab')
+    assert.equal(await reviewed.getByRole('button',{name:'Edit inputs',exact:true}).evaluate(button => document.activeElement === button),true)
+    await confirmButton.scrollIntoViewIfNeeded()
+    await snapshot('essentials-staging-volume-review')
     const confirmation = page.waitForRequest(request => request.url() === root + '/berth' && request.method() === 'POST')
-    await reviewed.getByRole('button', {name:'Confirm Elsa Essentials Development deployment',exact:true}).click()
+    await confirmButton.focus()
+    await confirmButton.press('Enter')
     const accepted = (await confirmation).postDataJSON()
     const binding = accepted.review.template
     const container = 'packboat-' + compact(org) + '-' + compact(initial.slotId) + '-' + compact(accepted.id)
@@ -119,26 +183,53 @@ export async function proveEssentialsPlacementPromotion(fixture) {
     assert.equal(binding.placement.id, placement)
     assert.equal(binding.placement.environmentId, stage)
     assert.equal(binding.placement.environmentName, 'Staging')
+    assert.equal(binding.placement.serviceName, 'Elsa Essentials')
     assert.equal(binding.placement.targetId, initial.targetId)
     assert.equal(binding.storageState, 'New')
     assert.notEqual(binding.volumeId, dev.volume.id)
     assert.equal(accepted.review.digest, dev.image.digest)
     assert.equal(accepted.review.sourceDigest, dev.image.sourceDigest)
-    const running = await until(async () => {
-      const {run} = await get(root + '/berth')
-      if (run?.status === 'Failed') throw Error(run.error)
-      return run?.status === 'Running' && run.readiness === 'Healthy' ? run : null
-    }, 'The scoped Staging launch did not become ready', 120000)
+    const running = await berth('Running',accepted.id)
     assert.equal(running.launch.id, accepted.id)
     assert.equal(docker('inspect','--format','{{.ImageManifestDescriptor.Digest}}',container),dev.image.digest)
     const stageEndpoint = 'http://127.0.0.1:' + running.hostPort
     const ready = await getElsa(stageEndpoint,'/health/ready')
     const readyAt = new Date().toISOString()
     assert.equal(ready.status,'ready')
-    await page.getByRole('button',{name:'Link deployment to placement',exact:true}).click()
+    async function verifySourceGuard() {
+      const saved = await readPlacement(placement)
+      const response = await put('placements/' + placement, {...inputs(dev.service), projectId:owner.project.id, expectedRevision:saved.revision}, 409)
+      assert.match(response.error,/owns a template deployment/)
+      assert.equal((await readPlacement(placement)).localLaunchId,saved.localLaunchId)
+    }
+    await verifySourceGuard()
+    const deniedMonitoring = await expect(await api.put(orgApi + '/system/monitoring/placements/' + placement + '/binding', {
+      headers, data:{target,launch:localLaunchId,placementRevision:1,environmentRevision:5},
+    }),409)
+    assert.match(deniedMonitoring.error,/unavailable for placement-scoped/)
+    const previewPage = await owner.context.newPage()
+    try {
+      await previewPage.goto(portalUrl + '/?' + new URLSearchParams({view:'deployment-preview',organization:org,previewEnv:stage,previewApplication:placement}))
+      await previewPage.getByRole('alert').filter({hasText:deniedMonitoring.error}).waitFor()
+      assert.equal(await previewPage.getByRole('button',{name:'Use this running application',exact:true}).count(),0)
+    } finally { await previewPage.close() }
+    const linkButton = page.getByRole('button',{name:'Link deployment to placement',exact:true})
+    const linkPath = orgApi + '/system/placements/' + placement
+    await page.route(linkPath, route => route.fulfill({status:503,json:{error:'The placement could not be saved. Try again.'}}), {times:1})
+    const refetch = page.waitForResponse(response => response.url() === descriptor && response.ok())
+    await linkButton.click()
+    await page.getByRole('alert').filter({hasText:'The placement could not be saved.'}).waitFor()
+    await refetch
+    assert.equal((await readPlacement(placement)).localLaunchId,null)
+    await linkButton.click()
     await page.getByText('Deployment linked',{exact:true}).waitFor()
     await page.getByRole('heading',{name:'Staging placement',exact:true}).waitFor()
-    const placed = (await get(orgApi + '/system')).placements.find(row => row.id === placement)
+    await page.getByText('Application HTTP readiness · Healthy',{exact:true}).waitFor()
+    await page.getByText(/^Container health: /).waitFor()
+    const placed = await readPlacement(placement)
+    await verifySourceGuard()
+    assert.equal((await api.post(root + '/berth',{headers,data:accepted})).status(),202)
+    await snapshot('essentials-staging-linked')
     assert.equal(placed.localLaunchId, accepted.id)
     assert.equal(placed.environmentId, stage)
     const direct = await get(orgApi + '/system/direct-source?placement=' + placement)
@@ -171,6 +262,44 @@ export async function proveEssentialsPlacementPromotion(fixture) {
     assert.equal(stagedResult.incidentCount,0)
     const stagedAt = new Date().toISOString()
 
+    await command(accepted.id,'stop','Stopped')
+    const stoppedAt = new Date().toISOString()
+    const restarted = await command(accepted.id,'restart','Running')
+    const restartedAt = new Date().toISOString()
+    assert.equal(restarted.containerId,running.containerId)
+    const restartedEndpoint = 'http://127.0.0.1:' + restarted.hostPort
+    await login(restartedEndpoint)
+    assert.equal((await getElsa(restartedEndpoint,instance(execution))).instance.status,stagedResult.status)
+    await command(accepted.id,'stop','Stopped')
+    await command(accepted.id,'remove','Removed')
+    const retained = await get(descriptor)
+    assert.equal(retained.volumeName,binding.volumeName)
+    assert.equal(retained.storageState,'Retained')
+    const replacement = await review(retained)
+    assert.equal(replacement.review.template.volumeId,binding.volumeId)
+    const replacementName = 'packboat-' + compact(org) + '-' + compact(initial.slotId) + '-' + compact(replacement.id)
+    containers.unshift(replacementName)
+    await expect(await api.post(root + '/berth',{headers,data:replacement}),202)
+    const replaced = await berth('Running',replacement.id)
+    assert.notEqual(replaced.containerId,running.containerId)
+    assert.equal(docker('inspect','--format','{{.ImageManifestDescriptor.Digest}}',replacementName),dev.image.digest)
+    const replacementEndpoint = 'http://127.0.0.1:' + replaced.hostPort
+    const replacementReady = await getElsa(replacementEndpoint,'/health/ready')
+    const replacementAt = new Date().toISOString()
+    assert.equal(replacementReady.status,'ready')
+    await login(replacementEndpoint)
+    assert.equal((await getElsa(replacementEndpoint,instance(execution))).instance.status,stagedResult.status)
+    const replaceUrl = portalUrl + '/?' + new URLSearchParams({view:'deployments',organization:org,placement})
+    await page.goto(replaceUrl)
+    await page.getByRole('heading',{name:'Elsa Essentials Staging',exact:true}).waitFor()
+    await linkButton.click()
+    await page.getByText('Deployment linked',{exact:true}).waitFor()
+    assert.equal((await readPlacement(placement)).localLaunchId,replacement.id)
+    await page.getByRole('button',{name:'Config',exact:true}).click()
+    await page.getByText(binding.volumeName,{exact:true}).waitFor()
+    await page.getByText('Retained',{exact:true}).scrollIntoViewIfNeeded()
+    await snapshot('essentials-staging-replacement')
+
     await login(baseline.endpoint)
     const devParent = await get(orgApi + '/runtime/berth')
     assert.equal(devParent.run.containerId,dev.replacement.containerId)
@@ -184,22 +313,25 @@ export async function proveEssentialsPlacementPromotion(fixture) {
     const devContainer = 'packboat-' + compact(org) + '-' + compact(organizationSlot) + '-' + compact(dev.replacement.id)
     const repeatedOutput = docker('logs',devContainer).split(/\r?\n/).find(line => line === expected)
     assert.equal(repeatedOutput,expected)
-    await login(stageEndpoint)
-    assert.equal((await context.request.get(stageEndpoint + instance(repeatId))).status(),404)
+    await login(replacementEndpoint)
+    assert.equal((await context.request.get(replacementEndpoint + instance(repeatId))).status(),404)
     const receipt = {
       status:'passed', logicalService:dev.service, organization:org, sourceMatchedProcessEnvironment:'Development',
       configuration:dev.configuration, image:dev.image, workflowContentSha256:contentSha256, semanticVersion:original.version,
       development:{...dev, slot:organizationSlot},
       staging:{environmentId:stage, placement, slot:initial.slotId, target:initial.targetId, volume:binding.volumeId, volumeName:binding.volumeName,
         launch:accepted.id, containerId:running.containerId, readiness:{observedAt:readyAt,...ready}, workflowVersion:stageVersion, artifactId:published.artifactId,
-        execution, state:stagedResult.status, expectedOutput:expected, actualOutput:stagedOutput, completedObservedAt:stagedAt},
+        execution, state:stagedResult.status, expectedOutput:expected, actualOutput:stagedOutput, completedObservedAt:stagedAt,
+        restart:{stoppedAt,restartedAt,containerId:restarted.containerId,executionRead:execution},
+        replacement:{launch:replacement.id,containerId:replaced.containerId,volume:binding.volumeId,volumeName:binding.volumeName,
+          readiness:{observedAt:replacementAt,...replacementReady},executionRead:execution,state:stagedResult.status}},
       developmentAfterStaging:{observedAt:new Date().toISOString(), launch:dev.replacement.id, execution:repeatId,
         state:repeatedResult.status, priorExecution:dev.workflow.execution, priorExecutionStatus:dev.workflow.status,
         expectedOutput:expected, actualOutput:repeatedOutput },
-      isolation:{legacyTicketReplay:409, otherPlacementTicketReplay:409, staleEnvironmentReview:409, foreignExecutions:404}
+      isolation:{legacyTicketReplay:409,otherPlacementTicketReplay:409,staleEnvironmentReview:409,foreignExecutions:404,
+        duplicateAssociation:409,sourceReassignment:409,scopedMonitoring:409,memberReview:403}
     }
     await writeFile(resolve(directory,'essentials-placement-promotion.json'),JSON.stringify(receipt,null,2) + '\n')
-    await snapshot('essentials-staging-linked')
     console.log('Essentials placement: Staging ran the same versioned workflow content and Development retained its prior execution.')
   } finally {
     await context.close()

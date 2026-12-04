@@ -161,14 +161,14 @@ public sealed record TemplateBinding(string Id, string Version, string VolumeNam
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SchemaVersion = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ContractDigest = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TemplatePlacement? Placement = null);
-public sealed record TemplatePlacement(Guid Id, Guid EnvironmentId, int Revision, int EnvironmentRevision, string EnvironmentName, string Engine)
+public sealed record TemplatePlacement(Guid Id, Guid EnvironmentId, int Revision, int EnvironmentRevision, string EnvironmentName, string ServiceName, string Engine)
 {
     public static Guid SlotFor(Guid placement) => MonitoringContract.Identity("placement-berth", placement.ToString("D"));
     [JsonIgnore]
     public Guid SlotId => SlotFor(Id);
     public string TargetId => MonitoringContract.Identity(Engine, Id.ToString("D")).ToString("D");
     public bool IsValid() => Id != Guid.Empty && EnvironmentId != Guid.Empty && Revision > 0 && EnvironmentRevision > 0 &&
-        !string.IsNullOrWhiteSpace(EnvironmentName) && Guid.TryParseExact(Engine, "D", out var engine) && engine != Guid.Empty;
+        !string.IsNullOrWhiteSpace(EnvironmentName) && !string.IsNullOrWhiteSpace(ServiceName) && Guid.TryParseExact(Engine, "D", out var engine) && engine != Guid.Empty;
 }
 public sealed record TemplateStorage(string State, Guid? VolumeId);
 public sealed record TemplateTarget(string Platform, TemplateStorage Storage, string ContractDigest,

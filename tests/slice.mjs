@@ -470,8 +470,20 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
   if (process.argv.includes('--essentials-placement-promotion')) {
     assert.equal(provider, 'Sqlite')
+    const org = owner.project.organizationId
+    const access = `/api/orgs/${org}/access`
+    const invitation = await command(owner, `/api/orgs/${org}/invitations`, {email:'pilot-dev@example.invalid'})
+    assert.equal(invitation.status(), 201)
+    const reader = await login('pilot-dev')
+    const {token} = await invitation.json()
+    assert.equal((await command(reader, redeemPath, {token})).status(), 200)
+    const {members} = await (await owner.context.request.get(portalUrl + access)).json()
+    const membership = members.find(member => member.email === 'pilot-dev@example.invalid')
+    assert.equal((await owner.context.request.put(portalUrl + access + '/members/' + membership.id, {
+      headers:{'X-CSRF':owner.csrfToken}, data:{role:'Developer',revision:membership.revision,canBuild:false,canPublish:false},
+    })).status(), 200)
     const { proveEssentialsPlacementPromotion } = await import('./essentials-placement-promotion.mjs')
-    await proveEssentialsPlacementPromotion({ owner, other:contoso, portalUrl, docker, until, containers, volumes, directory })
+    await proveEssentialsPlacementPromotion({ owner, reader, other:contoso, portalUrl, docker, until, containers, volumes, directory })
     break qualification
   }
   const operationsInspector = process.argv.includes('--operations-inspector')

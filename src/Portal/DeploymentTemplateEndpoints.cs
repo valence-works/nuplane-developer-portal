@@ -8,11 +8,11 @@ internal static partial class OciRuntimeEndpoints
 {
     private sealed record SelectTemplate(Guid Id, string Name, string? Version = null, string? ContractDigest = null);
 
-    private sealed record PlacementReview(ServicePlacement Placement, ServiceEnvironment Environment)
+    private sealed record PlacementReview(ServicePlacement Placement, ServiceEnvironment Environment, string ServiceName)
     {
         public Guid Slot => TemplatePlacement.SlotFor(Placement.Id);
         public bool CanReview => !Placement.Detached;
-        public TemplatePlacement Bind(string engine) => new(Placement.Id, Environment.Id, Placement.Revision, Environment.Revision, Environment.Name, engine);
+        public TemplatePlacement Bind(string engine) => new(Placement.Id, Environment.Id, Placement.Revision, Environment.Revision, Environment.Name, ServiceName, engine);
     }
 
     private static PlacementReview? PlacementContext(HttpContext http) => http.Items[typeof(PlacementReview)] as PlacementReview;
@@ -34,9 +34,11 @@ internal static partial class OciRuntimeEndpoints
         (from placement in db.ServicePlacements.AsNoTracking()
          join environment in db.ServiceEnvironments.AsNoTracking()
              on new { placement.OrganizationId, Id = placement.EnvironmentId } equals new { environment.OrganizationId, environment.Id }
+         join service in db.LogicalServices.AsNoTracking()
+             on new { placement.OrganizationId, Id = placement.ServiceId } equals new { service.OrganizationId, service.Id }
          where placement.OrganizationId == org && placement.Id == id && placement.ProjectId == null &&
              placement.HostedDeploymentId == null && placement.MonitoringExecutionId == null
-         select new PlacementReview(placement, environment)).SingleOrDefaultAsync(ct);
+         select new PlacementReview(placement, environment, service.Name)).SingleOrDefaultAsync(ct);
 
     private static async Task<IResult> TemplateDescriptorAsync(Guid org, string templateId, HttpContext http, LocalBerthClient runner, CancellationToken ct)
     {
@@ -57,7 +59,8 @@ internal static partial class OciRuntimeEndpoints
             Compatible = target?.Platform == a.Platform, ContractAvailable = target?.ContractDigest == template.ContractDigest,
             runner.Enabled, CanManage = BerthEndpoints.CanManage(http), VolumeName = template.VolumeName(org, RuntimeSlot(http)), binding.MountPath, binding.Database,
             binding.DatabasePath, binding.Recipe, binding.ReadinessPath, d.Settings.ContainerPort, d.Settings.AppPath, binding.StorageState,
-            Placement = scope?.Placement.Id, Environment = scope?.Environment.Name, TargetId = placement?.TargetId, SlotId = scope?.Slot,
+            Placement = scope?.Placement.Id, Environment = scope?.Environment.Name, ServiceName = scope?.ServiceName,
+            EngineId = target?.Engine, TargetId = placement?.TargetId, SlotId = scope?.Slot,
             CanLink = scope?.CanReview == true && http.Items[typeof(Membership)] is Membership { Role: MembershipRole.Owner },
             ScopedPlacement = scope is null ? null : new { scope.Placement.ServiceId, scope.Placement.EnvironmentId,
                 scope.Placement.Revision, scope.Placement.LocalLaunchId } });
@@ -67,6 +70,8 @@ internal static partial class OciRuntimeEndpoints
         OciRegistry registries, IDataProtectionProvider protection, CancellationToken ct)
     {
         if (DeploymentTemplates.ById(templateId) is not { } template || !runner.Enabled) return Results.NotFound();
+        var scope = PlacementContext(http);
+        if (scope is not null && !BerthEndpoints.CanManage(http)) return Results.StatusCode(403);
         var d = template.Definition;
         if (draft.Version != d.Version || draft.ContractDigest != template.ContractDigest)
         {
@@ -74,7 +79,6 @@ internal static partial class OciRuntimeEndpoints
             if (draft.Version is not null || draft.ContractDigest is not null || !DeploymentTemplates.AcceptsLegacyReview(template))
                 return Results.Conflict(new { error = "The template version or contract digest changed. Refresh the template and review it again." });
         }
-        var scope = PlacementContext(http);
         if (scope is { CanReview: false }) return Results.Conflict(new { error = "This placement is unavailable for new template deployments." });
         var slot = RuntimeSlot(http);
         var target = await runner.ReadAsync<TemplateTarget>(org, slot, $"templates/{templateId}", ct);

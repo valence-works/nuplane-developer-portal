@@ -120,9 +120,8 @@ internal static partial class OciRuntimeEndpoints
         catch (CryptographicException) { return Results.BadRequest(new { error = "The review expired or belongs to a different session. Review the image again." }); }
         var scope = PlacementContext(http);
         var reviewed = artifact.Template?.Placement;
-        if (scope is null ? reviewed is not null : !scope.CanReview || reviewed is null || reviewed != scope.Bind(reviewed.Engine) ||
-            scope.Environment.ExecutionTargetId is { } target && target != reviewed.Engine)
-            return Results.Conflict(new { error = "The reviewed placement or environment changed. Review the deployment again." });
+        if (scope?.Placement.Id != reviewed?.Id)
+            return Results.Conflict(new { error = "The review belongs to a different placement." });
         var slot = RuntimeSlot(http);
         var source = artifact.Template is null
             ? (await SourcesAsync(org, runner, db, config, ct)).FirstOrDefault(artifact.Matches)
@@ -131,15 +130,28 @@ internal static partial class OciRuntimeEndpoints
             : Results.BadRequest(new { error = "Use the reviewed deployment template settings." });
         if (!launch.IsValid()) return Results.BadRequest(new { error = "Provide a display name and either no endpoint or a valid port with a root-relative app path." });
         var image = artifact.Image + "@" + artifact.Digest;
-        if (await runner.ReadAsync<BerthLaunchRecord>(org, slot, $"launches/{input.Id:D}", ct) is { } saved)
-            return saved.IsLatest && saved.Run.Launch == launch && saved.Run.Image == image ? Results.Accepted(value: saved.Run) : Results.Conflict();
+        async Task<IResult?> FindExistingAsync() =>
+            await runner.ReadAsync<BerthLaunchRecord>(org, slot, $"launches/{input.Id:D}", ct) is not { } saved ? null
+                : saved.IsLatest && saved.Run.Launch == launch && saved.Run.Image == image ? Results.Accepted(value: saved.Run) : Results.Conflict();
+        if (await FindExistingAsync() is { } existing) return existing;
+        if (reviewed is not null && !MatchesPlacement(scope, reviewed)) return PlacementChanged();
         var access = await registries.OpenAsync(org, source, artifact.Repository, artifact.Digest, ct);
-        if (reviewed is not null &&
-            (await ReadPlacementAsync(db, org, reviewed.Id, ct) is not { CanReview: true } current || reviewed != current.Bind(reviewed.Engine)))
-            return Results.Conflict(new { error = "The reviewed placement or environment changed. Review the deployment again." });
-        return await runner.ForwardAsync<BerthRun>(org, slot, HttpMethod.Post, "", new BerthRequest(launch, image, access.PullToken),
+        Task<IResult> ForwardAsync() => runner.ForwardAsync<BerthRun>(org, slot, HttpMethod.Post, "", new BerthRequest(launch, image, access.PullToken),
             run => Results.Accepted(value: run), ct);
+        if (reviewed is null) return await ForwardAsync();
+        return await LocalPlacementRuntime.SerializeAsync(db, org, http, async () =>
+        {
+            if (await FindExistingAsync() is { } saved) return saved;
+            var current = await ReadPlacementAsync(db, org, reviewed.Id, ct);
+            return MatchesPlacement(current, reviewed) ? await ForwardAsync() : PlacementChanged();
+        }, ct, ownerOnly: false);
     }
+
+    private static bool MatchesPlacement(PlacementReview? scope, TemplatePlacement reviewed) =>
+        scope is { CanReview: true } && reviewed == scope.Bind(reviewed.Engine) &&
+        (scope.Environment.ExecutionTargetId is null || scope.Environment.ExecutionTargetId == reviewed.Engine);
+
+    private static IResult PlacementChanged() => Results.Conflict(new { error = "The reviewed placement or environment changed. Review the deployment again." });
 
     private static ITimeLimitedDataProtector Tickets(Guid org, HttpContext http, IDataProtectionProvider provider) =>
         provider.CreateProtector("packboat.external-oci.review.v2", org.ToString("N"), http.User.FindFirstValue(PortalFeature.IssuerClaim)!,

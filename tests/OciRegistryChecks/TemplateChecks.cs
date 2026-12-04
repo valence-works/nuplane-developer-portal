@@ -40,8 +40,8 @@ internal static class TemplateChecks
         Require(!DeploymentTemplates.AcceptsLegacyReview(essentials));
         Require(DeploymentTemplates.Resolve(essentials.Bind(org, Guid.NewGuid(), "New")) == essentials);
         var engine = Guid.NewGuid().ToString("D");
-        var development = new TemplatePlacement(Guid.NewGuid(), Guid.NewGuid(), 1, 1, "Development", engine);
-        var staging = new TemplatePlacement(Guid.NewGuid(), Guid.NewGuid(), 1, 1, "Staging", engine);
+        var development = new TemplatePlacement(Guid.NewGuid(), Guid.NewGuid(), 1, 1, "Development", "Essentials", engine);
+        var staging = new TemplatePlacement(Guid.NewGuid(), Guid.NewGuid(), 1, 1, "Staging", "Essentials", engine);
         var scoped = essentials.Bind(org, Guid.NewGuid(), "New", staging);
         Require(scoped.VolumeName != essentials.VolumeName(org) && scoped.VolumeName != essentials.Bind(org, Guid.NewGuid(), "New", development).VolumeName);
         Require(staging.TargetId != development.TargetId && staging.SlotId != staging.Id);

@@ -8,7 +8,7 @@ type Description = Omit<OrchardBinding, 'volumeId' | 'placement'> & {
   platform: string; targetPlatform: string | null; compatible: boolean; enabled: boolean; canManage: boolean
   containerPort: number; appPath: string; contractAvailable: boolean; contractDigest: string
   contract: { settings: { environment: Record<string, string> } }
-  placement?: string; environment?: string; targetId?: string
+  placement?: string; environment?: string; serviceName?: string; engineId?: string; targetId?: string
 }
 
 export function OrchardFacts({ binding, recorded = false }: { binding: OrchardBinding | Description; recorded?: boolean }) {
@@ -61,23 +61,32 @@ export function ApplicationTemplate({ template, base, token, canLaunch, launchin
     finally { setPending(false) }
   }
   const binding = draft?.review.template ?? detail
+  const reviewedPlacement = draft?.review.template?.placement
+  const environment = reviewedPlacement?.environmentName ?? detail?.environment
+  const reviewTitle = environment ? 'Review deployment to ' + environment : 'Review ' + application + ' deployment'
+  const confirmTitle = environment ? 'Confirm deployment to ' + environment : 'Confirm ' + application + ' deployment'
   const allowedStorage = detail?.storageState === 'New' || detail?.storageState === 'Retained'
-  return <Inspector title={draft ? 'Review ' + application + ' deployment' : title} eyebrow="Application template" className="harbor-inspector">
+  return <Inspector title={draft ? reviewTitle : title} eyebrow="Application template" className="harbor-inspector">
     {!detail && !error && <p role="status">Reading template and storage…</p>}
     {detail && binding && <>
       {draft ? <h3>{draft.name}</h3> : <label className="grid gap-1">Deployment name<input className="field" value={name}
         disabled={pending} onChange={event => setName(event.target.value)} maxLength={80}/></label>}
       <dl className="harbor-facts">
-        {detail.placement && <><dt>Environment</dt><dd>{draft?.review.template?.placement?.environmentName ?? detail.environment}</dd>
-          <dt>Placement target</dt><dd><code>{draft?.review.template?.placement?.targetId ?? detail.targetId}</code></dd></>}
+        {detail.placement && <>
+          <dt>Application</dt><dd>{reviewedPlacement?.serviceName ?? detail.serviceName}</dd>
+          <dt>Environment</dt><dd>{environment}</dd>
+          <dt>Template</dt><dd>{detail.name}</dd>
+          <dt>Execution target</dt><dd>Local Docker{(reviewedPlacement?.engine ?? detail.engineId) && <> · <code>{reviewedPlacement?.engine ?? detail.engineId}</code></>}</dd>
+          <dt>Placement target</dt><dd><code>{reviewedPlacement?.targetId ?? detail.targetId}</code></dd>
+        </>}
         <dt>Upstream image</dt><dd><code>{detail.registry}/{detail.repository}</code> · {detail.reference}</dd>
         <dt>Source index digest</dt><dd><code>{draft?.review.sourceDigest ?? detail.sourceDigest}</code></dd>
         <dt>Deployment digest</dt><dd><code>{draft?.review.digest ?? detail.digest}</code></dd>
         <dt>Image platform</dt><dd>{detail.platform}</dd>
-        <dt>Local target</dt><dd>{detail.targetPlatform ?? 'Unavailable'}</dd>
+        <dt>{detail.placement ? 'Execution target platform' : 'Local target'}</dt><dd>{detail.targetPlatform ?? 'Unavailable'}</dd>
         <dt>Endpoint</dt><dd>Loopback HTTP · {detail.containerPort}/tcp · <code>{detail.appPath}</code></dd>
         <OrchardFacts binding={binding}/>
-        {!orchard && <><dt>Host environment</dt><dd>{detail.contract.settings.environment.ASPNETCORE_ENVIRONMENT}</dd>
+        {!orchard && <><dt>Process profile</dt><dd>{detail.contract.settings.environment.ASPNETCORE_ENVIRONMENT}</dd>
           <dt>Template release</dt><dd>{detail.version}</dd></>}
         {draft && <><dt>Verification</dt><dd>{draft.review.verification} · external registry image</dd></>}
       </dl>
@@ -94,11 +103,11 @@ export function ApplicationTemplate({ template, base, token, canLaunch, launchin
       <div className="harbor-actions">
         {draft ? <>
           <button type="button" className="harbor-primary-action" disabled={!canLaunch || launching}
-            onClick={async () => { if (await onLaunch(draft)) onInspect() }}>Confirm {application} deployment</button>
+            onClick={async () => { if (await onLaunch(draft)) onInspect() }}>{confirmTitle}</button>
           <button type="button" disabled={launching} onClick={() => { setDraft(undefined); setRefresh(value => value + 1) }}>Edit inputs</button>
         </> : <button type="button" className="harbor-primary-action"
             disabled={!detail.enabled || !detail.compatible || !detail.contractAvailable || !detail.canManage || !allowedStorage || !canLaunch || !name.trim() || pending}
-            onClick={() => void review()}>{pending ? 'Resolving deployment…' : 'Review ' + application + ' deployment'}</button>}
+            onClick={() => void review()}>{pending ? 'Resolving deployment…' : reviewTitle}</button>}
       </div>
     </>}
     {error && <div role="alert" className="notice">{error} <button type="button" className="secondary" onClick={() => {setError(''); setRefresh(value => value + 1)}}>Refresh template</button></div>}
