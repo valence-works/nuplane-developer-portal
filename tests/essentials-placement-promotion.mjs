@@ -28,7 +28,19 @@ export async function proveEssentialsPlacementPromotion(fixture) {
   const put = async (path, data, status) => expect(await api.put(orgApi + '/system/' + path, { data, headers }), status)
   const context = await owner.context.browser().newContext()
   const page = await owner.context.newPage()
-  const snapshot = (name, fullPage = false) => page.screenshot({path:resolve(directory, name + '.png'), animations:'disabled', fullPage})
+  async function snapshot(name) {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await page.screenshot({path:resolve(directory, name + '.png'), animations:'disabled'})
+  }
+  async function snapshotMobilePage(name) {
+    const viewport = page.viewportSize()
+    const height = await page.evaluate(() => document.documentElement.scrollHeight)
+    await page.setViewportSize({width:viewport.width,height})
+    try {
+      await page.evaluate(() => window.scrollTo(0,0))
+      await snapshot(name)
+    } finally { await page.setViewportSize(viewport) }
+  }
 
   async function expect(response, status = 200) {
     assert.equal(response.status(), status, new URL(response.url()).pathname)
@@ -173,10 +185,10 @@ export async function proveEssentialsPlacementPromotion(fixture) {
     await page.setViewportSize({width:320,height:780})
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     await reviewHeading.scrollIntoViewIfNeeded()
-    await snapshot('essentials-staging-review-mobile',true)
+    await snapshotMobilePage('essentials-staging-review-mobile')
     await page.setViewportSize({width:1440,height:980})
     await page.evaluate(() => window.scrollTo(0,0))
-    await snapshot('essentials-staging-reviewed',true)
+    await snapshot('essentials-staging-reviewed')
     await confirmButton.focus()
     await confirmButton.press('Tab')
     assert.equal(await reviewed.getByRole('button',{name:'Edit inputs',exact:true}).evaluate(button => document.activeElement === button),true)
@@ -243,10 +255,10 @@ export async function proveEssentialsPlacementPromotion(fixture) {
     await verifySourceGuard()
     assert.equal((await api.post(root + '/berth',{headers,data:accepted})).status(),202)
     await page.evaluate(() => window.scrollTo(0,0))
-    await snapshot('essentials-staging-linked',true)
+    await snapshot('essentials-staging-linked')
     await page.setViewportSize({width:320,height:780})
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
-    await snapshot('essentials-staging-linked-mobile',true)
+    await snapshotMobilePage('essentials-staging-linked-mobile')
     await page.setViewportSize({width:1440,height:980})
     const launchLink = receiptPanel.getByRole('link',{name:accepted.id,exact:true})
     const launchHref = await launchLink.getAttribute('href')
@@ -262,6 +274,11 @@ export async function proveEssentialsPlacementPromotion(fixture) {
     await page.goBack()
     await launchLink.waitFor()
     assert.equal(new URL(page.url()).searchParams.get('launch'),null)
+    await receiptPanel.getByRole('button',{name:'View logs',exact:true}).press('Enter')
+    const logsTab = receiptPanel.getByRole('button',{name:'Logs',exact:true})
+    assert.equal(await logsTab.evaluate(button => button === document.activeElement),true)
+    await receiptPanel.getByRole('heading',{name:'Container output',exact:true}).waitFor()
+    await receiptPanel.getByRole('button',{name:'Overview',exact:true}).click()
     assert.equal(placed.localLaunchId, accepted.id)
     assert.equal(placed.environmentId, stage)
     const direct = await get(orgApi + '/system/direct-source?placement=' + placement)

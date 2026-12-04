@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { request } from '../api'
 import { berthReserved, useLocalBerth } from '../builds/WorkshopCargo'
 import { EntityIcon, Inspector, StatusBadge } from '../design/Primitives'
@@ -19,6 +19,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
 }) {
   const run = runtime.state?.run
   const [tab, setTab] = useState<Tab>('Overview')
+  const logsTab = useRef<HTMLButtonElement>(null)
   const [localLaunch, setLocalLaunch] = useState<string>()
   const [removingId, setRemovingId] = useState<string>()
   const removing = Boolean(run && removingId === run.launch.id)
@@ -89,6 +90,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
     {placement?.actions}
     <nav className="harbor-tabs" aria-label={placement ? 'Deployment details' : 'Berth details'}>
       {(['Overview','Logs','Config','History'] as const).map(item => <button key={item} type="button" aria-current={showTab === item ? 'page' : undefined}
+        ref={placement && item === 'Logs' ? logsTab : undefined}
         disabled={item === 'Logs' && !logsAvailable} onClick={() => selectTab(item)}>{item}</button>)}
     </nav>
     {runtime.error && <p className="harbor-feedback" role="alert">{runtime.error}{run && ' Showing the last known observation.'}</p>}
@@ -137,7 +139,10 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
       {!showHistory && run?.error && <JournalLink href={historyHref?.(run.launch.id)} onOpen={() => openHistory(run.launch.id)}>View launch record</JournalLink>}
       {!showHistory && vacant && onBrowseCargo && <button className="harbor-primary-action" type="button" onClick={onBrowseCargo}>Browse Cargo Yard</button>}
       {!showHistory && endpoint && <a className="harbor-primary-action" href={endpoint} target="_blank" rel="noreferrer">Open app <span aria-hidden="true">↗</span></a>}
-      {!showHistory && logsAvailable && showTab !== 'Logs' && <button type="button" onClick={() => setTab('Logs')}>View logs</button>}
+      {!showHistory && logsAvailable && showTab !== 'Logs' && <button type="button" onClick={() => {
+        setTab('Logs')
+        logsTab.current?.focus()
+      }}>View logs</button>}
       {!showHistory && live && run && runtime.state?.canManage && <>
         {running && <button type="button" disabled={!canAct} onClick={() => void runtime.stop(run.launch.id)}>Stop container</button>}
         {restartable && <button type="button" disabled={!canAct} onClick={() => void runtime.restart(run.launch.id)}>{run.status === 'Created' ? 'Start container' : 'Restart container'}</button>}
