@@ -22,6 +22,8 @@ public sealed record MonitoringPlan(int Version, Guid Organization, Guid Environ
     public MonitoringSecretReference[] SecretReferences => [];
 }
 public sealed record ActionObservation(string State, string? ProviderId = null, string? Detail = null);
+public sealed record BoundEndpointObservation(string State, DateTimeOffset? ObservedAt = null, int? HttpStatus = null,
+    string? MonitorReceipt = null, string? RelayReceipt = null);
 public sealed record AvailabilityObservation(string State, DateTimeOffset? ObservedAt, int? HttpStatus, string? Connection = null, string? ProviderId = null);
 
 public sealed record RelayConnectionObservation(string State, string? RelayId = null, string? NetworkReceipt = null, DateTime? ReconnectedUtc = null);
@@ -30,6 +32,8 @@ public static class MonitoringContract
 {
     public const string KumaId = "uptime-kuma";
     public const string HistoryId = "http-history";
+    public const string BindingHistoryVersion = "2.0.0";
+    public static readonly TimeSpan BindingSampleLifetime = TimeSpan.FromSeconds(45);
     public static KumaCheck KumaSettings(Guid monitor) =>
         new("Packboat " + monitor.ToString("N")[..12], "Packboat deployment " + monitor.ToString("D"),
             "http://127.0.0.1:9081/probe", "GET", 20, 0, 0, "200-299");
@@ -45,11 +49,16 @@ public static class MonitoringContract
     }
 
     private static readonly byte[] Manifest = Resource("http-history-v1.json");
+    private static readonly byte[] BindingHistoryManifest = Resource("http-history-v2.json");
     private static readonly byte[] KumaManifest = Resource("uptime-kuma-v1.json");
     public static readonly string KumaBridge = Encoding.UTF8.GetString(Resource("http-binding.py"));
     public static readonly string KumaObservation = Encoding.UTF8.GetString(Resource("kuma-observation.cjs"));
     public static readonly string Relay = Encoding.UTF8.GetString(Resource("endpoint-relay.py"));
     public static readonly string Monitor = Encoding.UTF8.GetString(Resource("http-history.py"));
+    public static readonly string BindingRelay = Encoding.UTF8.GetString(Resource("endpoint-relay-v2.py"));
+    public static readonly string BindingMonitor = Encoding.UTF8.GetString(Resource("http-history-v2.py"));
+
+    public static bool HasBindingSamples(ComponentRelease release) => release.Id == HistoryId && release.Version == BindingHistoryVersion;
     public static string Fingerprint<T>(T value) => "sha256:" + Convert.ToHexStringLower(
         SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, PortalJson.Options)));
     public static Guid Identity(params string[] parts) => new(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(parts)).AsSpan(0, 16));
@@ -57,20 +66,26 @@ public static class MonitoringContract
     public static Guid MonitorIdentity(int version, Guid organization, Guid environment, Guid application, ComponentRelease release, ReviewedEndpoint endpoint)
     {
         string[] scope = [organization.ToString(), environment.ToString(), application.ToString(), endpoint.Path, release.Id];
-        return version == 1 ? Identity(scope) : Identity([.. scope, endpoint.Launch.ToString(), endpoint.RuntimeRevision]);
+        if (version == 1) return Identity(scope);
+        string[] instance = [.. scope, endpoint.Launch.ToString(), endpoint.RuntimeRevision];
+        return HasBindingSamples(release) ? Identity([.. instance, release.Version]) : Identity(instance);
     }
 
-    public static ComponentRelease? Release(string platform, string id = HistoryId)
+    public static ComponentRelease? Release(string platform, string id = HistoryId, string? version = null)
     {
         if (id is not (HistoryId or KumaId)) return null;
-        var manifest = id == KumaId ? KumaManifest : Manifest;
+        var bound = id == HistoryId && (version == null || version == BindingHistoryVersion);
+        var manifest = id == KumaId ? KumaManifest : bound ? BindingHistoryManifest : Manifest;
         using var json = JsonDocument.Parse(manifest);
         var root = json.RootElement;
+        var releaseVersion = root.GetProperty("version").GetString()!;
+        if (version != null && version != releaseVersion) return null;
         if (!root.GetProperty("images").TryGetProperty(platform, out var image)) return null;
         var fingerprint = id == KumaId
-            ? Fingerprint(new { Manifest = Convert.ToBase64String(manifest), Relay, KumaBridge, KumaObservation, HelperImage = Release(platform)!.Image, Settings = KumaSettings(Guid.Empty), Actions = Actions(id) })
+            ? Fingerprint(new { Manifest = Convert.ToBase64String(manifest), Relay, KumaBridge, KumaObservation, HelperImage = Release(platform, HistoryId, "1.0.0")!.Image, Settings = KumaSettings(Guid.Empty), Actions = Actions(id) })
+            : bound ? Fingerprint(new { Manifest = Convert.ToBase64String(manifest), BindingRelay, BindingMonitor })
             : Fingerprint(new { Manifest = Convert.ToBase64String(manifest), Relay, Monitor });
-        return new(root.GetProperty("id").GetString()!, root.GetProperty("version").GetString()!,
+        return new(root.GetProperty("id").GetString()!, releaseVersion,
             fingerprint, root.GetProperty("artifact").GetString() + "@" + image.GetString());
     }
 

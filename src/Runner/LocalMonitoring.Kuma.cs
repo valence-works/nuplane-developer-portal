@@ -18,7 +18,7 @@ internal sealed partial class LocalMonitoring
 
     private static string ResourceImage(MonitoringPlan plan, string key) =>
         plan.DashboardCheck != null && key is ("bridge" or "connect")
-            ? MonitoringContract.Release(plan.Target.Platform)!.Image : plan.Template.Image;
+            ? MonitoringContract.Release(plan.Target.Platform, MonitoringContract.HistoryId, "1.0.0")!.Image : plan.Template.Image;
 
     private static bool HasMount(JsonElement container, string name, string destination, bool writable) =>
         container.GetProperty("Mounts").EnumerateArray().Any(mount => mount.GetProperty("Type").GetString() == "volume" &&

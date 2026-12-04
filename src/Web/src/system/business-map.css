@@ -89,3 +89,7 @@
   .pb-shell:has(.bm-page[data-layered],.cs-page[data-layered]) .pb-masthead { flex-wrap:wrap;gap:6px 14px;padding-block:8px; }
   .pb-shell:has(.bm-page[data-layered],.cs-page[data-layered]) .pb-primary-nav { order:3;width:100%;flex-wrap:wrap; }
 }
+
+.bm-observed a { color:var(--pb-teal);text-decoration:underline; }
+.bm-observed-state { display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:var(--pb-muted);font-size:.875rem; }
+.bm-node .bm-observed-state { color:var(--pb-warning);font-size:.76rem; }

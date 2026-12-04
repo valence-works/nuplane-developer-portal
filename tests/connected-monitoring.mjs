@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { readFile, unlink, writeFile } from 'node:fs/promises'
 import { assertBindingResourcesSurvived, inspectMonitoringBinding, watchMonitoringCreates } from './monitoring-binding-proof.mjs'
 
-export async function proveMonitoring({ owner, developer, outsider, portalUrl, project, berthApi, publication, port, docker, directory, until, direct, restartWorker, signInOwner }) {
+export async function proveMonitoring({ owner, developer, outsider, portalUrl, project, berthApi, publication, port, docker, directory, until, direct, restartWorker, signInOwner, observationGate }) {
   const org = project.organizationId
   const root = portalUrl + '/api/orgs/' + org + '/system'
   const headers = actor => ({ 'X-CSRF': actor.csrfToken })
@@ -142,6 +142,7 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     assert.equal(gated.steps.find(s => s.id === 'connect').attempts,0)
     assert.equal(gated.relay,null)
     assert.equal(gated.firstRetainedSample.status,503)
+    assert.equal((await developer.context.request.get(root + '/monitoring/environments/' + environment + '/observations/' + reviewed.plan.monitor)).status(),404)
     assert.equal(readNetworks(),originalNetwork)
     await expect(await post(owner,berthApi + '/' + launch + '/stop'),202)
     await until(async () => (await get(berthApi)).run.status === 'Stopped','Application remained running')
@@ -269,12 +270,24 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     await page.getByRole('link',{name:'View monitoring deployment'}).click()
     await page.getByRole('heading',{name:'Action receipts'}).waitFor()
     assert.equal(new URL(page.url()).searchParams.get('execution'),current.id)
+    const projection = await (await import('./placement-observation-browser.mjs')).verifyPlacementObservation({
+      organization:org, environment, application, portalUrl, developer, outsider, owner, run, success,
+      docker, directory, until, observationGate, authority:headers(owner),
+    })
     await expect(await post(owner,berthApi + '/' + launch + '/stop'),202)
     await until(async () => (await get(execution)).availability?.state === 'Down','Expected monitor to outlive its observed application',60000)
     assert.equal((await get(execution)).status,'Succeeded')
+    await projection.confirmExpectedStop()
     const reconnection = await (await import('./monitoring-reconnection.mjs')).proveSameApplicationReconnection({
       get, execution, success, run, docker, until, capture, page,
-      startSame: async () => expect(await post(owner,berthApi + '/' + launch + '/restart'),202),
+      startSame: async () => projection.verifyReconnect(async () => {
+        await expect(await post(owner,berthApi + '/' + launch + '/restart'),202)
+        await until(async () => {
+          const receipt = await get(execution)
+          return receipt.connectionState === 'Bound' && receipt.lastReconnection
+        },'Expected a verified new relay attachment',120000)
+      }),
+      beforeReplacement: () => projection.verifyLateReply(),
       stopAndRemove: async () => {
         await expect(await post(owner,berthApi + '/' + launch + '/stop'),202)
         await until(async () => (await get(berthApi)).run.status === 'Stopped','Application remained running')
@@ -290,6 +303,7 @@ export async function proveMonitoring({ owner, developer, outsider, portalUrl, p
     })
     const {id,created,startedAt} = before.monitor
     const sample = before.firstRetainedSample
+    await writeFile(resolve(directory,'monitoring-placement-observation.json'),JSON.stringify(projection.proof,null,2))
     await writeFile(resolve(directory,'monitoring-receipt.json'),JSON.stringify({reconnection,id:success.id,fingerprint:success.fingerprint,
       plan:success.plan,steps:success.steps,availability:success.availability,reconciledMonitor:[id,created,startedAt].join(' '),
       preservedSample:[sample.id,sample.observed,sample.status]},null,2))
