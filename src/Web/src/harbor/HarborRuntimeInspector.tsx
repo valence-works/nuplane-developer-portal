@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { request } from '../api'
 import { berthReserved, useLocalBerth } from '../builds/WorkshopCargo'
 import { EntityIcon, Inspector, StatusBadge } from '../design/Primitives'
 import { OrchardFacts } from '../runtime/OrchardTemplate'
+import { PlacementDeploymentHeader } from '../runtime/PlacementDeploymentHeader'
 import { BerthHistory, JournalLink } from './BerthHistory'
 import { phaseLabels, type BerthObservation } from './BerthArtwork'
 
@@ -10,13 +11,15 @@ export type HarborRuntime = ReturnType<typeof useLocalBerth>
 type Tab = 'Overview' | 'Logs' | 'Config' | 'History'
 
 export function HarborRuntimeInspector({ base, projectName, runtime, observed, onWorkshop, organizationRuntime = false,
-  launchId, historyOpen, onHistory, historyHref, historyScope, onBrowseCargo, berthTitle }: {
+  launchId, historyOpen, onHistory, historyHref, historyScope, onBrowseCargo, placement }: {
   base: string; projectName: string; runtime: HarborRuntime; observed?: BerthObservation; onWorkshop?: () => void; organizationRuntime?: boolean
   launchId?: string; historyOpen?: boolean; onHistory?: (launchId?: string, open?: boolean) => void
-  historyHref?: (launchId?: string) => string; historyScope?: string; onBrowseCargo?: () => void; berthTitle?: string
+  historyHref?: (launchId?: string) => string; historyScope?: string; onBrowseCargo?: () => void
+  placement?: { environment?: string; application?: string; actions?: ReactNode }
 }) {
   const run = runtime.state?.run
   const [tab, setTab] = useState<Tab>('Overview')
+  const logsTab = useRef<HTMLButtonElement>(null)
   const [localLaunch, setLocalLaunch] = useState<string>()
   const [removingId, setRemovingId] = useState<string>()
   const removing = Boolean(run && removingId === run.launch.id)
@@ -24,7 +27,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
   const live = Boolean(runtime.state?.enabled && !runtime.error)
   const vacant = live && observed?.occupied === false && !berthReserved(run)
   const phase = observed?.phase
-  const status = phase ? phaseLabels[phase] : 'Connecting'
+  const status = placement && phase === 'empty' ? 'No active deployment' : phase ? phaseLabels[phase] : 'Connecting'
   const running = live && run?.status === 'Running'
   const readiness = running && run.health ? run.health : undefined
   const logsAvailable = Boolean(live && run?.containerId)
@@ -70,19 +73,24 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
     return () => { abort.abort(); clearTimeout(timer) }
   }, [showTab, logUrl, running])
 
-  return <Inspector title={berthTitle ?? (organizationRuntime ? 'Organization Berth' : 'Service Berth')} eyebrow="Container runtime" className={showHistory ? 'harbor-inspector harbor-history-inspector' : 'harbor-inspector'}>
-    <p className="harbor-project-name"><EntityIcon kind={organizationRuntime ? 'organization' : 'project'} size={22}/>{projectName}</p>
+  const template = run?.launch.source?.template
+  const reviewedDestination = template?.placement
+  const environment = placement?.environment ?? reviewedDestination?.environmentName
+  const content = <>
+    {!placement && <p className="harbor-project-name"><EntityIcon kind={organizationRuntime ? 'organization' : 'project'} size={22}/>{projectName}</p>}
     {run?.launch.name && !vacant && !showHistory && <h3>{run.launch.name}</h3>}
     <div className="harbor-badges">
-      {showHistory && <span>Current Berth</span>}
+      {showHistory && <span>{placement ? 'Current deployment' : 'Current Berth'}</span>}
       <StatusBadge tone={phase === 'running' ? 'success' : phase === 'failed' || phase === 'dead' ? 'error' : phase === 'unavailable' || phase === 'unknown' ? 'warning' : 'neutral'}>{status}</StatusBadge>
-      {running && run.launch.source?.template && <StatusBadge tone={run.readiness === 'Healthy' ? 'success' : run.readiness === 'Unhealthy' ? 'warning' : 'neutral'}>{berthTitle ? 'Application HTTP readiness' : 'HTTP probe'} · {run.readiness ?? 'Unknown'}</StatusBadge>}
-      {running && (readiness || !run.launch.source?.template) && <StatusBadge tone={readiness === 'healthy' ? 'success' : readiness === 'unhealthy' ? 'error' : 'neutral'}>
-        {readiness ? `${berthTitle ? 'Container health' : 'Health'}: ${readiness}` : 'Readiness unknown'}
+      {running && template && <StatusBadge tone={run.readiness === 'Healthy' ? 'success' : run.readiness === 'Unhealthy' ? 'warning' : 'neutral'}>{placement ? 'Application HTTP readiness' : 'HTTP probe'} · {run.readiness ?? 'Unknown'}</StatusBadge>}
+      {running && (placement || readiness || !template) && <StatusBadge tone={readiness === 'healthy' ? 'success' : readiness === 'unhealthy' ? 'error' : 'neutral'}>
+        {placement ? 'Container health: ' + (readiness ?? 'Unknown') : readiness ? 'Health: ' + readiness : 'Readiness unknown'}
       </StatusBadge>}
     </div>
-    <nav className="harbor-tabs" aria-label="Berth details">
+    {placement?.actions}
+    <nav className="harbor-tabs" aria-label={placement ? 'Deployment details' : 'Berth details'}>
       {(['Overview','Logs','Config','History'] as const).map(item => <button key={item} type="button" aria-current={showTab === item ? 'page' : undefined}
+        ref={placement && item === 'Logs' ? logsTab : undefined}
         disabled={item === 'Logs' && !logsAvailable} onClick={() => selectTab(item)}>{item}</button>)}
     </nav>
     {runtime.error && <p className="harbor-feedback" role="alert">{runtime.error}{run && ' Showing the last known observation.'}</p>}
@@ -113,16 +121,28 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
         {digest && !vacant && <><dt>Digest</dt><dd><details><summary>{digest.slice(0, 20)}…</summary><code>{digest}</code></details></dd></>}
         {run?.launch.source && !vacant && <><dt>Provenance</dt><dd>External registry image</dd><dt>Verification</dt><dd>{run.launch.source.verification}</dd></>}
         <dt>Target</dt><dd>Local Docker</dd>
+        {placement && run && !vacant && <>
+          {reviewedDestination && <>
+            <dt>Physical engine</dt><dd><code>{reviewedDestination.engine}</code></dd>
+            <dt>Placement target</dt><dd><code>{reviewedDestination.targetId}</code></dd>
+          </>}
+          {run.launch.source && <><dt>Image platform</dt><dd>{run.launch.source.platform}</dd></>}
+          {template && <><dt>Docker volume</dt><dd><code>{template.volumeName}</code> · {template.storageState} at review</dd></>}
+          <dt>Launch ID</dt><dd><JournalLink href={historyHref?.(run.launch.id)} onOpen={() => openHistory(run.launch.id)}><code>{run.launch.id}</code></JournalLink></dd>
+        </>}
         {runtime.error && runtime.state?.enabled && <><dt>Last known occupancy</dt><dd>{run?.containerId ? 'Container retained' : 'No container recorded'}</dd>
           {run && <><dt>Last observed state</dt><dd>{run.status}</dd></>}</>}
         <dt>Endpoint</dt><dd>{endpoint ? <code>{endpoint.slice('http://'.length)}</code> : 'No observed endpoint'}</dd>
-        {vacant && <><dt>Occupancy</dt><dd>The pad is vacant.</dd></>}
+        {vacant && !placement && <><dt>Occupancy</dt><dd>The pad is vacant.</dd></>}
       </dl>}
     <div className="harbor-actions">
       {!showHistory && run?.error && <JournalLink href={historyHref?.(run.launch.id)} onOpen={() => openHistory(run.launch.id)}>View launch record</JournalLink>}
       {!showHistory && vacant && onBrowseCargo && <button className="harbor-primary-action" type="button" onClick={onBrowseCargo}>Browse Cargo Yard</button>}
       {!showHistory && endpoint && <a className="harbor-primary-action" href={endpoint} target="_blank" rel="noreferrer">Open app <span aria-hidden="true">↗</span></a>}
-      {!showHistory && logsAvailable && showTab !== 'Logs' && <button type="button" onClick={() => setTab('Logs')}>View logs</button>}
+      {!showHistory && logsAvailable && showTab !== 'Logs' && <button type="button" onClick={() => {
+        setTab('Logs')
+        logsTab.current?.focus()
+      }}>View logs</button>}
       {!showHistory && live && run && runtime.state?.canManage && <>
         {running && <button type="button" disabled={!canAct} onClick={() => void runtime.stop(run.launch.id)}>Stop container</button>}
         {restartable && <button type="button" disabled={!canAct} onClick={() => void runtime.restart(run.launch.id)}>{run.status === 'Created' ? 'Start container' : 'Restart container'}</button>}
@@ -133,5 +153,12 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
       </>}
       {onWorkshop && <button className="harbor-workbench-link" type="button" onClick={onWorkshop}>Open Release Workshop <span aria-hidden="true">↗</span></button>}
     </div>
-  </Inspector>
+  </>
+  if (placement) return <section className="pb-panel placement-deployment-panel" aria-label="Placement deployment receipt">
+    <PlacementDeploymentHeader title={environment ? environment + ' placement' : 'Placement deployment'}
+      name={placement.application ?? reviewedDestination?.serviceName} step={showHistory ? 'history' : 'receipt'} recordId={launchId}/>
+    {content}
+  </section>
+  return <Inspector title={organizationRuntime ? 'Organization Berth' : 'Service Berth'} eyebrow="Container runtime"
+    className={showHistory ? 'harbor-inspector harbor-history-inspector' : 'harbor-inspector'}>{content}</Inspector>
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { request } from '../api'
 import { Inspector } from '../design/Primitives'
+import { PlacementDeploymentHeader } from './PlacementDeploymentHeader'
 import type { ExternalLaunch, ImageReview, OrchardBinding } from './registryImage'
 
 type Description = Omit<OrchardBinding, 'volumeId' | 'placement'> & {
@@ -14,18 +15,24 @@ type Description = Omit<OrchardBinding, 'volumeId' | 'placement'> & {
 export function OrchardFacts({ binding, recorded = false }: { binding: OrchardBinding | Description; recorded?: boolean }) {
   return <>
     {binding.contractDigest && <><dt>Template contract</dt><dd><code>{binding.contractDigest}</code></dd></>}
+    <StorageFacts binding={binding} recorded={recorded}/>
+    <dt>HTTP probe</dt><dd><code>{binding.readinessPath}</code></dd>
+  </>
+}
+
+function StorageFacts({ binding, recorded = false }: { binding: OrchardBinding | Description; recorded?: boolean }) {
+  return <>
     <dt>Docker volume</dt><dd><code>{binding.volumeName}</code></dd>
     <dt>{recorded ? 'Storage at review' : 'Storage status'}</dt><dd>{binding.storageState}</dd>
     <dt>Mounted at</dt><dd><code>{binding.mountPath}</code></dd>
     {binding.database && <><dt>Database</dt><dd>{binding.database} · <code>{binding.databasePath}</code></dd></>}
     {binding.recipe && <><dt>Setup recipe</dt><dd>{binding.recipe}</dd></>}
-    <dt>HTTP probe</dt><dd><code>{binding.readinessPath}</code></dd>
   </>
 }
 
-export function ApplicationTemplate({ template, base, token, canLaunch, launching, launchError, onLaunch, onInspect }: {
+export function ApplicationTemplate({ template, base, token, canLaunch, launching, launchError, onLaunch, onInspect, workbench = false }: {
   template: 'orchard-core' | 'elsa-essentials-development'; base: string; token: string; canLaunch: boolean; launching: boolean; launchError: string
-  onLaunch: (input: ExternalLaunch) => Promise<boolean>; onInspect: () => void
+  onLaunch: (input: ExternalLaunch) => Promise<boolean>; onInspect: () => void; workbench?: boolean
 }) {
   const orchard = template === 'orchard-core'
   const title = orchard ? 'Orchard Core CMS' : 'Elsa Essentials Development'
@@ -67,22 +74,66 @@ export function ApplicationTemplate({ template, base, token, canLaunch, launchin
   const reviewTitle = environment ? 'Review deployment to ' + environment : 'Review ' + application + ' deployment'
   const confirmTitle = environment ? 'Confirm deployment to ' + environment : 'Confirm ' + application + ' deployment'
   const allowedStorage = detail?.storageState === 'New' || detail?.storageState === 'Retained'
-  return <Inspector title={draft ? reviewTitle : title} eyebrow="Application template" className="harbor-inspector">
+  const service = reviewedPlacement?.serviceName ?? detail?.serviceName
+  const engine = reviewedPlacement?.engine ?? detail?.engineId
+  const target = reviewedPlacement?.targetId ?? detail?.targetId
+  const deploymentDigest = draft?.review.digest ?? detail?.digest
+  const sourceDigest = draft?.review.sourceDigest ?? detail?.sourceDigest
+  const storageEffect = binding?.storageState === 'Retained' ? 'The replacement will reuse this volume and its site data.' :
+    orchard ? 'The first launch opens Orchard setup. The template supplies SQLite and the Blog recipe.' :
+    'The first launch creates a local SQLite volume for workflow and identity data.'
+  const content = <>
     {!detail && !error && <p role="status">Reading template and storage…</p>}
     {detail && binding && <>
       {draft ? <h3>{draft.name}</h3> : <label className="grid gap-1">Deployment name<input className="field" value={name}
         disabled={pending} onChange={event => setName(event.target.value)} maxLength={80}/></label>}
+      {workbench ? <>
+        <div className="placement-deployment-facts">
+          <section aria-label="Destination"><h2>Destination</h2><dl className="harbor-facts">
+            <dt>Application</dt><dd>{service ?? 'Unavailable'}</dd>
+            <dt>Environment</dt><dd>{environment ?? 'Unavailable'}</dd>
+            <dt>Physical target</dt><dd>Local Docker{engine && <> · <code>{engine}</code></>}</dd>
+            <dt>Target platform</dt><dd>{detail.targetPlatform ?? 'Unavailable'}</dd>
+            <dt>Placement target</dt><dd>{target ? <code>{target}</code> : 'Unavailable'}</dd>
+          </dl></section>
+          <section aria-label="Artifact"><h2>Artifact</h2><dl className="harbor-facts">
+            <dt>Template</dt><dd>{detail.name} · {detail.version}</dd>
+            <dt>Upstream image</dt><dd><code>{detail.registry}/{detail.repository}</code></dd>
+            <dt>Image platform</dt><dd>{draft?.review.platform ?? detail.platform}</dd>
+            <dt>Deployment digest</dt><dd><code>{deploymentDigest}</code></dd>
+            {draft && <><dt>Verification</dt><dd>{draft.review.verification} · external registry image</dd></>}
+          </dl></section>
+          <section aria-label="Storage and bindings"><h2>Storage and bindings</h2>
+            <dl className="harbor-facts"><StorageFacts binding={binding}/></dl>
+            <p>{storageEffect} Removing the container retains its named volume.</p>
+          </section>
+          <section aria-label="Readiness"><h2>Readiness</h2><dl className="harbor-facts">
+            <dt>Platform compatibility</dt><dd>{!detail.targetPlatform ? 'Unavailable' : detail.compatible ? 'Compatible' : 'Incompatible'}</dd>
+            <dt>Endpoint</dt><dd>Loopback HTTP · {detail.containerPort}/tcp · <code>{detail.appPath}</code></dd>
+            <dt>HTTP probe</dt><dd><code>{binding.readinessPath}</code></dd>
+            {!orchard && <><dt>Process profile</dt><dd>{detail.contract.settings.environment.ASPNETCORE_ENVIRONMENT}</dd></>}
+          </dl></section>
+        </div>
+        <details className="placement-deployment-technical">
+          <summary>Source and template details</summary>
+          <dl className="harbor-facts">
+            <dt>Selected reference</dt><dd><code>{draft?.review.reference ?? detail.reference}</code></dd>
+            <dt>Source index digest</dt><dd><code>{sourceDigest}</code></dd>
+            {binding.contractDigest && <><dt>Template contract</dt><dd><code>{binding.contractDigest}</code></dd></>}
+          </dl>
+        </details>
+      </> : <>
       <dl className="harbor-facts">
         {detail.placement && <>
-          <dt>Application</dt><dd>{reviewedPlacement?.serviceName ?? detail.serviceName}</dd>
+          <dt>Application</dt><dd>{service}</dd>
           <dt>Environment</dt><dd>{environment}</dd>
           <dt>Template</dt><dd>{detail.name}</dd>
-          <dt>Execution target</dt><dd>Local Docker{(reviewedPlacement?.engine ?? detail.engineId) && <> · <code>{reviewedPlacement?.engine ?? detail.engineId}</code></>}</dd>
-          <dt>Placement target</dt><dd><code>{reviewedPlacement?.targetId ?? detail.targetId}</code></dd>
+          <dt>Execution target</dt><dd>Local Docker{engine && <> · <code>{engine}</code></>}</dd>
+          <dt>Placement target</dt><dd><code>{target}</code></dd>
         </>}
         <dt>Upstream image</dt><dd><code>{detail.registry}/{detail.repository}</code> · {detail.reference}</dd>
-        <dt>Source index digest</dt><dd><code>{draft?.review.sourceDigest ?? detail.sourceDigest}</code></dd>
-        <dt>Deployment digest</dt><dd><code>{draft?.review.digest ?? detail.digest}</code></dd>
+        <dt>Source index digest</dt><dd><code>{sourceDigest}</code></dd>
+        <dt>Deployment digest</dt><dd><code>{deploymentDigest}</code></dd>
         <dt>Image platform</dt><dd>{detail.platform}</dd>
         <dt>{detail.placement ? 'Execution target platform' : 'Local target'}</dt><dd>{detail.targetPlatform ?? 'Unavailable'}</dd>
         <dt>Endpoint</dt><dd>Loopback HTTP · {detail.containerPort}/tcp · <code>{detail.appPath}</code></dd>
@@ -91,9 +142,8 @@ export function ApplicationTemplate({ template, base, token, canLaunch, launchin
           <dt>Template release</dt><dd>{detail.version}</dd></>}
         {draft && <><dt>Verification</dt><dd>{draft.review.verification} · external registry image</dd></>}
       </dl>
-      <p>{binding.storageState === 'Retained' ? 'The replacement will reuse this volume and its site data.' :
-        orchard ? 'The first launch opens Orchard setup. The template supplies SQLite and the Blog recipe.' :
-        'The first launch creates a local SQLite volume for workflow and identity data.'} Removing the container retains its named volume.</p>
+      <p>{storageEffect} Removing the container retains its named volume.</p>
+      </>}
       {!detail.enabled ? <p role="status">This template is unavailable on the configured target.</p> :
         !detail.targetPlatform ? <p role="status">The configured local target is unavailable.</p> :
         !detail.compatible ? <p role="status">This image requires {detail.platform}. The selected target reports {detail.targetPlatform ?? 'an unknown platform'}.</p> :
@@ -113,6 +163,13 @@ export function ApplicationTemplate({ template, base, token, canLaunch, launchin
     </>}
     {error && <div role="alert" className="notice">{error} <button type="button" className="secondary" onClick={() => {setError(''); setRefresh(value => value + 1)}}>Refresh template</button></div>}
     {draft && draft.id === confirmationId && launchError && <p role="alert" className="notice">{launchError}</p>}
-    <div className="harbor-actions"><button type="button" disabled={launching} onClick={onInspect}>Inspect Berth</button></div>
-  </Inspector>
+    {workbench && launching && <p role="status">Submitting the reviewed deployment…</p>}
+    <div className="harbor-actions"><button type="button" disabled={launching} onClick={onInspect}>{workbench ? 'Back to placement deployment' : 'Inspect Berth'}</button></div>
+  </>
+  if (workbench) return <section className="pb-panel placement-deployment-panel" aria-label="Placement deployment review">
+    <PlacementDeploymentHeader title={draft ? reviewTitle : environment ? 'Prepare deployment to ' + environment : title}
+      step={draft ? 'review' : 'inputs'}/>
+    {content}
+  </section>
+  return <Inspector title={draft ? reviewTitle : title} eyebrow="Application template" className="harbor-inspector">{content}</Inspector>
 }

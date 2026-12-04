@@ -9,6 +9,7 @@ import { DistrictMap, scales, type MapSite } from '../harbor/district/DistrictMa
 import { buildDistrict } from '../harbor/district/scene'
 import { observeBerth } from '../harbor/observeBerth'
 import { ApplicationTemplate } from './OrchardTemplate'
+import { PlacementDeploymentHeader } from './PlacementDeploymentHeader'
 import { RegistryImageReview } from './RegistryImageReview'
 import type { RuntimeSources } from './registryImage'
 import '../harbor/district/district.css'
@@ -20,7 +21,7 @@ const placement = scene.facilities.find(facility => facility.id === 'berth-0')!
 const origin = { x: 0, y: 0 }
 const essentials = 'elsa-essentials-development'
 type ScopedDeployment = {
-  environment: string; targetId: string; canLink: boolean
+  environment: string; serviceName: string; targetId: string; canLink: boolean
   scopedPlacement: { serviceId: string; environmentId: string; revision: number; localLaunchId: string | null }
 }
 
@@ -104,7 +105,7 @@ export default function OrganizationBerth({ organization, subject, token, route,
   }
   const observation = observeBerth(runtime.state, Boolean(runtime.error))
   const status = observation ? phaseLabels[observation.phase] : 'Connecting'
-  const berth = scope ? 'Placement Berth' : sources?.berth ?? 'Organization Berth'
+  const berth = sources?.berth ?? 'Organization Berth'
   const sites = useMemo<MapSite[]>(() => sources?.enabled ? [{ placement, title: berth, label: berth + ' · ' + status, description: status }] : [], [sources?.enabled, berth, status])
   function inspectBerth() {
     setReviewing(false)
@@ -116,40 +117,50 @@ export default function OrganizationBerth({ organization, subject, token, route,
   function historyRoute(launch?: string, open = true): WorkspaceLocation {
     return { view: 'deployments', organization: organization.id, runtimePlacement: scope, harbor: open ? { launch, berthTab: 'history' } : undefined }
   }
-  return <section className="harbor-content" aria-label="Organization deployments">
-    <section className="harbor-map" aria-label="Organization deployment harbor">
+  const placementActions = scope && <>
+    <div className="harbor-actions">
+      {binding && canLaunch && !legacyLaunch && <WorkspaceLink className="harbor-primary-action" route={{...route,template:essentials}} navigate={navigate}>Review Essentials template</WorkspaceLink>}
+      {legacyLaunch && <WorkspaceLink route={{view:'deployments', organization:organization.id,
+        harbor:{launch:legacyLaunch,berthTab:'history'}}} navigate={navigate}>Inspect recorded organization launch</WorkspaceLink>}
+      {binding?.canLink && run?.status === 'Running' && binding.scopedPlacement.localLaunchId !== launched &&
+        <button type="button" className="harbor-primary-action" onClick={() => void linkPlacement()} disabled={linking}>{linking ? 'Linking deployment…' : 'Link deployment to placement'}</button>}
+      {binding?.scopedPlacement.localLaunchId === launched && launched && <span className="pb-status" data-tone="success" role="status">Deployment linked</span>}
+      {bindingError && <button type="button" onClick={() => setBindingRefresh(value => value + 1)}>Refresh placement</button>}
+    </div>
+    {linkError && <p className="notice" role="alert">{linkError}</p>}
+    {bindingError && <p className="notice" role="alert">{bindingError}</p>}
+  </>
+  const unavailable = error || !sources || !sources.enabled
+  const sourceNotice = error ? <><p role="alert">{error}</p><button className="secondary" onClick={() => setRetry(retry + 1)}>Retry</button></>
+    : !sources ? <p role="status">Loading deployment target…</p>
+    : <EmptyState icon="target" title="No deployment target available">A trusted local Docker target is required to deploy a registry image.</EmptyState>
+  return <section className={scope ? 'placement-deployment' : 'harbor-content'} aria-label="Organization deployments">
+    {!scope && <section className="harbor-map" aria-label="Organization deployment harbor">
       <DistrictMap scene={scene} sites={sites} selected={sites[0]} observed={observation} zoom={scales[zoomIndex]}
         labels pan={pan} onPan={setPan} onSelect={inspectBerth}/>
       <div className="harbor-map-tools">
-        {!scope && <WorkspaceLink route={{view:'deployment-preview',organization:organization.id}} navigate={navigate}>Preview monitoring</WorkspaceLink>}
-        {!scope && sources?.enabled && sources.canManage &&
+        <WorkspaceLink route={{view:'deployment-preview',organization:organization.id}} navigate={navigate}>Preview monitoring</WorkspaceLink>
+        {sources?.enabled && sources.canManage &&
         <button type="button" onClick={() => { if (route.template) navigate({view:'deployments', organization:organization.id}); setReviewing(true) }}>Deploy a registry image</button>}
-        {scope && !route.template && binding && canLaunch && !legacyLaunch && <WorkspaceLink route={{...route,template:essentials}} navigate={navigate}>Review Essentials template</WorkspaceLink>}
-        {scope && !route.template && legacyLaunch && <WorkspaceLink route={{view:'deployments', organization:organization.id,
-          harbor:{launch:legacyLaunch,berthTab:'history'}}} navigate={navigate}>Inspect recorded organization launch</WorkspaceLink>}
-        {scope && !route.template && binding?.canLink && run?.status === 'Running' && binding.scopedPlacement.localLaunchId !== launched &&
-          <button type="button" onClick={() => void linkPlacement()} disabled={linking}>Link deployment to placement</button>}
-        {scope && !route.template && binding?.scopedPlacement.localLaunchId === launched && launched && <span role="status">Deployment linked</span>}
-        {scope && !route.template && linkError && <p role="alert">{linkError}</p>}
-        {scope && !route.template && bindingError && <><p role="alert">{bindingError}</p>
-          <button type="button" onClick={() => setBindingRefresh(value => value + 1)}>Refresh placement</button></>}
       </div>
       <div className="harbor-zoom" aria-label="Map zoom">
         <button aria-label="Zoom out" disabled={!zoomIndex} onClick={() => magnify(zoomIndex - 1)}>−</button>
         <button aria-label="Recenter map at 100%" onClick={() => magnify(1)}>{scales[zoomIndex]}%</button>
         <button aria-label="Zoom in" disabled={zoomIndex === scales.length - 1} onClick={() => magnify(zoomIndex + 1)}>+</button>
       </div>
-    </section>
-    {route.template ? <ApplicationTemplate key={route.template} template={route.template} base={base} token={token} canLaunch={Boolean(runtime.state?.enabled && runtime.state.canManage && !runtime.error && !berthReserved(runtime.state.run))}
+    </section>}
+    {route.template ? <ApplicationTemplate key={route.template} template={route.template} base={base} token={token} workbench={Boolean(scope)}
+          canLaunch={Boolean(runtime.state?.enabled && runtime.state.canManage && !runtime.error && !berthReserved(runtime.state.run))}
           launching={runtime.busy} launchError={runtime.actionError} onLaunch={runtime.launch} onInspect={inspectBerth}/>
-      : error ? <Inspector title="Registry sources"><p role="alert">{error}</p><button className="secondary" onClick={() => setRetry(retry + 1)}>Retry</button></Inspector>
-      : !sources ? <Inspector title="Organization Berth"><p role="status">Loading deployment target…</p></Inspector>
-      : !sources.enabled ? <Inspector title="Organization deployments"><EmptyState icon="target" title="No deployment target available">A trusted local Docker target is required to deploy a registry image.</EmptyState></Inspector>
-      : reviewing ? <RegistryImageReview base={base} token={token} sources={sources} launching={runtime.busy}
+      : unavailable ? scope ? <div className="pb-panel">
+          <PlacementDeploymentHeader title="Placement deployment" step="receipt"/>{sourceNotice}
+        </div> : <Inspector title={error ? 'Registry sources' : !sources ? 'Organization Berth' : 'Organization deployments'}>{sourceNotice}</Inspector>
+      : reviewing && sources ? <RegistryImageReview base={base} token={token} sources={sources} launching={runtime.busy}
           canLaunch={canLaunch} launchError={runtime.actionError} onLaunch={runtime.launch} onInspect={() => setReviewing(false)}/>
       : <HarborRuntimeInspector historyScope={subject ? JSON.stringify([subject, organization.id, scope ?? 'organization-berth']) : undefined}
           launchId={route.harbor?.launch} historyOpen={route.harbor?.berthTab === 'history' || Boolean(route.harbor?.launch)}
-          onHistory={(id, open = true) => navigate(historyRoute(id, open))} historyHref={id => workspaceHref(historyRoute(id))} organizationRuntime berthTitle={scope ? (binding?.environment ? binding.environment + ' placement' : berth) : undefined}
+          onHistory={(id, open = true) => navigate(historyRoute(id, open))} historyHref={id => workspaceHref(historyRoute(id))} organizationRuntime
+          placement={scope ? { environment: binding?.environment, application: binding?.serviceName, actions: placementActions } : undefined}
           projectName={organization.name} base={base} runtime={runtime} observed={observation}/>}
   </section>
 }
