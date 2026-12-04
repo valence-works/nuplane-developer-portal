@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Workbench placement deployment review · implementation review
+
+A signed-in owner opened Elsa Essentials Staging from **Environments**, reviewed the exact image and target, checked the new Docker volume and probe, and confirmed with the keyboard. Workbench shows those facts in the main content area with small entity icons. The receipt separates application HTTP readiness, Docker container health and the explicit placement link. The owner reopened the exact launch record after reload and returned to the placement receipt with Back. The controlled proof also checked read-only access, cancellation, stale review, retry after a failed link and the 320px layout. [Signed-in desktop and mobile captures](../reviews/workbench-placement-deployment/README.md#signed-in-implementation-evidence) · [Open #64](https://github.com/valence-works/packboat/issues/64)
+
 ## Placement-attributed HTTP observations · implementation review
 
 The layered map follows the monitored HTTP relationship to its exact environment placement and approved execution. A controlled Docker run showed HTTP 200, then an attributed 503 on the same path, then recovery. The map localized the impact to the HTTP dependency. The signed-in proof kept expected stop, stale, unavailable and unknown separate, including a retained sample from an earlier relay generation and a late provider reply after the monitor placement was detached. [Architecture and evidence](../reviews/layered-environment-map/placement-observation-review.md#signed-in-controlled-evidence) · [Open #64](https://github.com/valence-works/packboat/issues/64)
