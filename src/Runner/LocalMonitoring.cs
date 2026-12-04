@@ -16,6 +16,11 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
         group.MapPost("/monitoring/connections/relay/{mode}", (Guid org, Guid project, string mode, MonitoringPlan plan, LocalMonitoring local, CancellationToken ct) =>
             !Valid(org, project, plan) || plan.ReconnectionPolicy != MonitoringContract.SameInstanceReconnect || mode is not ("inspect" or "advance")
                 ? Task.FromResult(Results.BadRequest() as IResult) : local.RelayConnectionAsync(plan, mode == "advance", ct));
+        group.MapPost("/monitoring/placement-observation", async (Guid org, Guid project, MonitoringPlan plan, LocalMonitoring local, CancellationToken ct) =>
+        {
+            if (!Valid(org, project, plan)) return Results.BadRequest();
+            return Results.Ok(await local.BoundSampleAsync(plan, ct));
+        });
         group.MapPost("/monitoring/availability", async (Guid org, Guid project, MonitoringPlan plan, LocalMonitoring local, CancellationToken ct) =>
         {
             if (!Valid(org, project, plan)) return Results.BadRequest();
@@ -45,7 +50,8 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
         ((plan.Version == 1 && plan.ReconnectionPolicy == null) || (plan.Version == 2 && plan.ReconnectionPolicy == MonitoringContract.SameInstanceReconnect)) &&
         plan.Organization == org && plan.Endpoint.Slot == slot && plan.Application != Guid.Empty && plan.Environment != Guid.Empty &&
         plan.Monitor == MonitoringContract.MonitorIdentity(plan.Version, org, plan.Environment, plan.Application, plan.Template, plan.Endpoint) &&
-        plan.Template == MonitoringContract.Release(plan.Target.Platform, plan.Template.Id) &&
+        plan.Template == MonitoringContract.Release(plan.Target.Platform, plan.Template.Id, plan.Template.Version) &&
+        (plan.Version != 1 || !MonitoringContract.HasBindingSamples(plan.Template)) &&
         (plan.Template.Id == MonitoringContract.KumaId ? plan.Version == 2 && plan.DashboardCheck == MonitoringContract.KumaSettings(plan.Monitor)
             : plan.DashboardCheck == null) && MonitoringContract.StaticPath(plan.Endpoint.Path);
 
@@ -103,6 +109,10 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
         if (p.DashboardCheck != null && key is ("bridge" or "connect") &&
             !HasMount(item, Name(p, "binding"), "/binding", writable: key == "connect"))
             return new("Conflict", Detail: "The private Kuma connection changed.");
+        if (MonitoringContract.HasBindingSamples(p.Template) && key is ("monitor" or "connect") &&
+            (!HasMount(item, Name(p, "binding"), "/binding", writable: key == "connect") ||
+             key == "monitor" && !HasMount(item, Name(p, "history"), "/history", writable: true)))
+            return new("Conflict", Detail: "The reviewed HTTP observation volumes changed.");
         return item.GetProperty("State").GetProperty("Status").GetString() switch {
             "running" => new("Succeeded", receipt), "created" => new("Created", receipt),
             "exited" when reconnecting => new("Stopped", receipt),
@@ -181,7 +191,10 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
                     network,
                     "--mount", $"type=volume,source={Name(p, "binding")},target=/binding,volume-nocopy" + (app ? "" : ",readonly")]);
                 if (!app && !bridge) args.AddRange(["--mount", $"type=volume,source={Name(p, "history")},target=/history,volume-nocopy"]);
-                var program = app ? MonitoringContract.Relay : bridge ? MonitoringContract.KumaBridge : MonitoringContract.Monitor;
+                var boundSamples = MonitoringContract.HasBindingSamples(p.Template);
+                if (app && boundSamples) args.AddRange(["--tmpfs", "/run/packboat:rw,noexec,nosuid,nodev"]);
+                var program = app ? boundSamples ? MonitoringContract.BindingRelay : MonitoringContract.Relay
+                    : bridge ? MonitoringContract.KumaBridge : boundSamples ? MonitoringContract.BindingMonitor : MonitoringContract.Monitor;
                 args.AddRange([ResourceImage(p, key), "python", "-IBuc", program]);
                 if (app) args.AddRange([p.Endpoint.Port.ToString(System.Globalization.CultureInfo.InvariantCulture), p.Endpoint.Path]);
             }

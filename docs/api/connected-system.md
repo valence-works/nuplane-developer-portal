@@ -66,6 +66,12 @@ The Uptime Kuma plan includes a versioned `dashboardCheck` and a read-only `chec
 
 The producer’s v1 format accepts the qualified images, provider IDs, specific route, retained volumes, table counts and four ordered heartbeat phases. Validation rejects unknown fields and oversized data. The organization is part of the persisted key. Opening a record does not contact the Docker target. [Validation and persistence](../../src/Portal/ConnectedServiceRunEndpoints.cs) · [Permission and replay checks](../../tests/connected-service-runs.mjs)
 
+## Read an attributed HTTP relationship
+
+`GET /api/orgs/{org}/system/monitoring/environments/{environment}/observations/{monitor}` reads the exact monitoring placement and its application in the authorized environment. The response identifies the environment, application placement, monitor placement, and monitoring execution. Its state is **Responding**, **Degraded**, **ExpectedStop**, **Stale**, **Unknown**, or **Unavailable**. A supported observation includes its UTC source time, with an HTTP status when an attributed sample exists. Access to the organization and both placed resources is required.
+
+An HTTP history monitor 2.0.0 records the relay process's generation on each sampled response. The runner verifies the same active binding around the sample read, and the portal rechecks placement and approval after the runner replies. Connection failures before a relay responds lack provenance. A previous generation's samples remain in the execution's retained history. A planned stop is reported from the exact local application lifecycle. An HTTP assessment describes that directed relationship. [Architecture and review](../reviews/layered-environment-map/placement-observation-review.md)
+
 ## Inspect an observed heartbeat
 
 Members can read `GET /api/orgs/{org}/system/connected-service-runs/{runId}/impact`. It returns the run ID, completion time and ordered events. Each event identifies its Kuma heartbeat, observed time, optional independent check time, operating intent, freshness, Blog readiness and reason for the severity. The three service findings and the directed HTTP and database findings each carry a severity and an explanation. Selection uses the heartbeat ID within the run. The server derives every event from the immutable receipt at read time.

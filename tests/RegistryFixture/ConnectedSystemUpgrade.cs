@@ -50,7 +50,7 @@ internal static class ConnectedSystemUpgrade
                     ApplicationName = "Portal", EnvironmentName = "Staging", PlacementRevision = 3, ServiceRevision = 2,
                     Project = project, ProjectRevision = 0, Target = new ExecutionTarget("LocalDocker", "legacy-target", "linux/amd64"),
                     Endpoint = new ReviewedEndpoint(project, Guid.NewGuid(), "original-container", "original-digest", 80, "/"),
-                    Template = MonitoringContract.Release("linux/amd64"), Monitor = Guid.NewGuid(), Retention = "Retain history",
+                    Template = MonitoringContract.Release("linux/amd64", MonitoringContract.HistoryId, "1.0.0"), Monitor = Guid.NewGuid(), Retention = "Retain history",
                     Actions = MonitoringContract.Actions(), SecretReferences = Array.Empty<MonitoringSecretReference>()
                 };
                 var planBytes = PortalJson.Encode(legacyPlan);

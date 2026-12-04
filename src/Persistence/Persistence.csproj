@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><AssemblyName>Nuplane.Portal.Persistence</AssemblyName></PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Templates/monitoring/*.json;Templates/monitoring/endpoint-relay.py;Templates/monitoring/http-history.py;Templates/monitoring/http-binding.py;Templates/monitoring/kuma-observation.cjs" LogicalName="Monitoring.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Templates/monitoring/*.json;Templates/monitoring/endpoint-relay*.py;Templates/monitoring/http-history*.py;Templates/monitoring/http-binding.py;Templates/monitoring/kuma-observation.cjs" LogicalName="Monitoring.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Templates/*.json" LogicalName="Templates.%(Filename)%(Extension)" />
     <PackageReference Include="Azure.Identity" />
     <PackageReference Include="Azure.Storage.Blobs" />

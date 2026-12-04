@@ -1,6 +1,6 @@
 # Attribute an endpoint observation to an environment placement
 
-**Proposed for Architect review.** Source and existing evidence reviewed at `0ed520fd6befac1e1ecfd3dd02a726cc3121c854`. The operator starts at a configured environment, follows an observed HTTP relationship to its application placement, and opens the exact monitoring execution for the source and time of the observation. [#64](https://github.com/valence-works/packboat/issues/64) · [Approved v5 design](https://packboat-environment-design-study.sfmskywalker.chatgpt.site/) · [Merged layered map](https://github.com/valence-works/packboat/pull/99)
+**Architect approved the bounded endpoint projection.** Source and existing evidence reviewed at `0ed520fd6befac1e1ecfd3dd02a726cc3121c854`. The operator starts at a configured environment, follows an observed HTTP relationship to its application placement, and opens the exact monitoring execution for the source and time of the observation. [#64](https://github.com/valence-works/packboat/issues/64) · [Approved v5 design](https://packboat-environment-design-study.sfmskywalker.chatgpt.site/) · [Merged layered map](https://github.com/valence-works/packboat/pull/99)
 
 ## Decision requested
 
@@ -45,3 +45,24 @@ The operator keeps the existing environment, placement selection and shared insp
 Use the existing controlled Docker fixture, including its deliberate failed binding and same-instance recovery, when the shared runtime window is free. Reopen the environment, visible placement and exact execution as an authorized member. Prove one real attributed HTTP response and one degraded HTTP relationship after a completed binding. Hold a provider reply across reassignment or reconnection to verify that an old sample cannot illuminate the replacement. Verify the setup-time 503, stale sample, unavailable source and exact intentional stop stay distinct. Keep any unsupported direct health unknown and confirm that the archived Orchard drill remains unchanged.
 
 Use one separate environment with no qualifying observation to exercise isolation, along with a denied or hidden placement. Record source time, execution ID, affected graph edge, selected placement and screenshots at desktop and 320px. Verify keyboard scope, bookmark return, pause, OS reduced motion and zero inspection writes. Run both provider lanes on the reviewed head. This evidence qualifies the bounded #64 read. [#67 has its own architecture evidence gate](https://github.com/valence-works/packboat/issues/67).
+
+
+## Implementation review
+
+The versioned **HTTP history monitor 2.0.0** records an identifier returned by the relay with each response. This identifies the relay process that served it, including a response received late after a reconnect. The runner reads the current identifier through the exact verified container's private tmpfs before and after the sample read. A socket failure before the relay responds leaves the row's binding empty. The execution can still show that sample in its retained history. Existing approved monitor releases and their storage keep their original fingerprints and behavior.
+
+The new organization-scoped read accepts the selected environment and monitor placement. It resolves both visible placements, the exact approved execution and the completed monitor and relay receipts, then rechecks the placement, execution and approval after the asynchronous runner read. The layered map shows the result on its selected HTTP relationship and links to the existing execution review. The dependency label, source and UTC time stay visible with animation paused. Direct runtime health and environment health have their own evidence boundary.
+
+## Signed-in controlled evidence
+
+A signed-in developer opened the **Monitoring staging** application placement and verified the responding endpoint. The fixture suspended the reviewed process inside the running application container. The bound relay recorded HTTP 503 on that relationship. Resuming the same process produced a new HTTP 200. The map and execution link used the same placement and environment throughout.
+
+| View | Result |
+| --- | --- |
+| [Desktop responding](placement-observation/responding.jpg) | The exact application placement and HTTP 200, with the source and UTC time |
+| [Desktop degraded](placement-observation/degraded.jpg) | The 503 marks the HTTP dependency in the observation and the map's Observes relationship |
+| [320px degraded with reduced motion](placement-observation/compact.jpg) | Static labels and source time remain visible, and the inspector stacks below the graph |
+
+The [observation receipt](placement-observation/observation.json) records the attributable 200 and 503, recovery, unavailable source, a sample aging in flight, stale evidence, the expected stop and the reconnect boundary. The test suspends sampling through the relay restart so the old generation remains in the history. The read stays unknown until the new relay supplies a sample. A separate held successful reply ends in 404 when the monitor placement is detached before the response reaches the Portal. The existing reassignment fixture also checks the projected state after moving the application.
+
+The [signed-in test](../../../tests/placement-observation-browser.mjs) verifies keyboard entry to the exact execution, return to its bookmark, pause across reload, OS reduced motion, tenant and environment scope, reflow and zero inspection writes. Run `node tests/slice.mjs Sqlite --monitoring` from a built checkout, or use the existing full First slice matrix for both database providers.

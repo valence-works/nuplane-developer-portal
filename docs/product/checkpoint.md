@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Placement-attributed HTTP observations · implementation review
+
+The layered map follows the monitored HTTP relationship to its exact environment placement and approved execution. A controlled Docker run showed HTTP 200, then an attributed 503 on the same path, then recovery. The map localized the impact to the HTTP dependency. The signed-in proof kept expected stop, stale, unavailable and unknown separate, including a retained sample from an earlier relay generation and a late provider reply after the monitor placement was detached. [Architecture and evidence](../reviews/layered-environment-map/placement-observation-review.md#signed-in-controlled-evidence) · [Open #64](https://github.com/valence-works/packboat/issues/64)
+
 ## Layered Business Map · implementation review
 
 A signed-in developer opened the optional **Layered map**, selected Staging and followed an explicit relationship to a service placement. Switching to an environment without a placement kept the logical service selected. From **Deployment evidence**, the developer opened an organization-level historical recording and returned to the original placement. In the archived Orchard drill, heartbeat #6 identifies a direct Critical Orchard failure, a Degraded HTTP dependency, Reporting Kuma and Unknown PostgreSQL. The map shows the source and UTC time. Planned stop and recovery remain distinct. A manual toggle and operating-system reduced motion leave the status text and static cues visible. [Architecture review and screenshots](../reviews/layered-environment-map/README.md) · [Open design issue #64](https://github.com/valence-works/packboat/issues/64)
