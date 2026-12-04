@@ -1,0 +1,288 @@
+{
+  "status": "passed",
+  "qualification": "Authored-content transfer with target-local publication",
+  "logicalService": "1c4cc39f-28cf-4363-a2a9-b229b5d8962c",
+  "source": {
+    "elsaCommit": "fefd8d8089cd97a017ffaf44d22137ab04bd6e71",
+    "packboatMain": "7e1821ef473eca0f244497093523643a85db7d1b",
+    "packboatReviewedHead": "926e8990a50567ce6d80db6e06d352c5bf2297bc",
+    "image": {
+      "registry": "docker.io",
+      "repository": "elsaworkflows/elsa-essentials-host",
+      "platform": "linux/arm64",
+      "indexDigest": "sha256:652998012d4bc3031c919b15b992a384d2c9d5749bbf2e11e81c413f243f9158",
+      "manifestDigest": "sha256:0d956dacb587801f42293eb9274ddc377e3cbf47d58a8035ad48b31b39054b40"
+    }
+  },
+  "fixtureOrganization": "118a0ff7-eed6-415e-ab0b-49672a0193ff",
+  "payload": {
+    "file": "authored-workflow.json",
+    "bytes": 524,
+    "sha256": "sha256:e4319615c764e4a668dd8e215840253264c77ce2ada52dba5f0f00ea097f1444",
+    "exportedAt": "2026-12-04T23:05:53.664Z",
+    "exportedPath": "/design/workflows/versions/15j4yGk10nV",
+    "semanticVersion": "1.0.0",
+    "sourcePublication": {
+      "definitionId": "15j4yGg5vTI",
+      "versionId": "15j4yGk10nV",
+      "publicationId": "publication-15j4yHfX0hH",
+      "sourceReferenceId": "activation-ref:publication-15j4yHfX0hH",
+      "artifactId": "artifact-18e8fb4a47aa",
+      "artifactHash": "sha256:18e8fb4a47aaad7567fe7d8b3db873dd693abb051da1720183cd7976fdb1eefe",
+      "artifactVersion": "1.0.0",
+      "activatedAt": "2026-12-04T23:05:37.4627067+00:00"
+    }
+  },
+  "environments": {
+    "development": {
+      "label": "Development",
+      "environment": "bc29e882-98dc-4005-8fab-1a59c9bf58b8",
+      "placement": "97b3ebb4-01bd-4240-b8a8-411d997e2a35",
+      "placementRevision": 2,
+      "slot": "00000000-0000-0000-0000-000000000000",
+      "target": "9680f121-3f0c-df94-ff43-026f4f155643",
+      "physicalEngine": "9680f121-3f0c-df94-ff43-026f4f155643",
+      "volume": "c8b34de2-cba9-4bb3-88fd-63ed4d9786ba",
+      "volumeName": "packboat-118a0ff7eed6415eab0b49672a0193ff-elsa-essentials-development-data",
+      "containerId": "eef07abc0ce31abf303e4691b207091fa972036ad4090f280f5b30ddbcfe823b",
+      "launch": "35bf98ba-3124-45b0-b3b1-50d8266ff8b4",
+      "config": {
+        "id": "elsa-essentials-development",
+        "release": "4.0.0-preview.3221",
+        "contractDigest": "sha256:aab9c417ccfb2ec5d8145e75647887069ced891a378c3541a745823be34dff82",
+        "reviewedEnvironment": "Development",
+        "processEnvironment": "Development",
+        "values": {
+          "ASPNETCORE_ENVIRONMENT": "Development",
+          "ConnectionStrings__Elsa": "Data Source=/app/data/elsa-essentials.db",
+          "CShells__Shells__default__Features__FoundationIdentityOpenIddict__ConnectionString": "Data Source=/app/data/identity.db"
+        }
+      },
+      "readiness": {
+        "path": "/health/ready",
+        "httpStatus": 200,
+        "observedAt": "2026-12-04T23:05:51.859Z",
+        "status": "ready",
+        "shells": [
+          {
+            "name": "default",
+            "state": "Active",
+            "active": true,
+            "generation": 1
+          }
+        ]
+      },
+      "publication": {
+        "definitionId": "15j4yGg5vTI",
+        "versionId": "15j4yGk10nV",
+        "publicationId": "publication-15j4yHfX0hH",
+        "sourceReferenceId": "activation-ref:publication-15j4yHfX0hH",
+        "artifactId": "artifact-18e8fb4a47aa",
+        "artifactHash": "sha256:18e8fb4a47aaad7567fe7d8b3db873dd693abb051da1720183cd7976fdb1eefe",
+        "artifactVersion": "1.0.0",
+        "activatedAt": "2026-12-04T23:05:37.4627067+00:00"
+      },
+      "originalExecution": {
+        "activityVersion": "actver_Zz2GR_ButnzOG9yZssdm7nEdu79hGcRDXLUxilQVMqE",
+        "version": "15j4yGk10nV",
+        "artifactId": "artifact-18e8fb4a47aa",
+        "execution": "5CD244EA3002E3EC437E1854CECD0A83F7BA48B5FBD64934C5E2DA9AC2E70C55",
+        "status": "Completed",
+        "output": "packboat-essentials-bfb22435-acc6-43e3-8e48-32a6d9269610",
+        "unauthenticatedStatus": 401
+      },
+      "afterStagingBeforeProduction": {
+        "retainedPriorExecution": {
+          "id": "5CD244EA3002E3EC437E1854CECD0A83F7BA48B5FBD64934C5E2DA9AC2E70C55",
+          "state": "Completed"
+        },
+        "freshExecution": {
+          "requestedAt": "2026-12-04T23:06:09.378Z",
+          "observedAt": "2026-12-04T23:06:09.995Z",
+          "id": "D86376595F97EA8014EFA1DCA8A5F90DC1246E27660EEB7920D24EC1CD6DC1F2",
+          "state": "Completed",
+          "expectedOutput": "packboat-essentials-bfb22435-acc6-43e3-8e48-32a6d9269610",
+          "actualOutput": "packboat-essentials-bfb22435-acc6-43e3-8e48-32a6d9269610",
+          "incidentCount": 0
+        }
+      },
+      "afterProduction": {
+        "retainedPriorExecution": {
+          "id": "5CD244EA3002E3EC437E1854CECD0A83F7BA48B5FBD64934C5E2DA9AC2E70C55",
+          "state": "Completed"
+        },
+        "freshExecution": {
+          "requestedAt": "2026-12-04T23:06:26.627Z",
+          "observedAt": "2026-12-04T23:06:26.938Z",
+          "id": "F4AF03DDB518FB95B3607494B7263C38D8040253F5A29BC9734C357994D7CBD1",
+          "state": "Completed",
+          "expectedOutput": "packboat-essentials-bfb22435-acc6-43e3-8e48-32a6d9269610",
+          "actualOutput": "packboat-essentials-bfb22435-acc6-43e3-8e48-32a6d9269610",
+          "incidentCount": 0
+        }
+      }
+    },
+    "staging": {
+      "label": "Staging",
+      "environment": "c3f7de9c-4f40-4661-9e1a-83f45e7e4071",
+      "placement": "a1c88de3-0753-42bd-94a2-0378186bbb16",
+      "placementRevision": 2,
+      "slot": "ea03e3da-c026-3381-4dca-160c6ad9ff90",
+      "target": "3805bcfc-914d-121a-4946-dcb6b8654528",
+      "physicalEngine": "9680f121-3f0c-df94-ff43-026f4f155643",
+      "volume": "c03f06db-176d-4fb8-a664-0075371b02ca",
+      "volumeName": "packboat-118a0ff7eed6415eab0b49672a0193ff-ea03e3dac02633814dca160c6ad9ff90-elsa-essentials-development-data",
+      "containerId": "ce16bef37295e014edc8d6031b02ecfb0dd983044c1884fa25f90ac32758622e",
+      "launch": "c195e9f4-68a8-4d81-95a5-b0dad7acb0fc",
+      "environmentCreatedObservedAt": "2026-12-04T23:05:53.667Z",
+      "confirmedAt": "2026-12-04T23:05:57.194Z",
+      "config": {
+        "id": "elsa-essentials-development",
+        "release": "4.0.0-preview.3221",
+        "contractDigest": "sha256:aab9c417ccfb2ec5d8145e75647887069ced891a378c3541a745823be34dff82",
+        "reviewedEnvironment": "Staging",
+        "processEnvironment": "Development",
+        "environmentRevision": 1,
+        "values": {
+          "ASPNETCORE_ENVIRONMENT": "Development",
+          "ConnectionStrings__Elsa": "Data Source=/app/data/elsa-essentials.db",
+          "CShells__Shells__default__Features__FoundationIdentityOpenIddict__ConnectionString": "Data Source=/app/data/identity.db"
+        }
+      },
+      "readiness": {
+        "path": "/health/ready",
+        "httpStatus": 200,
+        "observedAt": "2026-12-04T23:06:06.735Z",
+        "status": "ready",
+        "shells": [
+          {
+            "name": "default",
+            "state": "Active",
+            "active": true,
+            "generation": 1
+          }
+        ]
+      },
+      "publication": {
+        "definitionId": "15j50Zq79PQ",
+        "versionId": "15j50ZsDQ5m",
+        "publicationId": "publication-15j50ajAXrJ",
+        "sourceReferenceId": "activation-ref:publication-15j50ajAXrJ",
+        "artifactId": "artifact-18e8fb4a47aa",
+        "artifactHash": "sha256:18e8fb4a47aaad7567fe7d8b3db873dd693abb051da1720183cd7976fdb1eefe",
+        "artifactVersion": "1.0.0",
+        "activatedAt": "2026-12-04T23:06:08.589422+00:00"
+      },
+      "transfer": {
+        "exportedSourceVersion": "15j4yGk10nV",
+        "payloadSha256": "sha256:e4319615c764e4a668dd8e215840253264c77ce2ada52dba5f0f00ea097f1444",
+        "bytes": 524,
+        "transferredAt": "2026-12-04T23:06:08.012Z",
+        "importPath": "/design/workflows/definitions/submit",
+        "publishPath": "/publishing/workflows/15j50ZsDQ5m/publish"
+      },
+      "semanticVersion": "1.0.0",
+      "execution": {
+        "requestedAt": "2026-12-04T23:06:08.628Z",
+        "observedAt": "2026-12-04T23:06:09.270Z",
+        "id": "5132C7A1F763F2F9DCFAED9C04EBAD52F2908AEF9E0EC7C6A3ADD1FC6771A820",
+        "state": "Completed",
+        "expectedOutput": "packboat-essentials-bfb22435-acc6-43e3-8e48-32a6d9269610",
+        "actualOutput": "packboat-essentials-bfb22435-acc6-43e3-8e48-32a6d9269610",
+        "incidentCount": 0
+      },
+      "afterProduction": {
+        "retainedPriorExecution": {
+          "id": "5132C7A1F763F2F9DCFAED9C04EBAD52F2908AEF9E0EC7C6A3ADD1FC6771A820",
+          "state": "Completed"
+        },
+        "freshExecution": {
+          "requestedAt": "2026-12-04T23:06:27.073Z",
+          "observedAt": "2026-12-04T23:06:28.159Z",
+          "id": "C3AE61EB782A8231429D7438600D8C2D7EAB5BDE87C670A9BAFA80F869C68165",
+          "state": "Completed",
+          "expectedOutput": "packboat-essentials-bfb22435-acc6-43e3-8e48-32a6d9269610",
+          "actualOutput": "packboat-essentials-bfb22435-acc6-43e3-8e48-32a6d9269610",
+          "incidentCount": 0
+        }
+      }
+    },
+    "productionLabel": {
+      "deploymentRequestedAt": "2026-12-04T23:06:09.995Z",
+      "label": "Production",
+      "environment": "36848dff-822d-4fec-b8a1-630494185d84",
+      "placement": "7be73648-c208-4ea4-bb23-218e896578e7",
+      "placementRevision": 2,
+      "slot": "26879fd1-8b0f-acfa-0f12-a4f5a1f188ef",
+      "target": "09d1c345-dcff-7fd0-3fa5-4fe1aedc7b1d",
+      "physicalEngine": "9680f121-3f0c-df94-ff43-026f4f155643",
+      "volume": "c26c2d24-1717-4690-9f26-2aef751fe5e8",
+      "volumeName": "packboat-118a0ff7eed6415eab0b49672a0193ff-26879fd18b0facfa0f12a4f5a1f188ef-elsa-essentials-development-data",
+      "containerId": "d60c173474b3bf2bd57e97e5aa287ace45dd4bb6f2bb00ceae6540b3bebd1a79",
+      "launch": "b8ce7ccc-6f7a-4e6c-80e5-ed30d2ef84b5",
+      "environmentCreatedObservedAt": "2026-12-04T23:06:09.998Z",
+      "confirmedAt": "2026-12-04T23:06:13.455Z",
+      "config": {
+        "id": "elsa-essentials-development",
+        "release": "4.0.0-preview.3221",
+        "contractDigest": "sha256:aab9c417ccfb2ec5d8145e75647887069ced891a378c3541a745823be34dff82",
+        "reviewedEnvironment": "Production",
+        "processEnvironment": "Development",
+        "environmentRevision": 1,
+        "values": {
+          "ASPNETCORE_ENVIRONMENT": "Development",
+          "ConnectionStrings__Elsa": "Data Source=/app/data/elsa-essentials.db",
+          "CShells__Shells__default__Features__FoundationIdentityOpenIddict__ConnectionString": "Data Source=/app/data/identity.db"
+        }
+      },
+      "readiness": {
+        "path": "/health/ready",
+        "httpStatus": 200,
+        "observedAt": "2026-12-04T23:06:23.012Z",
+        "status": "ready",
+        "shells": [
+          {
+            "name": "default",
+            "state": "Active",
+            "active": true,
+            "generation": 1
+          }
+        ]
+      },
+      "publication": {
+        "definitionId": "15j51pMjPOY",
+        "versionId": "15j51pOXKVi",
+        "publicationId": "publication-15j51qBUhIA",
+        "sourceReferenceId": "activation-ref:publication-15j51qBUhIA",
+        "artifactId": "artifact-18e8fb4a47aa",
+        "artifactHash": "sha256:18e8fb4a47aaad7567fe7d8b3db873dd693abb051da1720183cd7976fdb1eefe",
+        "artifactVersion": "1.0.0",
+        "activatedAt": "2026-12-04T23:06:25.5161545+00:00"
+      },
+      "transfer": {
+        "exportedSourceVersion": "15j4yGk10nV",
+        "payloadSha256": "sha256:e4319615c764e4a668dd8e215840253264c77ce2ada52dba5f0f00ea097f1444",
+        "bytes": 524,
+        "transferredAt": "2026-12-04T23:06:24.950Z",
+        "importPath": "/design/workflows/definitions/submit",
+        "publishPath": "/publishing/workflows/15j51pOXKVi/publish"
+      },
+      "semanticVersion": "1.0.0",
+      "execution": {
+        "requestedAt": "2026-12-04T23:06:25.559Z",
+        "observedAt": "2026-12-04T23:06:26.497Z",
+        "id": "8FE48D53C07A2754394938A8659B8DA1A3F86FCB9EC413733DE95341F53B8E6B",
+        "state": "Completed",
+        "expectedOutput": "packboat-essentials-bfb22435-acc6-43e3-8e48-32a6d9269610",
+        "actualOutput": "packboat-essentials-bfb22435-acc6-43e3-8e48-32a6d9269610",
+        "incidentCount": 0
+      }
+    }
+  },
+  "isolation": {
+    "distinctEnvironmentPlacementTargetSlotAndVolume": true,
+    "foreignExecutionReadStatus": 404
+  },
+  "completedAt": "2026-12-04T23:06:28.226Z",
+  "fixtureCleanupVerified": true
+}
