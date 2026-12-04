@@ -34,6 +34,7 @@ export function ApplicationTemplate({ template, base, token, canLaunch, launchin
   const [detail, setDetail] = useState<Description>()
   const [name, setName] = useState(title)
   const [draft, setDraft] = useState<ExternalLaunch>()
+  const [confirmationId, setConfirmationId] = useState<string>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [refresh, setRefresh] = useState(0)
@@ -103,7 +104,7 @@ export function ApplicationTemplate({ template, base, token, canLaunch, launchin
       <div className="harbor-actions">
         {draft ? <>
           <button type="button" className="harbor-primary-action" disabled={!canLaunch || launching}
-            onClick={async () => { if (await onLaunch(draft)) onInspect() }}>{confirmTitle}</button>
+            onClick={async () => { setConfirmationId(draft.id); if (await onLaunch(draft)) onInspect() }}>{confirmTitle}</button>
           <button type="button" disabled={launching} onClick={() => { setDraft(undefined); setRefresh(value => value + 1) }}>Edit inputs</button>
         </> : <button type="button" className="harbor-primary-action"
             disabled={!detail.enabled || !detail.compatible || !detail.contractAvailable || !detail.canManage || !allowedStorage || !canLaunch || !name.trim() || pending}
@@ -111,7 +112,7 @@ export function ApplicationTemplate({ template, base, token, canLaunch, launchin
       </div>
     </>}
     {error && <div role="alert" className="notice">{error} <button type="button" className="secondary" onClick={() => {setError(''); setRefresh(value => value + 1)}}>Refresh template</button></div>}
-    {launchError && <p role="alert" className="notice">{launchError}</p>}
+    {draft && draft.id === confirmationId && launchError && <p role="alert" className="notice">{launchError}</p>}
     <div className="harbor-actions"><button type="button" disabled={launching} onClick={onInspect}>Inspect Berth</button></div>
   </Inspector>
 }

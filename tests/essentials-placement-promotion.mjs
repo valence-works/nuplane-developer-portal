@@ -160,6 +160,7 @@ export async function proveEssentialsPlacementPromotion(fixture) {
     assert.equal(await field.inputValue(),'Elsa Essentials Staging')
     await openReview.click()
     await confirmButton.waitFor()
+    assert.equal(await reviewed.getByRole('alert').count(),0)
     await page.setViewportSize({width:320,height:780})
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     await reviewed.getByRole('heading',{name:'Review deployment to Staging',exact:true}).scrollIntoViewIfNeeded()
