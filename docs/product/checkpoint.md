@@ -106,6 +106,10 @@ The integrated browser scenario also verifies direct entry from Build plan, a de
 
 **Next review.** [#50](https://github.com/valence-works/packboat/issues/50) is ready for the first reviewed multi-resource change set. [#51](https://github.com/valence-works/packboat/issues/51) carries the connected deployment and recovery acceptance criteria. The [cross-host evidence](../cross-host-capability.md) establishes the compatibility boundary for #54. [Start a repository-based architecture review](README.md#start-the-next-architecture-review)
 
+## Stock Elsa Essentials readiness in Development · 4 December 2026
+
+On the pinned ARM64 image, a signed-in owner observed `Degraded` while the disposable volume’s SQLite path was unavailable. The native endpoint returned HTTP 503 with the `default` shell inactive. Restoring that path brought the same container to native HTTP 200 and Packboat `Healthy`. The owner reopened the prior version and execution from the retained volume. [Signed-in capture and native receipt](../reviews/essentials-development/README.md#controlled-warming-up-and-recovery) · [Development PR #101](https://github.com/valence-works/packboat/pull/101)
+
 ## Local Berth completion · 2 December 2026
 
 A [first-slice run on e857220](https://github.com/valence-works/packboat/actions/runs/46937459655/job/143662702250) saw HTTP 409 when stopping a protected fixture after observing it running. A separate controlled check on `d857adb` showed that a queued reader could see completion before the runner released its placement lock. The runner now commits the outcome and releases the placement together. The Docker regression holds a protected pull open, checks that early stop is rejected, then stops the container on its first recorded running state. The original CI log omitted the container's exit state. [Lifecycle regression](../../tests/berth-lifecycle.mjs) · [Runner](../../src/Runner/LocalBerths.cs)

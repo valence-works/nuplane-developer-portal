@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "id": "elsa-essentials-development",
+  "name": "Elsa Essentials Development",
+  "version": "4.0.0-preview.3221",
+  "artifact": {
+    "registry": "docker.io",
+    "repository": "elsaworkflows/elsa-essentials-host",
+    "reference": "sha256:652998012d4bc3031c919b15b992a384d2c9d5749bbf2e11e81c413f243f9158",
+    "sourceDigest": "sha256:652998012d4bc3031c919b15b992a384d2c9d5749bbf2e11e81c413f243f9158",
+    "digest": "sha256:0d956dacb587801f42293eb9274ddc377e3cbf47d58a8035ad48b31b39054b40",
+    "platform": "linux/arm64"
+  },
+  "settings": {
+    "containerPort": 8080,
+    "appPath": "/",
+    "setupRecipeSetting": null,
+    "environment": {
+      "ASPNETCORE_ENVIRONMENT": "Development",
+      "ConnectionStrings__Elsa": "Data Source=/app/data/elsa-essentials.db",
+      "CShells__Shells__default__Features__FoundationIdentityOpenIddict__ConnectionString": "Data Source=/app/data/identity.db"
+    }
+  },
+  "requirements": {
+    "target": "NativeLocalDocker",
+    "volume": {
+      "id": "app-data",
+      "nameSuffix": "elsa-essentials-development-data",
+      "claimFile": "elsa-essentials-development-storage.json",
+      "mountPath": "/app/data",
+      "driver": "local",
+      "initializeFromImageUid": 1654
+    }
+  },
+  "dependencies": {
+    "embeddedDatabase": { "name": "SQLite", "volume": "app-data", "file": "/app/data/elsa-essentials.db" }
+  },
+  "readiness": {
+    "path": "/health/ready",
+    "mediaType": "application/json",
+    "shell": "default",
+    "responses": [
+      { "status": 200, "body": "ready", "state": "Healthy" },
+      { "status": 503, "body": "not-ready", "state": "Degraded" }
+    ]
+  },
+  "provenance": {
+    "publisher": "Elsa Workflows",
+    "releaseUrl": "https://github.com/elsa-workflows/elsa-foundation/actions/runs/47190464085",
+    "verification": "Unknown"
+  },
+  "lifecycle": { "stop": "KeepContainer", "restart": "SameContainer", "remove": "RetainVolume", "replace": "ReviewRetainedVolume" }
+}

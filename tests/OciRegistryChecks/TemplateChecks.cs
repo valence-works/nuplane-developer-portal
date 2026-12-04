@@ -31,6 +31,15 @@ internal static class TemplateChecks
         Require(DeploymentTemplates.ForLaunch(org, PortalJson.Decode<BerthRun>(oldJournal).Launch) == template);
         Require(DeploymentTemplates.ForLaunch(org, With(legacy with { Recipe = "Other" })) is null);
 
+        var essentials = DeploymentTemplates.ById("elsa-essentials-development")!;
+        var profile = essentials.Definition;
+        Require(profile.Artifact is { Platform: "linux/arm64" } && profile.Artifact.SourceDigest == profile.Artifact.Reference);
+        Require(profile.Readiness is { Path: "/health/ready", MediaType: "application/json", Shell: "default" });
+        Require(profile.Requirements.Volume is { MountPath: "/app/data", InitializeFromImageUid: 1654 });
+        Require(profile.Settings.Environment["ASPNETCORE_ENVIRONMENT"] == "Development");
+        Require(!DeploymentTemplates.AcceptsLegacyReview(essentials));
+        Require(DeploymentTemplates.Resolve(essentials.Bind(org, Guid.NewGuid(), "New")) == essentials);
+
         // A second definition exercises the schema without adding a provider, deployable app or catalog entry.
         var sample = d with { Id = "fixture", Version = "1", Settings = new(8080, "/app", ImmutableDictionary<string, string>.Empty),
             Dependencies = new(), Readiness = new("/ready", "text/plain", [new(200, "ok", "Healthy")]) };
@@ -45,6 +54,10 @@ internal static class TemplateChecks
             sample with { Dependencies = new(new("SQLite", "unbound", volume.MountPath + "/db")) },
             sample with { Dependencies = new(new("SQLite", volume.Id, volume.MountPath + "/../outside/db")) },
             sample with { Readiness = sample.Readiness with { Responses = [new(200, "ok", "Healthy"), new(200, "ok", "Degraded")] } },
+            sample with { Readiness = profile.Readiness },
+            sample with { Requirements = profile.Requirements },
+            profile with { Readiness = profile.Readiness with { Shell = "other" } },
+            profile with { Requirements = profile.Requirements with { Volume = profile.Requirements.Volume with { InitializeFromImageUid = 0 } } },
             sample with { Lifecycle = d.Lifecycle with { Remove = "DeleteVolume" } } })
         {
             try { Read(invalid); } catch (InvalidDataException) { continue; }

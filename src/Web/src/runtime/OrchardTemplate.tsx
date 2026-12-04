@@ -7,6 +7,7 @@ type Description = Omit<OrchardBinding, 'volumeId'> & {
   name: string; registry: string; repository: string; reference: string; digest: string; sourceDigest: string
   platform: string; targetPlatform: string | null; compatible: boolean; enabled: boolean; canManage: boolean
   containerPort: number; appPath: string; contractAvailable: boolean; contractDigest: string
+  contract: { settings: { environment: Record<string, string> } }
 }
 
 export function OrchardFacts({ binding, recorded = false }: { binding: OrchardBinding | Description; recorded?: boolean }) {
@@ -15,19 +16,22 @@ export function OrchardFacts({ binding, recorded = false }: { binding: OrchardBi
     <dt>Docker volume</dt><dd><code>{binding.volumeName}</code></dd>
     <dt>{recorded ? 'Storage at review' : 'Storage status'}</dt><dd>{binding.storageState}</dd>
     <dt>Mounted at</dt><dd><code>{binding.mountPath}</code></dd>
-    <dt>Database</dt><dd>{binding.database} · <code>{binding.databasePath}</code></dd>
-    <dt>Setup recipe</dt><dd>{binding.recipe}</dd>
+    {binding.database && <><dt>Database</dt><dd>{binding.database} · <code>{binding.databasePath}</code></dd></>}
+    {binding.recipe && <><dt>Setup recipe</dt><dd>{binding.recipe}</dd></>}
     <dt>HTTP probe</dt><dd><code>{binding.readinessPath}</code></dd>
   </>
 }
 
-export function OrchardTemplate({ base, token, canLaunch, launching, launchError, onLaunch, onInspect }: {
-  base: string; token: string; canLaunch: boolean; launching: boolean; launchError: string
+export function ApplicationTemplate({ template, base, token, canLaunch, launching, launchError, onLaunch, onInspect }: {
+  template: 'orchard-core' | 'elsa-essentials-development'; base: string; token: string; canLaunch: boolean; launching: boolean; launchError: string
   onLaunch: (input: ExternalLaunch) => Promise<boolean>; onInspect: () => void
 }) {
-  const url = base + '/templates/orchard-core'
+  const orchard = template === 'orchard-core'
+  const title = orchard ? 'Orchard Core CMS' : 'Elsa Essentials Development'
+  const application = orchard ? 'Orchard' : title
+  const url = base + '/templates/' + template
   const [detail, setDetail] = useState<Description>()
-  const [name, setName] = useState('Orchard Core CMS')
+  const [name, setName] = useState(title)
   const [draft, setDraft] = useState<ExternalLaunch>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -57,7 +61,7 @@ export function OrchardTemplate({ base, token, canLaunch, launching, launchError
   }
   const binding = draft?.review.template ?? detail
   const allowedStorage = detail?.storageState === 'New' || detail?.storageState === 'Retained'
-  return <Inspector title={draft ? 'Review Orchard deployment' : 'Orchard Core CMS'} eyebrow="Application template" className="harbor-inspector">
+  return <Inspector title={draft ? 'Review ' + application + ' deployment' : title} eyebrow="Application template" className="harbor-inspector">
     {!detail && !error && <p role="status">Reading template and storage…</p>}
     {detail && binding && <>
       {draft ? <h3>{draft.name}</h3> : <label className="grid gap-1">Deployment name<input className="field" value={name}
@@ -70,10 +74,13 @@ export function OrchardTemplate({ base, token, canLaunch, launching, launchError
         <dt>Local target</dt><dd>{detail.targetPlatform ?? 'Unavailable'}</dd>
         <dt>Endpoint</dt><dd>Loopback HTTP · {detail.containerPort}/tcp · <code>{detail.appPath}</code></dd>
         <OrchardFacts binding={binding}/>
+        {!orchard && <><dt>Host environment</dt><dd>{detail.contract.settings.environment.ASPNETCORE_ENVIRONMENT}</dd>
+          <dt>Template release</dt><dd>{detail.version}</dd></>}
         {draft && <><dt>Verification</dt><dd>{draft.review.verification} · external registry image</dd></>}
       </dl>
       <p>{binding.storageState === 'Retained' ? 'The replacement will reuse this volume and its site data.' :
-        'The first launch opens Orchard setup. The template supplies SQLite and the Blog recipe.'} Removing the container retains its named volume.</p>
+        orchard ? 'The first launch opens Orchard setup. The template supplies SQLite and the Blog recipe.' :
+        'The first launch creates a local SQLite volume for workflow and identity data.'} Removing the container retains its named volume.</p>
       {!detail.enabled ? <p role="status">This template is unavailable on the configured target.</p> :
         !detail.targetPlatform ? <p role="status">The configured local target is unavailable.</p> :
         !detail.compatible ? <p role="status">This image requires {detail.platform}. The selected target reports {detail.targetPlatform ?? 'an unknown platform'}.</p> :
@@ -84,11 +91,11 @@ export function OrchardTemplate({ base, token, canLaunch, launching, launchError
       <div className="harbor-actions">
         {draft ? <>
           <button type="button" className="harbor-primary-action" disabled={!canLaunch || launching}
-            onClick={async () => { if (await onLaunch(draft)) onInspect() }}>Confirm Orchard deployment</button>
+            onClick={async () => { if (await onLaunch(draft)) onInspect() }}>Confirm {application} deployment</button>
           <button type="button" disabled={launching} onClick={() => { setDraft(undefined); setRefresh(value => value + 1) }}>Edit inputs</button>
         </> : <button type="button" className="harbor-primary-action"
             disabled={!detail.enabled || !detail.compatible || !detail.contractAvailable || !detail.canManage || !allowedStorage || !canLaunch || !name.trim() || pending}
-            onClick={() => void review()}>{pending ? 'Resolving deployment…' : 'Review Orchard deployment'}</button>}
+            onClick={() => void review()}>{pending ? 'Resolving deployment…' : 'Review ' + application + ' deployment'}</button>}
       </div>
     </>}
     {error && <div role="alert" className="notice">{error} <button type="button" className="secondary" onClick={() => {setError(''); setRefresh(value => value + 1)}}>Refresh template</button></div>}

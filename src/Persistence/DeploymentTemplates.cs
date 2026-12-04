@@ -13,10 +13,12 @@ public sealed record TemplateDefinition(int SchemaVersion, string Id, string Nam
 public sealed record TemplateArtifact(string Registry, string Repository, string Reference, string SourceDigest, string Digest, string Platform);
 public sealed record TemplateSettings(int ContainerPort, string AppPath, ImmutableDictionary<string, string> Environment, string? SetupRecipeSetting = null);
 public sealed record TemplateRequirements(string Target, TemplateVolume Volume);
-public sealed record TemplateVolume(string Id, string NameSuffix, string ClaimFile, string MountPath, string Driver);
+public sealed record TemplateVolume(string Id, string NameSuffix, string ClaimFile, string MountPath, string Driver,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? InitializeFromImageUid = null);
 public sealed record TemplateDependencies(EmbeddedDatabase? EmbeddedDatabase = null);
 public sealed record EmbeddedDatabase(string Name, string Volume, string File);
-public sealed record TemplateProbe(string Path, string MediaType, ImmutableArray<ProbeResponse> Responses);
+public sealed record TemplateProbe(string Path, string MediaType, ImmutableArray<ProbeResponse> Responses,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Shell = null);
 public sealed record ProbeResponse(int Status, string Body, string State);
 public sealed record TemplateProvenance(string Publisher, Uri ReleaseUrl, string Verification);
 public sealed record TemplateLifecycle(string Stop, string Restart, string Remove, string Replace);
@@ -56,7 +58,8 @@ public sealed class DeploymentTemplate
         const string claimSuffix = "-storage.json";
         if (d.Requirements.Target != "NativeLocalDocker" || volume.Driver != "local" || !Key(volume.Id) || !Key(volume.NameSuffix) ||
             !volume.ClaimFile.EndsWith(claimSuffix, StringComparison.Ordinal) || !Key(volume.ClaimFile[..^claimSuffix.Length]) ||
-            !AbsolutePath(volume.MountPath) || volume.MountPath == "/")
+            !AbsolutePath(volume.MountPath) || volume.MountPath == "/" ||
+            volume.InitializeFromImageUid is { } uid && (uid != 1654 || d.Id != "elsa-essentials-development" || volume.MountPath != "/app/data"))
             throw new InvalidDataException("The template requires an unsupported target or volume.");
         if (d.Dependencies.EmbeddedDatabase is { } db && (string.IsNullOrWhiteSpace(db.Name) || db.Volume != volume.Id ||
             !AbsolutePath(db.File) || !db.File.StartsWith(volume.MountPath + "/", StringComparison.Ordinal)))
@@ -67,7 +70,7 @@ public sealed class DeploymentTemplate
             settings.Environment.Any(e => !Regex.IsMatch(e.Key, @"\A[A-Za-z_][A-Za-z0-9_]*\z") || e.Value is null || e.Value.Any(char.IsControl)))
             throw new InvalidDataException("Invalid template endpoint or environment settings.");
         var probe = d.Readiness;
-        if (!AbsolutePath(probe.Path) || probe.MediaType != "text/plain" || probe.Responses.IsDefaultOrEmpty ||
+        if (!AbsolutePath(probe.Path) || !SupportedProbe(d.Id, probe) || probe.Responses.IsDefaultOrEmpty ||
             probe.Responses.Any(r => r is null || r.Status is < 100 or > 599 || string.IsNullOrWhiteSpace(r.Body) ||
                 r.Body.Length > 128 || r.State is not ("Healthy" or "Unhealthy" or "Degraded")) ||
             probe.Responses.DistinctBy(r => (r.Status, r.Body)).Count() != probe.Responses.Length)
@@ -81,6 +84,9 @@ public sealed class DeploymentTemplate
     }
 
     private static bool Key(string value) => Regex.IsMatch(value, @"\A[a-z0-9][a-z0-9-]{0,62}\z");
+    private static bool SupportedProbe(string id, TemplateProbe probe) =>
+        probe is { MediaType: "text/plain", Shell: null } ||
+        id == "elsa-essentials-development" && probe is { MediaType: "application/json", Path: "/health/ready", Shell: "default" };
     private static bool AbsolutePath(string value) => value == "/" || value.StartsWith('/') &&
         value[1..].Split('/').All(part => part.Length > 0 && part is not ("." or "..") && part.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'));
 
@@ -115,8 +121,14 @@ public static class DeploymentTemplates
     }
 
     // Keep retired versions here while their reviews, retained deployments or journals exist.
-    private static readonly ImmutableArray<DeploymentTemplate> Releases = [BuiltIn("orchard-core-3.0.1.json")];
-    public static readonly ImmutableArray<DeploymentTemplate> Current = [Releases.Single(t => t.Definition.Id == "orchard-core" && t.Definition.Version == "3.0.1")];
+    private static readonly ImmutableArray<DeploymentTemplate> Releases = [
+        BuiltIn("orchard-core-3.0.1.json"),
+        BuiltIn("elsa-essentials-development-4.0.0-preview.3221.json")
+    ];
+    public static readonly ImmutableArray<DeploymentTemplate> Current = [
+        Releases.Single(t => t.Definition.Id == "orchard-core" && t.Definition.Version == "3.0.1"),
+        Releases.Single(t => t.Definition.Id == "elsa-essentials-development" && t.Definition.Version == "4.0.0-preview.3221")
+    ];
     public static DeploymentTemplate? ById(string id) => Current.FirstOrDefault(t => t.Definition.Id == id);
     public static DeploymentTemplate? ByVersion(string id, string version) => Releases.FirstOrDefault(t => t.Definition.Id == id && t.Definition.Version == version);
     public static bool IsReserved(string id) => Releases.Any(t => t.Definition.Id == id);

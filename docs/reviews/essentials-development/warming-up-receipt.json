@@ -1,0 +1,105 @@
+{
+  "status": "passed",
+  "packboatSource": "bc2d7d7cf87efa96b0e8d8a82edfc46c46a527ee",
+  "elsaSource": "fefd8d8089cd97a017ffaf44d22137ab04bd6e71",
+  "method": "Controlled SQLite availability on one fixture-only retained volume. Restore the original database path after the native and Packboat warming-up observations. The replacement process keeps the stock image and reviewed configuration.",
+  "organization": "4046cc3f-07e2-4f98-9bd7-f10ad739aad8",
+  "launch": "7fb3c580-5239-40f6-94c4-12459061d5d2",
+  "containerId": "7277d368897e09ee8036e4d30f29b8448229ec5f22bff8ac67cc7735750a3f18",
+  "image": {
+    "registry": "docker.io",
+    "repository": "elsaworkflows/elsa-essentials-host",
+    "reference": "sha256:652998012d4bc3031c919b15b992a384d2c9d5749bbf2e11e81c413f243f9158",
+    "sourceDigest": "sha256:652998012d4bc3031c919b15b992a384d2c9d5749bbf2e11e81c413f243f9158",
+    "digest": "sha256:0d956dacb587801f42293eb9274ddc377e3cbf47d58a8035ad48b31b39054b40",
+    "platform": "linux/arm64"
+  },
+  "configuration": {
+    "contractDigest": "sha256:aab9c417ccfb2ec5d8145e75647887069ced891a378c3541a745823be34dff82",
+    "containerPort": 8080,
+    "appPath": "/",
+    "setupRecipeSetting": null,
+    "environment": {
+      "ASPNETCORE_ENVIRONMENT": "Development",
+      "ConnectionStrings__Elsa": "Data Source=/app/data/elsa-essentials.db",
+      "CShells__Shells__default__Features__FoundationIdentityOpenIddict__ConnectionString": "Data Source=/app/data/identity.db"
+    }
+  },
+  "volume": {
+    "id": "849b8dff-e189-4de3-b307-cf4eb3d761a5",
+    "name": "packboat-4046cc3f07e24f989bd7f10ad739aad8-elsa-essentials-development-data"
+  },
+  "native": [
+    {
+      "observedAt": "2026-12-04T21:27:04.323Z",
+      "http": 503,
+      "status": "not-ready",
+      "shell": {
+        "name": "default",
+        "state": "inactive",
+        "active": false,
+        "generation": null,
+        "reasonCode": "activation-failed"
+      }
+    },
+    {
+      "observedAt": "2026-12-04T21:27:10.055Z",
+      "http": 200,
+      "status": "ready",
+      "shell": {
+        "name": "default",
+        "state": "Active",
+        "active": true,
+        "generation": 3,
+        "reasonCode": null
+      }
+    }
+  ],
+  "packboat": [
+    {
+      "observedAt": "2026-12-04T21:27:02.239Z",
+      "readiness": "Unknown",
+      "containerHealth": "starting",
+      "launchId": "7fb3c580-5239-40f6-94c4-12459061d5d2",
+      "containerId": "7277d368897e09ee8036e4d30f29b8448229ec5f22bff8ac67cc7735750a3f18"
+    },
+    {
+      "observedAt": "2026-12-04T21:27:04.355Z",
+      "readiness": "Degraded",
+      "containerHealth": "starting",
+      "launchId": "7fb3c580-5239-40f6-94c4-12459061d5d2",
+      "containerId": "7277d368897e09ee8036e4d30f29b8448229ec5f22bff8ac67cc7735750a3f18"
+    },
+    {
+      "observedAt": "2026-12-04T21:27:10.079Z",
+      "readiness": "Healthy",
+      "containerHealth": "healthy",
+      "launchId": "7fb3c580-5239-40f6-94c4-12459061d5d2",
+      "containerId": "7277d368897e09ee8036e4d30f29b8448229ec5f22bff8ac67cc7735750a3f18"
+    }
+  ],
+  "releaseObservedAt": "2026-12-04T21:27:05.883Z",
+  "environment": {
+    "name": "Development",
+    "id": "d82ae06d-574d-497e-ac94-7606ee6d8627"
+  },
+  "placement": {
+    "id": "ecec8835-eef9-486b-849d-451cef564216",
+    "revision": 2,
+    "target": "2f72ebee-0cec-6ef8-4a32-8c8feca84718"
+  },
+  "firstLaunch": "cbdb552e-7433-43bc-aa7d-83728edf07e3",
+  "firstContainerId": "917e43962fa20ecf82a0bf03e9f75354656f120425b531712fcf6abf037bcca0",
+  "workflow": {
+    "activityVersion": "actver_Zz2GR_ButnzOG9yZssdm7nEdu79hGcRDXLUxilQVMqE",
+    "version": "15ixuzXl0FN",
+    "artifactId": "artifact-e5da155a164f",
+    "execution": "BD33021D08BEE5E24CA002A3E066753F1B3E58C9F9FFBA7F3A87006186B21146",
+    "status": "Completed",
+    "output": "packboat-essentials-78560d9c-c17c-4642-b9f5-5a3a4cb7537b",
+    "unauthenticatedStatus": 401
+  },
+  "retainedExecutionRead": "BD33021D08BEE5E24CA002A3E066753F1B3E58C9F9FFBA7F3A87006186B21146",
+  "retainedWorkflowVersionRead": "15ixuzXl0FN",
+  "fixtureCleanup": "Both fixture containers and the retained test volume were removed."
+}

@@ -43,7 +43,7 @@ internal sealed class TemplateVolumes(ArtifactPaths paths, DeploymentTemplate te
             throw new InvalidOperationException("The reviewed storage volume is missing or its ownership changed.");
     }
 
-    public async Task EnsureAsync(Guid org, TemplateBinding binding, CancellationToken ct)
+    public async Task EnsureAsync(Guid org, TemplateBinding binding, string image, CancellationToken ct)
     {
         var status = await ObserveAsync(org, ct);
         if (status.State != binding.StorageState || status.VolumeId is { } id && binding.VolumeId != id)
@@ -62,6 +62,13 @@ internal sealed class TemplateVolumes(ArtifactPaths paths, DeploymentTemplate te
             template.VolumeName(org)], "Could not create the reviewed Docker volume.", ct);
         if (await ObserveAsync(org, ct) != new TemplateStorage("New", binding.VolumeId))
             throw new InvalidOperationException("The Docker volume does not match the reviewed storage identity.");
+        if (template.Definition.Requirements.Volume.InitializeFromImageUid is { } uid)
+            await LocalBerths.RequireAsync(["run", "--rm", "--pull", "never", "--network", "none", "--cap-drop", "ALL",
+                "--security-opt", "no-new-privileges", "--entrypoint", "/bin/sh",
+                "--mount", $"type=volume,source={binding.VolumeName},target={binding.MountPath}",
+                image, "-ec", """test "$(id -u)" = "$1" && test -w "$2" && entries=$(ls -A "$2") && test -z "$entries" """,
+                "volume-check", uid.ToString(System.Globalization.CultureInfo.InvariantCulture), binding.MountPath],
+                "The fresh Docker volume must be empty and writable by the reviewed image user.", ct);
         Write(path, new(binding.VolumeId, true), overwrite: true);
     }
 
