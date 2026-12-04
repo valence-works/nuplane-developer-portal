@@ -1,0 +1,171 @@
+{
+  "status": "passed",
+  "logicalService": "3c216dbc-2278-4000-a755-8c51aff98dc8",
+  "organization": "75493fe2-a3ba-42bf-9b78-fd0279863b71",
+  "sourceMatchedProcessEnvironment": "Development",
+  "configuration": {
+    "template": "elsa-essentials-development",
+    "release": "4.0.0-preview.3221",
+    "contractDigest": "sha256:aab9c417ccfb2ec5d8145e75647887069ced891a378c3541a745823be34dff82",
+    "containerPort": 8080,
+    "appPath": "/",
+    "setupRecipeSetting": null,
+    "environment": {
+      "ASPNETCORE_ENVIRONMENT": "Development",
+      "ConnectionStrings__Elsa": "Data Source=/app/data/elsa-essentials.db",
+      "CShells__Shells__default__Features__FoundationIdentityOpenIddict__ConnectionString": "Data Source=/app/data/identity.db"
+    }
+  },
+  "image": {
+    "registry": "docker.io",
+    "repository": "elsaworkflows/elsa-essentials-host",
+    "reference": "sha256:652998012d4bc3031c919b15b992a384d2c9d5749bbf2e11e81c413f243f9158",
+    "sourceDigest": "sha256:652998012d4bc3031c919b15b992a384d2c9d5749bbf2e11e81c413f243f9158",
+    "digest": "sha256:0d956dacb587801f42293eb9274ddc377e3cbf47d58a8035ad48b31b39054b40",
+    "platform": "linux/arm64"
+  },
+  "workflowContentSha256": "sha256:54e8fbd9563183b33564ec301bde51a716aee0c93db36de5d5320fa3f3e50b34",
+  "semanticVersion": "1.0.0",
+  "development": {
+    "status": "passed",
+    "environment": {
+      "name": "Development",
+      "id": "20e99c2f-022e-47f0-aa63-0dd87b68f84f"
+    },
+    "service": "3c216dbc-2278-4000-a755-8c51aff98dc8",
+    "organization": "75493fe2-a3ba-42bf-9b78-fd0279863b71",
+    "image": {
+      "registry": "docker.io",
+      "repository": "elsaworkflows/elsa-essentials-host",
+      "reference": "sha256:652998012d4bc3031c919b15b992a384d2c9d5749bbf2e11e81c413f243f9158",
+      "sourceDigest": "sha256:652998012d4bc3031c919b15b992a384d2c9d5749bbf2e11e81c413f243f9158",
+      "digest": "sha256:0d956dacb587801f42293eb9274ddc377e3cbf47d58a8035ad48b31b39054b40",
+      "platform": "linux/arm64"
+    },
+    "configuration": {
+      "template": "elsa-essentials-development",
+      "release": "4.0.0-preview.3221",
+      "contractDigest": "sha256:aab9c417ccfb2ec5d8145e75647887069ced891a378c3541a745823be34dff82",
+      "containerPort": 8080,
+      "appPath": "/",
+      "setupRecipeSetting": null,
+      "environment": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ConnectionStrings__Elsa": "Data Source=/app/data/elsa-essentials.db",
+        "CShells__Shells__default__Features__FoundationIdentityOpenIddict__ConnectionString": "Data Source=/app/data/identity.db"
+      }
+    },
+    "volume": {
+      "id": "18aa96bc-941a-422d-8bb1-a719aa434045",
+      "name": "packboat-75493fe2a3ba42bf9b78fd0279863b71-elsa-essentials-development-data",
+      "uid": 1654,
+      "retainedFiles": [
+        "elsa-essentials.db",
+        "elsa-kernel.db"
+      ]
+    },
+    "launch": {
+      "id": "79a06294-9da9-4c89-bcb2-140d91f0ad9b",
+      "containerId": "e869d5c26799ca4b07fcf8f71eadd41aa301167e8e8aa284ae8c347d551a293b",
+      "placement": {
+        "id": "1429992b-2e99-40a8-ba76-fb3dd3c571c7",
+        "revision": 1,
+        "target": "ae1b9ad6-1bf6-429a-6daa-f141abf8822c"
+      },
+      "readiness": {
+        "observedAt": "2026-12-04T19:32:33.093Z",
+        "status": "ready",
+        "shells": [
+          {
+            "name": "default",
+            "state": "Active",
+            "generation": 1,
+            "active": true,
+            "reason": null
+          }
+        ]
+      }
+    },
+    "workflow": {
+      "activityVersion": "actver_Zz2GR_ButnzOG9yZssdm7nEdu79hGcRDXLUxilQVMqE",
+      "version": "15ipkKGTm1U",
+      "artifactId": "artifact-2babf0dd2827",
+      "execution": "11413C0D803E70266A4A9C3A70E112476C6BF464769A38114DB27AA2E7B85FDE",
+      "status": "Completed",
+      "output": "packboat-essentials-c8f68e73-ab91-4736-a4d4-6a81d7d26bbe",
+      "unauthenticatedStatus": 401
+    },
+    "replacement": {
+      "id": "32c24ce4-5438-4c37-87bf-e15753fc27b2",
+      "containerId": "042c4132b8c5c3221bb6e3a910268d61fa716173fb02b97d9b6aba354174feb8",
+      "placement": {
+        "id": "1429992b-2e99-40a8-ba76-fb3dd3c571c7",
+        "revision": 2,
+        "target": "ae1b9ad6-1bf6-429a-6daa-f141abf8822c"
+      },
+      "readiness": {
+        "observedAt": "2026-12-04T19:32:45.719Z",
+        "status": "ready",
+        "shells": [
+          {
+            "name": "default",
+            "state": "Active",
+            "generation": 1,
+            "active": true,
+            "reason": null
+          }
+        ]
+      },
+      "workflowVersionRead": "15ipkKGTm1U",
+      "executionRead": "11413C0D803E70266A4A9C3A70E112476C6BF464769A38114DB27AA2E7B85FDE",
+      "status": "Completed"
+    },
+    "slot": "00000000-0000-0000-0000-000000000000"
+  },
+  "staging": {
+    "environmentId": "4e918eeb-85e9-45da-a636-81fc515074c7",
+    "placement": "179184c9-0740-47da-b973-dfe7f97dd440",
+    "slot": "d8ba78d2-77bf-2e37-3455-41941c2eadb2",
+    "target": "9d3bcf55-a019-4e50-66a4-350d4bb66294",
+    "volume": "55e91a21-8416-4061-a993-f44a3a884338",
+    "volumeName": "packboat-75493fe2a3ba42bf9b78fd0279863b71-d8ba78d277bf2e37345541941c2eadb2-elsa-essentials-development-data",
+    "launch": "7e8f4528-f34c-4f27-b6bc-425e6120edcf",
+    "containerId": "359421f390a4740f6fe7a504b2c1a615da4b21e7061921c5d1095e5a91b48c14",
+    "readiness": {
+      "observedAt": "2026-12-04T19:33:01.481Z",
+      "status": "ready",
+      "shells": [
+        {
+          "name": "default",
+          "state": "Active",
+          "generation": 1,
+          "active": true,
+          "reason": null
+        }
+      ]
+    },
+    "workflowVersion": "15ipmQ7ykqv",
+    "artifactId": "artifact-2babf0dd2827",
+    "execution": "44B398123ED5AADEF4E03C49568703200A6457978D3029B5BFDC6635E9A2B073",
+    "state": "Completed",
+    "expectedOutput": "packboat-essentials-c8f68e73-ab91-4736-a4d4-6a81d7d26bbe",
+    "actualOutput": "packboat-essentials-c8f68e73-ab91-4736-a4d4-6a81d7d26bbe",
+    "completedObservedAt": "2026-12-04T19:33:03.181Z"
+  },
+  "developmentAfterStaging": {
+    "observedAt": "2026-12-04T19:33:04.548Z",
+    "launch": "32c24ce4-5438-4c37-87bf-e15753fc27b2",
+    "execution": "E0965E07E03F507D0B63A5792331C3111D56E372F2C17069DDCD1C8F009272D0",
+    "state": "Completed",
+    "priorExecution": "11413C0D803E70266A4A9C3A70E112476C6BF464769A38114DB27AA2E7B85FDE",
+    "priorExecutionStatus": "Completed",
+    "expectedOutput": "packboat-essentials-c8f68e73-ab91-4736-a4d4-6a81d7d26bbe",
+    "actualOutput": "packboat-essentials-c8f68e73-ab91-4736-a4d4-6a81d7d26bbe"
+  },
+  "isolation": {
+    "legacyTicketReplay": 409,
+    "otherPlacementTicketReplay": 409,
+    "staleEnvironmentReview": 409,
+    "foreignExecutions": 404
+  }
+}
