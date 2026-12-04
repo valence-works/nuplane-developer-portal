@@ -9,7 +9,7 @@ import { placementLocation, type MapGraph, type Navigate, type SelectedResource 
 
 export const asTime = (value: string) => <time dateTime={value}>{new Date(value).toLocaleString()}</time>
 
-function MonitorObservation({ organization, execution }: { organization: string; execution: string }) {
+function MonitorObservation({ organization, execution, showSource }: { organization: string; execution: string; showSource: boolean }) {
   type Snapshot = { status: string; plan: {reconnectionPolicy?: string}; connectionState?: string; lastReconnection?: {reconnectedUtc:string}; availability: { state: string; connection?: string; observedAt?: string; httpStatus?: number } | null }
   const [snapshot, setSnapshot] = useState<Snapshot>(), [error, setError] = useState(false)
   useEffect(() => {
@@ -31,7 +31,10 @@ function MonitorObservation({ organization, execution }: { organization: string;
       {!error && snapshot?.availability?.httpStatus ? ' · HTTP ' + snapshot.availability.httpStatus : ''}</p>
     {!error && <p>{connectionChange(snapshot?.availability?.connection, snapshot?.connectionState, snapshot?.plan.reconnectionPolicy)}</p>}
     {snapshot?.lastReconnection && <p>Relay reconnected {asTime(snapshot.lastReconnection.reconnectedUtc)}</p>}
-    {!error && snapshot?.availability?.observedAt && <small>{asTime(snapshot.availability.observedAt)}</small>}</section>
+    {!error && snapshot?.availability?.observedAt && <small>
+      {showSource && 'Monitoring execution endpoint sample · '}{asTime(snapshot.availability.observedAt)}
+    </small>}
+    {showSource && <p className="bm-muted">This sample applies to the bound HTTP endpoint.</p>}</section>
 }
 
 export function DependencyInspector({ organization, selection, graph, data, route, navigate, destination, titleRef }: {
@@ -68,12 +71,17 @@ export function DependencyInspector({ organization, selection, graph, data, rout
         <dt>Image project</dt><dd>{placed?.project?.name ?? 'Direct deployment'}</dd>
       </dl> : <p>{environment ? 'No placement is configured for this service in this environment.' : 'Choose an environment to inspect its placement.'}</p>}
     </section>}
-    {placed?.monitoringExecutionId && <MonitorObservation key={placed.monitoringExecutionId} organization={organization.id} execution={placed.monitoringExecutionId}/>}
+    {placed?.monitoringExecutionId && <MonitorObservation key={placed.monitoringExecutionId} organization={organization.id} execution={placed.monitoringExecutionId} showSource={route.mapLayer === 'evidence'}/>}
     {placed && !placed.monitoringExecutionId && <section><h3>Recorded deployment</h3>
       {recorded ? <><p className="bm-record">Revision <strong>{recorded.revision}</strong></p><code className="bm-record">{recorded.image}</code>
         <p>Completed {asTime(recorded.completedUtc)}</p>
         {placed.project && <WorkspaceLink route={{ ...route, project: placed.project.id, view: 'harbor-review', operation: recorded.id, harbor: { facility: 'hosted-berth' } }} navigate={navigate}>Inspect hosted operation</WorkspaceLink>}
-      </> : placed.localLaunchId ? <><p>Local Berth launch</p><code className="bm-record">{placed.localLaunchId}</code></> : <p>{data.canManage ? 'No hosted operation is linked to this placement.' : 'Hosted operation details require owner access.'}</p>}
+      </> : placed.localLaunchId ? <><p>Local Berth launch</p><code className="bm-record">{placed.localLaunchId}</code>
+        {route.mapLayer === 'evidence' && <WorkspaceLink route={{
+          ...route, project: placed.project?.id, view: placed.project ? 'harbor-review' : 'deployments', operation: undefined,
+          harbor: { facility: placed.project ? 'berth' : undefined, launch: placed.localLaunchId, berthTab: 'history' },
+        }} navigate={navigate}>Inspect recorded launch</WorkspaceLink>}
+      </> : <p>{data.canManage ? 'No hosted operation is linked to this placement.' : 'Hosted operation details require owner access.'}</p>}
       <p className="bm-muted">Live runtime health is available from its runtime inspector when supported.</p></section>}
     {environmentPlacements.length > 0 && <section>
       <h3>Service placements</h3>
@@ -90,7 +98,7 @@ export function DependencyInspector({ organization, selection, graph, data, rout
       <dt>Configuration updated</dt><dd>{selected.updatedUtc ? asTime(selected.updatedUtc) : 'Time not recorded'}</dd>
     </dl>
     {selected.kind === 'environment' && !incoming.length && <p>No service placements are configured in this environment.</p>}
-    {route.view === 'business-map' && placed?.environment && <WorkspaceLink route={{ view:'deployment-preview', organization:organization.id, project:projectId,
+    {route.view === 'business-map' && !route.mapLayer && placed?.environment && <WorkspaceLink route={{ view:'deployment-preview', organization:organization.id, project:projectId,
       preview:{ environment:placed.environment.id, application:placed.monitoringExecutionId ? undefined : realization?.id, execution:placed.monitoringExecutionId } }}
       navigate={navigate}>{placed.monitoringExecutionId ? 'View monitoring deployment' : 'Add monitoring to this application'}</WorkspaceLink>}
     {route.view === 'business-map' && projectId && <div className="bm-project-links">

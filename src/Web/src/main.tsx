@@ -86,7 +86,9 @@ function App() {
           next.organization === locationState.organization && next.observation === locationState.observation
         const inSameEnvironmentOverview = next.view === 'environments' && locationState.view === 'environments' &&
           next.organization === locationState.organization
-        if (!inspectingSameRun && !inSameEnvironmentOverview && (next.view !== 'harbor-review' || locationState.view !== next.view || locationState.project !== next.project)) window.scrollTo(0, 0)
+        const inspectingSameLayer = next.view === 'business-map' && locationState.view === 'business-map'
+          && next.mapLayer !== undefined && next.mapLayer === locationState.mapLayer && next.organization === locationState.organization
+        if (!inspectingSameRun && !inSameEnvironmentOverview && !inspectingSameLayer && (next.view !== 'harbor-review' || locationState.view !== next.view || locationState.project !== next.project)) window.scrollTo(0, 0)
       }
     }
     setLocationState(next)
@@ -125,6 +127,7 @@ function App() {
     ...(isConnectedView(view) && { observation: locationState.observation, service: locationState.service, heartbeat: locationState.heartbeat }),
     preview: isPreviewView(view) ? locationState.preview : undefined,
     environmentList: view === 'environments' ? locationState.environmentList : undefined,
+    mapLayer: view === 'business-map' || isConnectedView(view) ? locationState.mapLayer : undefined,
     environment: locationState.environment, business: locationState.business, deployment: view === 'blueprint' ? locationState.deployment : undefined, catalog: locationState.catalog, template: locationState.template,
     harbor: view === 'harbor-review' || view === 'deployments' ? locationState.harbor : undefined,
   }

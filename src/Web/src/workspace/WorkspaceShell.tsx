@@ -54,7 +54,7 @@ export function WorkspaceShell({ session, organization, organizations, projects,
   ]
   function navigateTo(view: WorkspaceView): WorkspaceLocation {
     if (isConnectedView(view)) return { ...route, view }
-    if (view === 'environments' && view === route.view) return route
+    if ((view === 'environments' || view === 'business-map') && view === route.view) return route
     if (view === 'deployments') return { view, organization: route.organization }
     return { view, organization: route.organization, project: project?.id, environment: route.environment, business: route.business }
   }
