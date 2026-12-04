@@ -46,6 +46,7 @@ export const mapLayers = ['environments', 'resources', 'evidence'] as const
 export type MapLayer = typeof mapLayers[number]
 
 export type WorkspaceLocation = {
+  runtimePlacement?: string
   mapLayer?: MapLayer
   environmentList?: EnvironmentListLocation
   view: WorkspaceView; planSection?: PlanSection; packageQuery?: string; observation?: string; service?: string; heartbeat?: string; catalog?: 'applications'; template?: 'orchard-core' | 'elsa-essentials-development'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }; preview?: PreviewLocation
@@ -73,6 +74,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
     packageQuery: view === 'profile' ? query.get('q')?.slice(0, 100) : undefined,
     catalog: view === 'marketplace' && query.get('catalog') === 'applications' ? 'applications' : undefined,
     template: view === 'deployments' && (template === 'orchard-core' || template === 'elsa-essentials-development') ? template : undefined,
+    runtimePlacement: view === 'deployments' ? query.get('placement') ?? undefined : undefined,
     organization: query.get('organization') ?? undefined,
     project: query.get('project') ?? undefined,
     environment: query.get('environment') ?? undefined,
@@ -123,6 +125,7 @@ export function workspaceHref(route: WorkspaceLocation) {
   if (route.view === 'profile' && route.packageQuery) query.set('q', route.packageQuery)
   if (route.view === 'marketplace' && route.catalog) query.set('catalog', route.catalog)
   if (route.view === 'deployments' && route.template) query.set('template', route.template)
+  if (route.view === 'deployments' && route.runtimePlacement) query.set('placement', route.runtimePlacement)
   if (route.organization) query.set('organization', route.organization)
   if (route.project) query.set('project', route.project)
   if (route.environment) query.set('environment', route.environment)

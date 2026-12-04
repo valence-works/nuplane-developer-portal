@@ -50,24 +50,31 @@ internal static partial class OciRuntimeEndpoints
             new { template.Definition.Id, template.Definition.Name, template.Definition.Version, template.Definition.SchemaVersion, template.ContractDigest })));
         group.MapGet("/templates/{templateId}/versions/{version}", (string templateId, string version) =>
             DeploymentTemplates.ByVersion(templateId, version) is { } template ? Results.Bytes(template.Manifest, "application/json") : Results.NotFound());
+        group.MapPost("/review", ReviewAsync);
+        MapTemplateBerth(group);
+        var scoped = group.MapGroup("/placements/{placement:guid}").AddEndpointFilter(RequirePlacementAsync);
+        MapTemplateBerth(scoped);
+    }
+
+    private static void MapTemplateBerth(RouteGroupBuilder group)
+    {
         group.MapGet("/templates/{templateId}", TemplateDescriptorAsync);
         group.MapPost("/templates/{templateId}/review", ReviewTemplateAsync);
-        group.MapPost("/review", ReviewAsync);
         group.MapPost("/berth", LaunchAsync);
         group.MapGet("/berth", (Guid org, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
-            runner.Enabled ? runner.ForwardAsync<BerthState>(org, Slot, HttpMethod.Get, "", null,
+            runner.Enabled ? runner.ForwardAsync<BerthState>(org, RuntimeSlot(http), HttpMethod.Get, "", null,
                 state => Results.Ok(state with { CanManage = BerthEndpoints.CanManage(http), CanLaunchHere = BerthEndpoints.CanManage(http) }), ct)
                 : Task.FromResult(Results.Ok(new BerthState(false, false, null))));
         foreach (var command in new[] { "stop", "restart", "remove" })
             group.MapPost("/berth/{id:guid}/" + command, (Guid org, Guid id, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
-                BerthEndpoints.CanManage(http) ? runner.ForwardAsync<BerthRun>(org, Slot, HttpMethod.Post, $"{id:D}/{command}", null, run => Results.Accepted(value: run), ct)
+                BerthEndpoints.CanManage(http) ? runner.ForwardAsync<BerthRun>(org, RuntimeSlot(http), HttpMethod.Post, $"{id:D}/{command}", null, run => Results.Accepted(value: run), ct)
                     : Task.FromResult(Results.StatusCode(403)));
-        group.MapGet("/berth/{id:guid}/logs", (Guid org, Guid id, LocalBerthClient runner, CancellationToken ct) =>
-            runner.ForwardAsync<BerthLog>(org, Slot, HttpMethod.Get, $"{id:D}/logs", null, Results.Ok, ct));
-        group.MapGet("/berth/launches", (Guid org, LocalBerthClient runner, CancellationToken ct) =>
-            runner.ForwardAsync<BerthLaunchRecord[]>(org, Slot, HttpMethod.Get, "launches", null, Results.Ok, ct, "The local runner’s launch records are unavailable."));
-        group.MapGet("/berth/launches/{id:guid}", (Guid org, Guid id, LocalBerthClient runner, CancellationToken ct) =>
-            runner.ForwardAsync<BerthLaunchRecord>(org, Slot, HttpMethod.Get, $"launches/{id:D}", null, Results.Ok, ct, "The local runner’s launch records are unavailable."));
+        group.MapGet("/berth/{id:guid}/logs", (Guid org, Guid id, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
+            runner.ForwardAsync<BerthLog>(org, RuntimeSlot(http), HttpMethod.Get, $"{id:D}/logs", null, Results.Ok, ct));
+        group.MapGet("/berth/launches", (Guid org, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
+            runner.ForwardAsync<BerthLaunchRecord[]>(org, RuntimeSlot(http), HttpMethod.Get, "launches", null, Results.Ok, ct, "The local runner’s launch records are unavailable."));
+        group.MapGet("/berth/launches/{id:guid}", (Guid org, Guid id, HttpContext http, LocalBerthClient runner, CancellationToken ct) =>
+            runner.ForwardAsync<BerthLaunchRecord>(org, RuntimeSlot(http), HttpMethod.Get, $"launches/{id:D}", null, Results.Ok, ct, "The local runner’s launch records are unavailable."));
     }
 
     private static async Task<IResult> ReviewAsync(Guid org, SelectImage draft, HttpContext http, LocalBerthClient runner, OciRegistry registries,
@@ -111,6 +118,11 @@ internal static partial class OciRuntimeEndpoints
                 return Results.BadRequest(new { error = "The deployment inputs changed. Review them again." });
         }
         catch (CryptographicException) { return Results.BadRequest(new { error = "The review expired or belongs to a different session. Review the image again." }); }
+        var scope = PlacementContext(http);
+        var reviewed = artifact.Template?.Placement;
+        if (scope?.Placement.Id != reviewed?.Id)
+            return Results.Conflict(new { error = "The review belongs to a different placement." });
+        var slot = RuntimeSlot(http);
         var source = artifact.Template is null
             ? (await SourcesAsync(org, runner, db, config, ct)).FirstOrDefault(artifact.Matches)
             : DeploymentTemplates.ForLaunch(org, launch)?.Source;
@@ -118,12 +130,28 @@ internal static partial class OciRuntimeEndpoints
             : Results.BadRequest(new { error = "Use the reviewed deployment template settings." });
         if (!launch.IsValid()) return Results.BadRequest(new { error = "Provide a display name and either no endpoint or a valid port with a root-relative app path." });
         var image = artifact.Image + "@" + artifact.Digest;
-        if (await runner.ReadAsync<BerthLaunchRecord>(org, Slot, $"launches/{input.Id:D}", ct) is { } saved)
-            return saved.IsLatest && saved.Run.Launch == launch && saved.Run.Image == image ? Results.Accepted(value: saved.Run) : Results.Conflict();
+        async Task<IResult?> FindExistingAsync() =>
+            await runner.ReadAsync<BerthLaunchRecord>(org, slot, $"launches/{input.Id:D}", ct) is not { } saved ? null
+                : saved.IsLatest && saved.Run.Launch == launch && saved.Run.Image == image ? Results.Accepted(value: saved.Run) : Results.Conflict();
+        if (await FindExistingAsync() is { } existing) return existing;
+        if (reviewed is not null && !MatchesPlacement(scope, reviewed)) return PlacementChanged();
         var access = await registries.OpenAsync(org, source, artifact.Repository, artifact.Digest, ct);
-        return await runner.ForwardAsync<BerthRun>(org, Slot, HttpMethod.Post, "", new BerthRequest(launch, image, access.PullToken),
+        Task<IResult> ForwardAsync() => runner.ForwardAsync<BerthRun>(org, slot, HttpMethod.Post, "", new BerthRequest(launch, image, access.PullToken),
             run => Results.Accepted(value: run), ct);
+        if (reviewed is null) return await ForwardAsync();
+        return await LocalPlacementRuntime.SerializeAsync(db, org, http, async () =>
+        {
+            if (await FindExistingAsync() is { } saved) return saved;
+            var current = await ReadPlacementAsync(db, org, reviewed.Id, ct);
+            return MatchesPlacement(current, reviewed) ? await ForwardAsync() : PlacementChanged();
+        }, ct, ownerOnly: false);
     }
+
+    private static bool MatchesPlacement(PlacementReview? scope, TemplatePlacement reviewed) =>
+        scope is { CanReview: true } && reviewed == scope.Bind(reviewed.Engine) &&
+        (scope.Environment.ExecutionTargetId is null || scope.Environment.ExecutionTargetId == reviewed.Engine);
+
+    private static IResult PlacementChanged() => Results.Conflict(new { error = "The reviewed placement or environment changed. Review the deployment again." });
 
     private static ITimeLimitedDataProtector Tickets(Guid org, HttpContext http, IDataProtectionProvider provider) =>
         provider.CreateProtector("packboat.external-oci.review.v2", org.ToString("N"), http.User.FindFirstValue(PortalFeature.IssuerClaim)!,

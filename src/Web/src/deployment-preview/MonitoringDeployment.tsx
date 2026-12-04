@@ -40,7 +40,7 @@ export function MonitoringSetup({ base, route, navigate, token, canManage }: Pro
     const controller = new AbortController()
     request<Options>(base + '/monitoring/options?application=' + application, { signal: controller.signal }).then(o => {
       if (!controller.signal.aborted) { setOptions(o); setPath(previous => o.endpoints.includes(previous) ? previous : o.endpoints[0] ?? '') }
-    }, e => { if (!controller.signal.aborted) setError(reason(e)) })
+    }, e => { if (!controller.signal.aborted) { setOptions(undefined); setError(reason(e)) } })
     return () => controller.abort()
   }, [base, application, revision])
   useEffect(() => {

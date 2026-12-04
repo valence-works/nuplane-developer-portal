@@ -39,6 +39,21 @@ internal static class TemplateChecks
         Require(profile.Settings.Environment["ASPNETCORE_ENVIRONMENT"] == "Development");
         Require(!DeploymentTemplates.AcceptsLegacyReview(essentials));
         Require(DeploymentTemplates.Resolve(essentials.Bind(org, Guid.NewGuid(), "New")) == essentials);
+        var engine = Guid.NewGuid().ToString("D");
+        var development = new TemplatePlacement(Guid.NewGuid(), Guid.NewGuid(), 1, 1, "Development", "Essentials", engine);
+        var staging = new TemplatePlacement(Guid.NewGuid(), Guid.NewGuid(), 1, 1, "Staging", "Essentials", engine);
+        var scoped = essentials.Bind(org, Guid.NewGuid(), "New", staging);
+        Require(scoped.VolumeName != essentials.VolumeName(org) && scoped.VolumeName != essentials.Bind(org, Guid.NewGuid(), "New", development).VolumeName);
+        Require(staging.TargetId != development.TargetId && staging.SlotId != staging.Id);
+        var pinned = profile.Artifact;
+        var scopedLaunch = new BerthLaunch(Guid.NewGuid(), null, profile.Settings.ContainerPort, profile.Settings.AppPath,
+            new(profile.Id, pinned.Registry, pinned.Repository, pinned.Reference, pinned.SourceDigest, pinned.Digest,
+                pinned.Platform, "Unknown") { Template = scoped }, profile.Name);
+        Require(DeploymentTemplates.ForLaunch(org, scopedLaunch) == essentials);
+        Require(DeploymentTemplates.ForLaunch(org, scopedLaunch with
+        {
+            Source = scopedLaunch.Source! with { Template = scoped with { VolumeName = essentials.VolumeName(org) } }
+        }) is null);
 
         // A second definition exercises the schema without adding a provider, deployable app or catalog entry.
         var sample = d with { Id = "fixture", Version = "1", Settings = new(8080, "/app", ImmutableDictionary<string, string>.Empty),

@@ -198,6 +198,7 @@ export async function proveEssentialsDevelopment({ owner, portalUrl, docker, unt
     await screenshot('essentials-development-placement')
     await writeFile(resolve(directory, 'essentials-development.json'), JSON.stringify(receipt, null, 2) + '\n')
     console.log('Essentials Development: signed-in review, completed Write Line, and the same workflow reopened after reviewed replacement.')
+    return { receipt, endpoint: replacement.endpoint, sourceReferenceId: published.sourceReferenceId }
   } finally {
     await elsa.close()
     await page.close()

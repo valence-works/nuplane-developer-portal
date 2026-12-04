@@ -77,12 +77,17 @@ export function DependencyInspector({ organization, selection, graph, data, rout
         <p>Completed {asTime(recorded.completedUtc)}</p>
         {placed.project && <WorkspaceLink route={{ ...route, project: placed.project.id, view: 'harbor-review', operation: recorded.id, harbor: { facility: 'hosted-berth' } }} navigate={navigate}>Inspect hosted operation</WorkspaceLink>}
       </> : placed.localLaunchId ? <><p>Local Berth launch</p><code className="bm-record">{placed.localLaunchId}</code>
-        {route.mapLayer === 'evidence' && <WorkspaceLink route={{
+        {placed.project && route.mapLayer === 'evidence' && <WorkspaceLink route={{
           ...route, project: placed.project?.id, view: placed.project ? 'harbor-review' : 'deployments', operation: undefined,
           harbor: { facility: placed.project ? 'berth' : undefined, launch: placed.localLaunchId, berthTab: 'history' },
         }} navigate={navigate}>Inspect recorded launch</WorkspaceLink>}
-      </> : <p>{data.canManage ? 'No hosted operation is linked to this placement.' : 'Hosted operation details require owner access.'}</p>}
+      </> : <p>{!placed.project ? 'No deployment is linked to this placement.' : data.canManage ? 'No hosted operation is linked to this placement.' : 'Hosted operation details require owner access.'}</p>}
       <p className="bm-muted">Live runtime health is available from its runtime inspector when supported.</p></section>}
+    {realization && placed && !placed.project && !placed.monitoringExecutionId &&
+      <WorkspaceLink route={{ view:'deployments', organization:organization.id, runtimePlacement:realization.id,
+        template:placed.localLaunchId ? undefined : 'elsa-essentials-development' }} navigate={navigate}>
+        {placed.localLaunchId ? 'Open placement deployment' : 'Review Essentials deployment'}
+      </WorkspaceLink>}
     {environmentPlacements.length > 0 && <section>
       <h3>Service placements</h3>
       <ul>{environmentPlacements.map(node => <li key={node.key}>

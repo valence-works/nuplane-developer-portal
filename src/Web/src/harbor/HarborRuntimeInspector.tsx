@@ -10,10 +10,10 @@ export type HarborRuntime = ReturnType<typeof useLocalBerth>
 type Tab = 'Overview' | 'Logs' | 'Config' | 'History'
 
 export function HarborRuntimeInspector({ base, projectName, runtime, observed, onWorkshop, organizationRuntime = false,
-  launchId, historyOpen, onHistory, historyHref, historyScope, onBrowseCargo }: {
+  launchId, historyOpen, onHistory, historyHref, historyScope, onBrowseCargo, berthTitle }: {
   base: string; projectName: string; runtime: HarborRuntime; observed?: BerthObservation; onWorkshop?: () => void; organizationRuntime?: boolean
   launchId?: string; historyOpen?: boolean; onHistory?: (launchId?: string, open?: boolean) => void
-  historyHref?: (launchId?: string) => string; historyScope?: string; onBrowseCargo?: () => void
+  historyHref?: (launchId?: string) => string; historyScope?: string; onBrowseCargo?: () => void; berthTitle?: string
 }) {
   const run = runtime.state?.run
   const [tab, setTab] = useState<Tab>('Overview')
@@ -70,15 +70,15 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
     return () => { abort.abort(); clearTimeout(timer) }
   }, [showTab, logUrl, running])
 
-  return <Inspector title={organizationRuntime ? 'Organization Berth' : 'Service Berth'} eyebrow="Container runtime" className={showHistory ? 'harbor-inspector harbor-history-inspector' : 'harbor-inspector'}>
+  return <Inspector title={berthTitle ?? (organizationRuntime ? 'Organization Berth' : 'Service Berth')} eyebrow="Container runtime" className={showHistory ? 'harbor-inspector harbor-history-inspector' : 'harbor-inspector'}>
     <p className="harbor-project-name"><EntityIcon kind={organizationRuntime ? 'organization' : 'project'} size={22}/>{projectName}</p>
     {run?.launch.name && !vacant && !showHistory && <h3>{run.launch.name}</h3>}
     <div className="harbor-badges">
       {showHistory && <span>Current Berth</span>}
       <StatusBadge tone={phase === 'running' ? 'success' : phase === 'failed' || phase === 'dead' ? 'error' : phase === 'unavailable' || phase === 'unknown' ? 'warning' : 'neutral'}>{status}</StatusBadge>
-      {running && run.launch.source?.template && <StatusBadge tone={run.readiness === 'Healthy' ? 'success' : run.readiness === 'Unhealthy' ? 'warning' : 'neutral'}>HTTP probe · {run.readiness ?? 'Unknown'}</StatusBadge>}
+      {running && run.launch.source?.template && <StatusBadge tone={run.readiness === 'Healthy' ? 'success' : run.readiness === 'Unhealthy' ? 'warning' : 'neutral'}>{berthTitle ? 'Application HTTP readiness' : 'HTTP probe'} · {run.readiness ?? 'Unknown'}</StatusBadge>}
       {running && (readiness || !run.launch.source?.template) && <StatusBadge tone={readiness === 'healthy' ? 'success' : readiness === 'unhealthy' ? 'error' : 'neutral'}>
-        {readiness ? `Health: ${readiness}` : 'Readiness unknown'}
+        {readiness ? `${berthTitle ? 'Container health' : 'Health'}: ${readiness}` : 'Readiness unknown'}
       </StatusBadge>}
     </div>
     <nav className="harbor-tabs" aria-label="Berth details">

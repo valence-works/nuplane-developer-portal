@@ -1,6 +1,6 @@
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import { useEffect, useMemo, useState } from 'react'
-import { request, type Organization } from '../api'
+import { HttpError, request, type Organization } from '../api'
 import { berthReserved, useLocalBerth } from '../builds/WorkshopCargo'
 import { EmptyState, Inspector } from '../design/Primitives'
 import { phaseLabels } from '../harbor/BerthArtwork'
@@ -18,12 +18,20 @@ import './runtime.css'
 const scene = buildDistrict()
 const placement = scene.facilities.find(facility => facility.id === 'berth-0')!
 const origin = { x: 0, y: 0 }
+const essentials = 'elsa-essentials-development'
+type ScopedDeployment = {
+  environment: string; targetId: string; canLink: boolean
+  scopedPlacement: { serviceId: string; environmentId: string; revision: number; localLaunchId: string | null }
+}
 
 export default function OrganizationBerth({ organization, subject, token, route, navigate }: {
   organization: Organization; subject: string | null; token: string
   route: WorkspaceLocation; navigate: (next: WorkspaceLocation) => void
 }) {
-  const base = '/api/orgs/' + organization.id + '/runtime'
+  const root = '/api/orgs/' + organization.id
+  const runtimeRoot = root + '/runtime'
+  const scope = route.runtimePlacement
+  const base = scope ? runtimeRoot + '/placements/' + encodeURIComponent(scope) : runtimeRoot
   const runtime = useLocalBerth(base, token)
   const [sources, setSources] = useState<RuntimeSources>()
   const [error, setError] = useState('')
@@ -31,38 +39,100 @@ export default function OrganizationBerth({ organization, subject, token, route,
   const [reviewing, setReviewing] = useState(false)
   const [zoomIndex, setZoom] = useState(1)
   const [pan, setPan] = useState(origin)
+  const [binding, setBinding] = useState<ScopedDeployment>()
+  const [legacyLaunch, setLegacyLaunch] = useState<string>()
+  const [bindingError, setBindingError] = useState('')
+  const [linkError, setLinkError] = useState('')
+  const [bindingRefresh, setBindingRefresh] = useState(0)
+  const [linking, setLinking] = useState(false)
+  const run = runtime.state?.run
+  const launched = run?.launch.id
+  const activeTemplate = run?.launch.source?.template?.id
   useEffect(() => {
     const controller = new AbortController()
     setError('')
-    request<RuntimeSources>(base + '/sources', { signal: controller.signal }).then(value => {
+    request<RuntimeSources>(runtimeRoot + '/sources', { signal: controller.signal }).then(value => {
       if (!controller.signal.aborted) setSources(value)
     }).catch(reason => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Registry sources are unavailable.')
     })
     return () => controller.abort()
-  }, [base, retry])
+  }, [runtimeRoot, retry])
+  useEffect(() => {
+    if (!scope || !runtime.state?.enabled || route.template) return
+    const controller = new AbortController()
+    const options = { signal: controller.signal }
+    async function readPlacement() {
+      const value = await request<ScopedDeployment>(base + '/templates/' + encodeURIComponent(activeTemplate ?? essentials), options)
+      if (options.signal.aborted) return
+      setBinding(value)
+      setBindingError('')
+      const attached = value.scopedPlacement.localLaunchId
+      if (attached && attached === launched) setLinkError('')
+      if (!attached || attached === launched) return
+      try {
+        await request(base + '/berth/launches/' + encodeURIComponent(attached), options)
+      } catch (reason) {
+        if (!(reason instanceof HttpError) || reason.status !== 404) throw reason
+        if (!options.signal.aborted) setLegacyLaunch(attached)
+      }
+    }
+    setLegacyLaunch(undefined)
+    void readPlacement().catch(reason => {
+      if (!options.signal.aborted) setBindingError(reason instanceof Error ? reason.message : 'The deployment link is unavailable.')
+    })
+    return () => controller.abort()
+  }, [scope, activeTemplate, base, launched, runtime.state?.enabled, route.template, bindingRefresh])
+  async function linkPlacement() {
+    if (!binding?.targetId || !scope || !launched || linking) return
+    setLinking(true)
+    setLinkError('')
+    const selection = binding.scopedPlacement
+    try {
+      const saved = await request<ScopedDeployment['scopedPlacement']>(root + '/system/placements/' + encodeURIComponent(scope), {
+        method:'PUT', headers:{ 'X-CSRF':token, 'Content-Type':'application/json' },
+        body: JSON.stringify({ serviceId:selection.serviceId, environmentId:selection.environmentId, projectId:null,
+          hostedDeploymentId:null, localLaunchId:launched, target:binding.targetId, expectedRevision:selection.revision }),
+      })
+      setBinding({ ...binding, scopedPlacement:saved })
+    } catch (reason) {
+      setLinkError(reason instanceof Error ? reason.message : 'The deployment could not be linked.')
+      setBinding(undefined)
+      setBindingRefresh(value => value + 1)
+    }
+    finally { setLinking(false) }
+  }
   const observation = observeBerth(runtime.state, Boolean(runtime.error))
   const status = observation ? phaseLabels[observation.phase] : 'Connecting'
-  const berth = sources?.berth ?? 'Organization Berth'
+  const berth = scope ? 'Placement Berth' : sources?.berth ?? 'Organization Berth'
   const sites = useMemo<MapSite[]>(() => sources?.enabled ? [{ placement, title: berth, label: berth + ' · ' + status, description: status }] : [], [sources?.enabled, berth, status])
   function inspectBerth() {
     setReviewing(false)
-    if (route.template) navigate({ view: 'deployments', organization: organization.id })
+    if (route.template) navigate({ view: 'deployments', organization: organization.id, runtimePlacement: scope })
   }
   function magnify(index: number) { setZoom(index); setPan(origin) }
   const enabled = sources?.enabled && runtime.state?.enabled
   const canLaunch = Boolean(enabled && sources.canManage && runtime.state?.canLaunchHere && !runtime.error && !berthReserved(runtime.state?.run))
   function historyRoute(launch?: string, open = true): WorkspaceLocation {
-    return { view: 'deployments', organization: organization.id, harbor: open ? { launch, berthTab: 'history' } : undefined }
+    return { view: 'deployments', organization: organization.id, runtimePlacement: scope, harbor: open ? { launch, berthTab: 'history' } : undefined }
   }
   return <section className="harbor-content" aria-label="Organization deployments">
     <section className="harbor-map" aria-label="Organization deployment harbor">
       <DistrictMap scene={scene} sites={sites} selected={sites[0]} observed={observation} zoom={scales[zoomIndex]}
         labels pan={pan} onPan={setPan} onSelect={inspectBerth}/>
       <div className="harbor-map-tools">
-        <WorkspaceLink route={{view:'deployment-preview',organization:organization.id}} navigate={navigate}>Preview monitoring</WorkspaceLink>
-        {sources?.enabled && sources.canManage &&
+        {!scope && <WorkspaceLink route={{view:'deployment-preview',organization:organization.id}} navigate={navigate}>Preview monitoring</WorkspaceLink>}
+        {!scope && sources?.enabled && sources.canManage &&
         <button type="button" onClick={() => { if (route.template) navigate({view:'deployments', organization:organization.id}); setReviewing(true) }}>Deploy a registry image</button>}
+        {scope && !route.template && binding && canLaunch && !legacyLaunch && <WorkspaceLink route={{...route,template:essentials}} navigate={navigate}>Review Essentials template</WorkspaceLink>}
+        {scope && !route.template && legacyLaunch && <WorkspaceLink route={{view:'deployments', organization:organization.id,
+          harbor:{launch:legacyLaunch,berthTab:'history'}}} navigate={navigate}>Inspect recorded organization launch</WorkspaceLink>}
+        {scope && !route.template && binding?.canLink && run?.status === 'Running' && binding.scopedPlacement.localLaunchId !== launched &&
+          <button type="button" onClick={() => void linkPlacement()} disabled={linking}>Link deployment to placement</button>}
+        {scope && !route.template && binding?.scopedPlacement.localLaunchId === launched && launched && <span role="status">Deployment linked</span>}
+        {scope && !route.template && linkError && <p role="alert">{linkError}</p>}
+        {scope && !route.template && bindingError && <><p role="alert">{bindingError}</p>
+          <button type="button" onClick={() => setBindingRefresh(value => value + 1)}>Refresh placement</button></>}
       </div>
       <div className="harbor-zoom" aria-label="Map zoom">
         <button aria-label="Zoom out" disabled={!zoomIndex} onClick={() => magnify(zoomIndex - 1)}>−</button>
@@ -77,8 +147,9 @@ export default function OrganizationBerth({ organization, subject, token, route,
       : !sources.enabled ? <Inspector title="Organization deployments"><EmptyState icon="target" title="No deployment target available">A trusted local Docker target is required to deploy a registry image.</EmptyState></Inspector>
       : reviewing ? <RegistryImageReview base={base} token={token} sources={sources} launching={runtime.busy}
           canLaunch={canLaunch} launchError={runtime.actionError} onLaunch={runtime.launch} onInspect={() => setReviewing(false)}/>
-      : <HarborRuntimeInspector historyScope={subject ? JSON.stringify([subject, organization.id, 'organization-berth']) : undefined}
+      : <HarborRuntimeInspector historyScope={subject ? JSON.stringify([subject, organization.id, scope ?? 'organization-berth']) : undefined}
           launchId={route.harbor?.launch} historyOpen={route.harbor?.berthTab === 'history' || Boolean(route.harbor?.launch)}
-          onHistory={(id, open = true) => navigate(historyRoute(id, open))} historyHref={id => workspaceHref(historyRoute(id))} organizationRuntime projectName={organization.name} base={base} runtime={runtime} observed={observation}/>}
+          onHistory={(id, open = true) => navigate(historyRoute(id, open))} historyHref={id => workspaceHref(historyRoute(id))} organizationRuntime berthTitle={scope ? (binding?.environment ? binding.environment + ' placement' : berth) : undefined}
+          projectName={organization.name} base={base} runtime={runtime} observed={observation}/>}
   </section>
 }
