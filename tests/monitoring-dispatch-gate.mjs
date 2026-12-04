@@ -4,10 +4,16 @@ import assert from 'node:assert/strict'
 // Hold the real runner's response on loopback. Docker has already completed the operation.
 // Only the test worker uses this transport. Portal reads and owner changes go directly to their services.
 export async function monitoringDispatchGate(runnerUrl) {
-  let gate
+  let gate, unavailable
   const server = http.createServer((incoming, outgoing) => {
+    if (unavailable && incoming.url.endsWith(unavailable)) {
+      incoming.resume()
+      outgoing.writeHead(503).end()
+      return
+    }
     const upstream = http.request(new URL(incoming.url,runnerUrl), { method:incoming.method, headers:incoming.headers }, async response => {
-      if (!gate || !incoming.url.endsWith(gate.suffix)) {
+      const current = gate
+      if (!current || !incoming.url.endsWith(current.suffix)) {
         outgoing.writeHead(response.statusCode,response.headers)
         response.pipe(outgoing)
         return
@@ -15,8 +21,7 @@ export async function monitoringDispatchGate(runnerUrl) {
       const chunks = []
       for await (const chunk of response) chunks.push(chunk)
       const body = Buffer.concat(chunks)
-      if (response.statusCode === 200 && JSON.parse(body).state === gate.state) {
-        const current = gate
+      if (gate === current && response.statusCode === 200 && JSON.parse(body).state === current.state) {
         current.arrive()
         await current.released
       }
@@ -38,6 +43,11 @@ export async function monitoringDispatchGate(runnerUrl) {
       const released = new Promise(resolve => { release = resolve })
       gate = {suffix,state,arrive,released}
       return { arrived, release() { clearTimeout(timer); gate = undefined; release() } }
+    },
+    unavailable(suffix) {
+      assert.equal(unavailable,undefined)
+      unavailable = suffix
+      return () => { unavailable = undefined }
     },
     close() { server.closeAllConnections(); server.close() },
   }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 
 // Called after the accepted endpoint has been observed Down with its application stopped.
-export async function proveSameApplicationReconnection({ get, execution, success, run, startSame, replace, stopAndRemove, docker, until, capture, page }) {
+export async function proveSameApplicationReconnection({ get, execution, success, run, startSame, beforeReplacement, replace, stopAndRemove, docker, until, capture, page }) {
   const plan = success.plan
   assert.equal(plan.version,2)
   assert.equal(plan.reconnectionPolicy,'ReconnectOwnedRelayAfterSameApplicationRestart')
@@ -26,6 +26,7 @@ export async function proveSameApplicationReconnection({ get, execution, success
   await page.getByText(/^Relay reconnected /).waitFor()
   await capture('automatic-reconnection')
 
+  await beforeReplacement?.()
   const attached = stamp(relay)
   await stopAndRemove()
   const replacement = await replace()

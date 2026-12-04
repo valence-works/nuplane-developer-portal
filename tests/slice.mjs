@@ -138,7 +138,7 @@ const [portalPort, workerPort, runnerPort] = await Promise.all(Array.from({ leng
 const portalUrl = `http://127.0.0.1:${portalPort}`
 const runnerUrl = `http://127.0.0.1:${runnerPort}`
 let browser
-let dispatchGate
+let dispatchGate, observationGate
 let feed
 qualification: try {
   const keycloakSource = JSON.parse(await readFile(resolve(root, 'src/AppHost/Realms/nuplane-realm.json'), 'utf8'))
@@ -305,12 +305,14 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await checkHttp(runnerUrl + '/health')
   const workspaceKey = randomBytes(32).toString('base64')
   const fixture = cloud ? null : await createRegistryFixture(directory, resolve(root, 'src/Portal/appsettings.json'))
+  const {monitoringDispatchGate} = await import('./monitoring-dispatch-gate.mjs')
+  observationGate = await monitoringDispatchGate(runnerUrl)
   const portalEnvironment = {
     ...common, ...(fixture && { ASPNETCORE_CONTENTROOT: fixture.contentRoot }),
     Identity__Authority: issuer, Identity__ClientSecret: 'nuplane-local-development', AutomaticBuilds__PollSeconds: '1',
     Feed__ServiceIndex: feedOrigin + '/v3/index.json', Feed__ReadToken: feedToken, Feed__AllowLoopback: 'true',
     Workspace__CredentialKey: workspaceKey, Workspace__DevelopmentRegistry: repositoryHost,
-    Berth__Endpoint: runnerUrl + '/', Berth__Token: token,
+    Berth__Endpoint: observationGate.url, Berth__Token: token,
     Portal__Seed: 'true', Identity__OperatorSubjects__0: '33333333-3333-4333-8333-333333333333', ASPNETCORE_WEBROOT: resolve(root, 'src/Web/dist'),
   }
   const portal = start('Portal', portalPort, portalEnvironment)
@@ -328,7 +330,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     workerEnv.Cloud__PulumiBackend = `file://${state}`
     workerEnv.Cloud__PulumiPassphrase = randomBytes(32).toString('base64')
   }
-  dispatchGate = await (await import('./monitoring-dispatch-gate.mjs')).monitoringDispatchGate(runnerUrl)
+  dispatchGate = await monitoringDispatchGate(runnerUrl)
   const monitoringEnv = { ...workerEnv, Runner__Endpoint:dispatchGate.url }
   const worker = start('Worker', workerPort, process.argv.includes('--monitoring-authority')
     ? monitoringEnv : cloud || profileSettings ? workerEnv : { ...workerEnv, Testing__PauseDispatchFile: marker })
@@ -562,7 +564,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   if (process.argv.includes('--monitoring')) {
     let runtimeWorker = worker
     await (await import('./connected-monitoring.mjs')).proveMonitoring({
-      owner, developer, outsider:contoso, portalUrl, project:developer.project, direct:externalDraft, docker, directory, until,
+      owner, developer, outsider:contoso, portalUrl, project:developer.project, direct:externalDraft, docker, directory, until, observationGate,
       signInOwner: () => login('pilot-owner@example.invalid'),
       restartWorker: async () => {
         await stop(runtimeWorker, 'SIGKILL')
@@ -1517,7 +1519,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await checkDeploymentPreviewBrowser(systemFixture)
   await (await import('./connected-monitoring.mjs')).proveMonitoring({
     owner, developer, outsider: contoso, portalUrl, project: developer.project, berthApi, publication: publishId, port: Number(directPort),
-    docker, directory, until, signInOwner: () => login('pilot-owner@example.invalid'), direct: provider === 'Sqlite' ? externalDraft : null, restartWorker: async () => {
+    docker, directory, until, observationGate, signInOwner: () => login('pilot-owner@example.invalid'), direct: provider === 'Sqlite' ? externalDraft : null, restartWorker: async () => {
       await stop(monitoringWorker, 'SIGKILL')
       monitoringWorker = start('Worker', workerPort, monitoringEnv, 'Worker-monitoring-restarted')
       await checkHttp('http://127.0.0.1:' + workerPort + '/health')
@@ -1588,6 +1590,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await checkProfileSettings(owner, run, directory)
 } finally {
   dispatchGate?.close()
+  observationGate?.close()
   feed?.close()
   await browser?.close()
   for (const child of services) await stop(child, 'SIGKILL')

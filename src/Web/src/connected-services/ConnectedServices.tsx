@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { HttpError, request, type Organization } from '../api'
 import { EmptyState, EntityIcon, StatusBadge } from '../design/Primitives'
+import { HealthSignal, SignalMotionControl, useSignalMotion } from '../design/HealthSignals'
 import { DistrictMap, type MapSite } from '../harbor/district/DistrictMap'
 import { buildDistrict, initialDistrict } from '../harbor/district/scene'
 import { connectedViews, type ConnectedView, type WorkspaceLocation } from '../workspace/navigation'
@@ -76,7 +77,7 @@ function ServiceButton({ id, selected, select, detail, event, failureCue, button
   const service = services[id]
   return <button type="button" ref={buttonRef} className="cs-service" aria-label={service.name} aria-description={event.services[id].severity + '. ' + event.services[id].detail} aria-pressed={selected === id} onClick={() => select(id)}>
     <span className="cs-service-art"><EntityIcon kind={service.icon} size={38}/>
-      {failureCue && <span className="cs-signal" data-signal="fire" aria-hidden="true"/>}</span><span className="cs-service-label"><strong>{service.name}</strong><small>{detail ?? service.role}</small></span><Severity value={event.services[id].severity}/>
+      {failureCue && <HealthSignal kind="fire"/>}</span><span className="cs-service-label"><strong>{service.name}</strong><small>{detail ?? service.role}</small></span><Severity value={event.services[id].severity}/>
   </button>
 }
 
@@ -92,35 +93,14 @@ function Workbench({ run, total, ...selection }: SelectionProps & { run: Run; to
 function Business({ route, layered, ...selection }: SelectionProps & { route: string; layered: boolean }) {
   const { event, select } = selection
   const orchard = useRef<HTMLButtonElement>(null)
-  const [animate, setAnimate] = useState(() => {
-    try { return localStorage.getItem('packboat-health-motion') !== 'off' }
-    catch { return true }
-  })
-  const [reducedMotion, setReducedMotion] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
-  useEffect(() => {
-    if (!layered) return
-    const media = matchMedia('(prefers-reduced-motion: reduce)')
-    const update = () => setReducedMotion(media.matches)
-    update()
-    media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
-  }, [layered])
+  const motion = useSignalMotion()
   const critical = layered && ['Critical', 'Failed'].includes(event.services.orchard.severity)
   const degraded = layered && event.relationships.http.severity === 'Degraded'
 
-  return <section aria-label="Recorded dependencies" className="pb-panel cs-deps" data-signal-motion={layered && animate && !reducedMotion ? 'on' : 'off'}>
+  return <section aria-label="Recorded dependencies" className="pb-panel cs-deps" data-signal-motion={layered && motion.animate ? 'on' : 'off'}>
     <h2>Service relationships</h2>
     <p>{layered ? 'Historical observations on controlled Docker. Current runtime health is unknown.' : 'Dependencies exercised on the recorded Docker target.'}</p>
-    {layered && <div className="cs-signal-controls">
-      <button type="button" className="secondary" aria-pressed={animate && !reducedMotion} aria-disabled={reducedMotion}
-        onClick={() => {
-          if (reducedMotion) return
-          const enabled = !animate
-          setAnimate(enabled)
-          try { localStorage.setItem('packboat-health-motion', enabled ? 'on' : 'off') } catch { /* The in-view preference still applies. */ }
-        }}>Animate recorded signals</button>
-      {reducedMotion && <small>Static signals follow your reduced-motion setting.</small>}
-    </div>}
+    {layered && <SignalMotionControl motion={motion} label="Animate recorded signals"/>}
     {critical && <p className="cs-fault-location"><strong>Recorded direct failure</strong>
       <button type="button" className="project-text-link" onClick={() => {
         select('orchard')
@@ -131,7 +111,7 @@ function Business({ route, layered, ...selection }: SelectionProps & { route: st
       <ServiceButton id="kuma" {...selection}/>
       <div className="cs-edge" data-relationship="http" data-severity={event.relationships.http.severity}>
         <span>Checks HTTP</span><code>GET {route}</code>
-        {degraded && <span className="cs-impact-label"><span className="cs-signal" data-signal="smoke" aria-hidden="true"/>Dependency impact</span>}
+        {degraded && <span className="cs-impact-label"><HealthSignal kind="smoke"/>Dependency impact</span>}
         <Severity value={event.relationships.http.severity}/><i aria-hidden="true"/>
       </div>
       <ServiceButton id="orchard" {...selection} buttonRef={orchard} failureCue={critical}/>

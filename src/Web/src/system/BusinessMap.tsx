@@ -1,19 +1,21 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Organization } from '../api'
 import { EmptyState, EntityIcon } from '../design/Primitives'
+import { HealthSignal, useSignalMotion } from '../design/HealthSignals'
 import { WorkspaceLink } from '../workspace/WorkspaceShell'
 import type { WorkspaceLocation } from '../workspace/navigation'
 import { kinds, nodeKey, type Binding, type BusinessNode, type NodeKind } from './businessGraph'
 import { asTime, DependencyInspector } from './DependencyInspector'
 import { MapEnvironmentLayer, MapLayerHeading, MapRelationshipList } from './EnvironmentMapLayers'
+import { observedRelationship, PlacementEndpointEvidence, usePlacementEndpoint } from './PlacementEndpointEvidence'
 import { EnvironmentControl, OperationsLinks, useOperationsContext } from './OperationsContext'
 import { environmentLocation, selectionLocation, type MapGraph, type Navigate } from './operationsSelection'
 import './business-map.css'
 
 const art = { service: 'stack', placement: 'deployment', project: 'project', environment: 'environment', feed: 'feed', registry: 'registry' } as const
 
-function DependencyDiagram({ selected, graph, destination, navigate }: {
-  selected: BusinessNode; graph: MapGraph; destination: (node: BusinessNode) => WorkspaceLocation; navigate: Navigate
+function DependencyDiagram({ selected, graph, degraded, destination, navigate }: {
+  selected: BusinessNode; graph: MapGraph; degraded?: Binding; destination: (node: BusinessNode) => WorkspaceLocation; navigate: Navigate
 }) {
   const field = useRef<HTMLDivElement>(null)
   const [lines, setLines] = useState<string[]>([])
@@ -48,6 +50,7 @@ function DependencyDiagram({ selected, graph, destination, navigate }: {
           <WorkspaceLink route={destination(other)} navigate={navigate}>
             <span className="bm-node-kind"><EntityIcon kind={art[other.kind]} size={23}/>{kinds[other.kind]}</span>
             <strong>{other.name}</strong><span className="bm-relation">{edge.label}</span>
+            {edge === degraded && <span className="bm-observed-state"><HealthSignal kind="smoke"/>Degraded HTTP dependency</span>}
           </WorkspaceLink>
         </div>
       }) : <p className="bm-no-binding">None configured</p>}</div>
@@ -77,6 +80,9 @@ export default function BusinessMap({ organization, route, navigate }: { organiz
     : route
   const context = useOperationsContext(organization, mapRoute)
   const { data, fullGraph, graph, nodes, selected, selection, loading, readAt, error, refresh, missingEnvironment } = context
+  const relationship = (layer === 'resources' || layer === 'evidence') ? observedRelationship(graph, selection) : undefined
+  const endpoint = usePlacementEndpoint(organization.id, relationship, readAt)
+  const motion = useSignalMotion()
   const titleRef = useRef<HTMLHeadingElement>(null)
   const layerHeading = useRef<HTMLHeadingElement>(null)
   const focus = useRef<'inspector' | 'layer' | undefined>(undefined)
@@ -108,7 +114,7 @@ export default function BusinessMap({ organization, route, navigate }: { organiz
     return { ...next, business: { environment, node: nodeKey('environment', environment) } }
   }
 
-  return <section className="bm-page" data-layered={layer ? true : undefined} aria-label="Business map">
+  return <section className="bm-page" data-layered={layer ? true : undefined} data-signal-motion={motion.animate ? 'on' : 'off'} aria-label="Business map">
     <header className="bm-heading"><div><h1>Business map</h1><p>Configured services, deployments and project resources in {organization.name}.</p></div>
       <div className="bm-read">
         <WorkspaceLink route={{ view:'business-connected-services', organization:organization.id, project:route.project, business:mapRoute.business, mapLayer:layer }}
@@ -160,7 +166,10 @@ export default function BusinessMap({ organization, route, navigate }: { organiz
       {selected && selection ? <div className="bm-workspace">
         <div className="bm-layer-stack">
           {layer && <MapLayerHeading route={mapRoute} selection={selection} graph={graph} heading={layerHeading} navigate={followLayer}/>}
-          {layer !== 'evidence' && <DependencyDiagram selected={selected} graph={graph} destination={destination} navigate={followNode}/>}
+          {relationship && <PlacementEndpointEvidence relationship={relationship} read={endpoint} motion={motion}
+            route={mapRoute} navigate={navigate} destination={destination} inspect={followNode}/>}
+          {layer !== 'evidence' && <DependencyDiagram selected={selected} graph={graph} destination={destination} navigate={followNode}
+            degraded={endpoint?.state === 'Degraded' ? relationship?.edge : undefined}/>}
           {layer === 'resources' && <MapRelationshipList selected={selected} graph={graph} destination={destination} navigate={followNode}/>}
         </div>
         <div className="ops-context">
