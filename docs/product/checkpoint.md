@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Placement-attributed HTTP observations · implementation review
+
+The layered map follows the monitored HTTP relationship to its exact environment placement and approved execution. A controlled Docker run showed HTTP 200, then an attributed 503 on the same path, then recovery. The map localized the impact to the HTTP dependency. The signed-in proof kept expected stop, stale, unavailable and unknown separate, including a retained sample from an earlier relay generation and a late provider reply after the monitor placement was detached. [Architecture and evidence](../reviews/layered-environment-map/placement-observation-review.md#signed-in-controlled-evidence) · [Open #64](https://github.com/valence-works/packboat/issues/64)
+
 ## Layered Business Map · implementation review
 
 A signed-in developer opened the optional **Layered map**, selected Staging and followed an explicit relationship to a service placement. Switching to an environment without a placement kept the logical service selected. From **Deployment evidence**, the developer opened an organization-level historical recording and returned to the original placement. In the archived Orchard drill, heartbeat #6 identifies a direct Critical Orchard failure, a Degraded HTTP dependency, Reporting Kuma and Unknown PostgreSQL. The map shows the source and UTC time. Planned stop and recovery remain distinct. A manual toggle and operating-system reduced motion leave the status text and static cues visible. [Architecture review and screenshots](../reviews/layered-environment-map/README.md) · [Open design issue #64](https://github.com/valence-works/packboat/issues/64)
@@ -105,6 +109,10 @@ The integrated browser scenario also verifies direct entry from Build plan, a de
 **What survived the release.** A signed-in owner reopened the same Hello service across Harbor staging and Release rehearsal. The saved service, environments, placements, registration receipt and hosted operation all retained their IDs from the earlier P0 release. The rehearsal placement still had no deployment. The hosted application's declared route returned HTTP 200 on the same Azure revision. [Business map and registration screenshots from the controlled browser journey](../reviews/handcrafted-portal/README.md#connected-harbor-business-map)
 
 **Next review.** [#50](https://github.com/valence-works/packboat/issues/50) is ready for the first reviewed multi-resource change set. [#51](https://github.com/valence-works/packboat/issues/51) carries the connected deployment and recovery acceptance criteria. The [cross-host evidence](../cross-host-capability.md) establishes the compatibility boundary for #54. [Start a repository-based architecture review](README.md#start-the-next-architecture-review)
+
+## Stock Elsa Essentials readiness in Development · 4 December 2026
+
+On the pinned ARM64 image, a signed-in owner observed `Degraded` while the disposable volume’s SQLite path was unavailable. The native endpoint returned HTTP 503 with the `default` shell inactive. Restoring that path brought the same container to native HTTP 200 and Packboat `Healthy`. The owner reopened the prior version and execution from the retained volume. [Signed-in capture and native receipt](../reviews/essentials-development/README.md#controlled-warming-up-and-recovery) · [Development PR #101](https://github.com/valence-works/packboat/pull/101)
 
 ## Local Berth completion · 2 December 2026
 

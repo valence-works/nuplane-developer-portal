@@ -189,7 +189,6 @@ export async function proveEssentialsDevelopment({ owner, portalUrl, docker, unt
       replacement: { id: replacement.run.launch.id, containerId: replacement.run.containerId, placement: retainedPlacement, readiness: replacement.readiness,
         workflowVersionRead: version, executionRead: execution, status: retained.status }
     }
-    await writeFile(resolve(directory, 'essentials-development.json'), JSON.stringify(receipt, null, 2) + '\n')
     await navigate('environments')
     await page.getByRole('link', { name: 'Open environment Development', exact: true }).click()
     const inspector = page.getByRole('complementary', { name: 'Dependency inspector' })
@@ -197,6 +196,7 @@ export async function proveEssentialsDevelopment({ owner, portalUrl, docker, unt
     await inspector.getByRole('link', { name: /Elsa Essentials/ }).click()
     await inspector.getByText(replacement.run.launch.id, { exact: true }).waitFor()
     await screenshot('essentials-development-placement')
+    await writeFile(resolve(directory, 'essentials-development.json'), JSON.stringify(receipt, null, 2) + '\n')
     console.log('Essentials Development: signed-in review, completed Write Line, and the same workflow reopened after reviewed replacement.')
     return { receipt, endpoint: replacement.endpoint, sourceReferenceId: published.sourceReferenceId }
   } finally {

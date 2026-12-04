@@ -1,0 +1,89 @@
+{
+  "execution": "58775dac-3e7c-d8a8-7118-5927c2d292e1",
+  "environment": "72168998-946b-4220-85d1-31e1e990f7a5",
+  "application": "7ae7b2ed-a13a-434d-bfa4-05355449fe40",
+  "monitor": "61d674ab-b28d-c2ac-7ada-cd005775df4e",
+  "platform": "linux/arm64",
+  "responding": {
+    "environment": "72168998-946b-4220-85d1-31e1e990f7a5",
+    "application": "7ae7b2ed-a13a-434d-bfa4-05355449fe40",
+    "monitor": "61d674ab-b28d-c2ac-7ada-cd005775df4e",
+    "execution": "58775dac-3e7c-d8a8-7118-5927c2d292e1",
+    "state": "Responding",
+    "observedAt": "2026-12-04T06:51:50.50162+00:00",
+    "httpStatus": 200
+  },
+  "degraded": {
+    "environment": "72168998-946b-4220-85d1-31e1e990f7a5",
+    "application": "7ae7b2ed-a13a-434d-bfa4-05355449fe40",
+    "monitor": "61d674ab-b28d-c2ac-7ada-cd005775df4e",
+    "execution": "58775dac-3e7c-d8a8-7118-5927c2d292e1",
+    "state": "Degraded",
+    "observedAt": "2026-12-04T06:52:23.572125+00:00",
+    "httpStatus": 503
+  },
+  "recovered": {
+    "environment": "72168998-946b-4220-85d1-31e1e990f7a5",
+    "application": "7ae7b2ed-a13a-434d-bfa4-05355449fe40",
+    "monitor": "61d674ab-b28d-c2ac-7ada-cd005775df4e",
+    "execution": "58775dac-3e7c-d8a8-7118-5927c2d292e1",
+    "state": "Responding",
+    "observedAt": "2026-12-04T06:52:34.264926+00:00",
+    "httpStatus": 200
+  },
+  "unavailable": {
+    "environment": "72168998-946b-4220-85d1-31e1e990f7a5",
+    "application": "7ae7b2ed-a13a-434d-bfa4-05355449fe40",
+    "monitor": "61d674ab-b28d-c2ac-7ada-cd005775df4e",
+    "execution": "58775dac-3e7c-d8a8-7118-5927c2d292e1",
+    "state": "Unavailable",
+    "observedAt": null,
+    "httpStatus": null
+  },
+  "agedInTransit": {
+    "environment": "72168998-946b-4220-85d1-31e1e990f7a5",
+    "application": "7ae7b2ed-a13a-434d-bfa4-05355449fe40",
+    "monitor": "61d674ab-b28d-c2ac-7ada-cd005775df4e",
+    "execution": "58775dac-3e7c-d8a8-7118-5927c2d292e1",
+    "state": "Stale",
+    "observedAt": "2026-12-04T06:53:04.313551+00:00",
+    "httpStatus": 200
+  },
+  "stale": {
+    "environment": "72168998-946b-4220-85d1-31e1e990f7a5",
+    "application": "7ae7b2ed-a13a-434d-bfa4-05355449fe40",
+    "monitor": "61d674ab-b28d-c2ac-7ada-cd005775df4e",
+    "execution": "58775dac-3e7c-d8a8-7118-5927c2d292e1",
+    "state": "Stale",
+    "observedAt": "2026-12-04T06:53:04.313551+00:00",
+    "httpStatus": 200
+  },
+  "expectedStop": {
+    "environment": "72168998-946b-4220-85d1-31e1e990f7a5",
+    "application": "7ae7b2ed-a13a-434d-bfa4-05355449fe40",
+    "monitor": "61d674ab-b28d-c2ac-7ada-cd005775df4e",
+    "execution": "58775dac-3e7c-d8a8-7118-5927c2d292e1",
+    "state": "ExpectedStop",
+    "observedAt": "2026-12-04T06:54:01.809602+00:00",
+    "httpStatus": null
+  },
+  "earlierGeneration": {
+    "environment": "72168998-946b-4220-85d1-31e1e990f7a5",
+    "application": "7ae7b2ed-a13a-434d-bfa4-05355449fe40",
+    "monitor": "61d674ab-b28d-c2ac-7ada-cd005775df4e",
+    "execution": "58775dac-3e7c-d8a8-7118-5927c2d292e1",
+    "state": "Unknown",
+    "observedAt": null,
+    "httpStatus": null
+  },
+  "afterReconnect": {
+    "environment": "72168998-946b-4220-85d1-31e1e990f7a5",
+    "application": "7ae7b2ed-a13a-434d-bfa4-05355449fe40",
+    "monitor": "61d674ab-b28d-c2ac-7ada-cd005775df4e",
+    "execution": "58775dac-3e7c-d8a8-7118-5927c2d292e1",
+    "state": "Responding",
+    "observedAt": "2026-12-04T06:54:11.137997+00:00",
+    "httpStatus": 200
+  },
+  "lateReplyStatus": 404
+}

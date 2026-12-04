@@ -17,6 +17,10 @@ The owner removed the stopped container and confirmed a replacement using the re
 
 The stale contract check returned HTTP 409 before launch. The unsigned Elsa catalog request returned HTTP 401. The native volume probe verified empty-directory ownership with the stock image and write access after the same volume was mounted with `volume-nocopy`. [Contract preflight](contract-preflight.md) · [Pinned upstream producer](https://github.com/elsa-workflows/elsa-foundation/actions/runs/47190464085)
 
+## Controlled warming-up and recovery
+
+A separate signed-in Development run exercised the pinned stock ARM64 replacement on the retained test volume. After stopping and removing the first fixture container, the witness temporarily held the disposable SQLite path `/app/data/elsa-essentials.db` unavailable inside that same volume. The reviewed image and process settings stayed the same. The native endpoint returned HTTP 503 with `default` inactive at `21:27:04.323Z`. Packboat showed the HTTP probe as `Degraded` while Docker still reported `starting`. After the witness restored the original database path, the same replacement container returned HTTP 200 and Packboat reported `Healthy` at `21:27:10.079Z`. The owner reopened the prior workflow version and completed execution using a fresh Elsa sign-in. [Signed-in warming-up capture](essentials-warming-up.jpg) · [Timestamped native and Packboat receipt](warming-up-receipt.json)
+
 ## Exercise the same witness
 
 Use the SQLite First slice fixture with the native ARM64 Docker target. The [witness](../../../tests/essentials-development.mjs) accepts the fixture's owner session, Portal URL, Docker helper, polling helper, cleanup registries and evidence directory. Run it immediately after owner provisioning in an isolated copy of the First slice harness and stop the fixture after it completes. Pass the pinned upstream synthetic Development identity value through `ELSA_ESSENTIALS_SMOKE_PASSWORD` in the fixture process environment. The volume cleanup matches the organization, template and claimed volume ID before removal.

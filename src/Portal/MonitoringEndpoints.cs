@@ -29,6 +29,7 @@ internal static class MonitoringEndpoints
         group.MapPost("/reviews", ReviewAsync);
         group.MapGet("/executions/open", OpenExecutionsAsync);
         group.MapGet("/executions/{id:guid}", ReadAsync);
+        group.MapGet("/environments/{environment:guid}/observations/{monitor:guid}", PlacementObservations.ReadAsync);
         group.MapPost("/executions/{id:guid}/approval-review", ReviewApprovalAsync);
         group.MapPost("/executions/{id:guid}/approve", ApproveAsync);
         group.MapPost("/executions/{id:guid}/resume", ResumeAsync);
@@ -96,8 +97,8 @@ internal static class MonitoringEndpoints
             run.ContainerId == null || run.Launch.ContainerPort is not int port || s.Placement.LocalLaunchId != choice.Launch ||
             run.Launch.Id != choice.Launch || !s.Runtime.Endpoints.Contains(choice.Path) || !MonitoringContract.StaticPath(choice.Path))
             throw new ReviewProblem("The application, route or authorized target changed. Reopen the selection.");
-        var release = MonitoringContract.Release(s.Runtime.Target.Platform, choice.Template);
-        if (release == null || release.Version != choice.Version || (version == 1 && release.Id != MonitoringContract.HistoryId))
+        var release = MonitoringContract.Release(s.Runtime.Target.Platform, choice.Template, choice.Version);
+        if (release == null || release.Version != choice.Version || (version == 1 && (release.Id != MonitoringContract.HistoryId || MonitoringContract.HasBindingSamples(release))))
             throw new ReviewProblem("Choose a qualified template version for this target.");
         var endpoint = new ReviewedEndpoint(s.Placement.ProjectId ?? Guid.Empty, choice.Launch, run.ContainerId, run.Image, port, choice.Path);
         var monitor = MonitoringContract.MonitorIdentity(version, org, s.Environment.Id, s.Placement.Id, release, endpoint);
