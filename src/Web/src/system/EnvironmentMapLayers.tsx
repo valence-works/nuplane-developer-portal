@@ -21,12 +21,15 @@ export function MapEnvironmentLayer({ environments, graph, scope, destination, n
     <h2 id="bm-layer-heading" ref={heading} tabIndex={-1}>Environments</h2>
     <p>Choose an environment to follow its configured service placements.</p>
     {environments.length ? <ul className="bm-layer-environments">
-      {environments.map(environment => <li key={environment.id}>
-        <WorkspaceLink route={destination(environment.id)} navigate={navigate} current={scope === environment.id} className="bm-layer-environment">
-          <EntityIcon kind="environment" size={40}/><strong>{environment.name}</strong>
-          <span>{count.get(environment.id) ?? 0} service placements</span>
-        </WorkspaceLink>
-      </li>)}
+      {environments.map(environment => {
+        const placements = count.get(environment.id) ?? 0
+        return <li key={environment.id}>
+          <WorkspaceLink route={destination(environment.id)} navigate={navigate} current={scope === environment.id} className="bm-layer-environment">
+            <EntityIcon kind="environment" size={40}/><strong>{environment.name}</strong>
+            <span>{placements} service {placements === 1 ? 'placement' : 'placements'}</span>
+          </WorkspaceLink>
+        </li>
+      })}
     </ul> : <EmptyState icon="environment" title="No configured environments">An organization owner can create an environment in configuration.</EmptyState>}
     <p>Environment runtime observation <StatusBadge>Unavailable</StatusBadge></p>
   </section>

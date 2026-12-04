@@ -92,7 +92,10 @@ function Workbench({ run, total, ...selection }: SelectionProps & { run: Run; to
 function Business({ route, layered, ...selection }: SelectionProps & { route: string; layered: boolean }) {
   const { event, select } = selection
   const orchard = useRef<HTMLButtonElement>(null)
-  const [animate, setAnimate] = useState(true)
+  const [animate, setAnimate] = useState(() => {
+    try { return localStorage.getItem('packboat-health-motion') !== 'off' }
+    catch { return true }
+  })
   const [reducedMotion, setReducedMotion] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
   useEffect(() => {
     if (!layered) return
@@ -110,7 +113,12 @@ function Business({ route, layered, ...selection }: SelectionProps & { route: st
     <p>{layered ? 'Historical observations on controlled Docker. Current runtime health is unknown.' : 'Dependencies exercised on the recorded Docker target.'}</p>
     {layered && <div className="cs-signal-controls">
       <button type="button" className="secondary" aria-pressed={animate && !reducedMotion} aria-disabled={reducedMotion}
-        onClick={() => { if (!reducedMotion) setAnimate(value => !value) }}>Animate recorded signals</button>
+        onClick={() => {
+          if (reducedMotion) return
+          const enabled = !animate
+          setAnimate(enabled)
+          try { localStorage.setItem('packboat-health-motion', enabled ? 'on' : 'off') } catch { /* The in-view preference still applies. */ }
+        }}>Animate recorded signals</button>
       {reducedMotion && <small>Static signals follow your reduced-motion setting.</small>}
     </div>}
     {critical && <p className="cs-fault-location"><strong>Recorded direct failure</strong>
