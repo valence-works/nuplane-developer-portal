@@ -42,7 +42,11 @@ export type EnvironmentListLocation = {
   placements?: 'with' | 'without'
 }
 
+export const mapLayers = ['environments', 'resources', 'evidence'] as const
+export type MapLayer = typeof mapLayers[number]
+
 export type WorkspaceLocation = {
+  mapLayer?: MapLayer
   environmentList?: EnvironmentListLocation
   view: WorkspaceView; planSection?: PlanSection; packageQuery?: string; observation?: string; service?: string; heartbeat?: string; catalog?: 'applications'; template?: 'orchard-core'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }; preview?: PreviewLocation
 }
@@ -62,6 +66,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
   return {
     view: isConnectedView(view) || isPreviewView(view) || view === 'profile' || view === 'business-map' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'workshop' || view === 'releases' ? view
       : projectViews.find(item => item.view === view)?.view ?? sections.find(section => section.view === view)?.view ?? defaultView,
+    ...((view === 'business-map' || isConnectedView(view)) && { mapLayer: mapLayers.find(layer => layer === query.get('mapLayer')) }),
     ...(view === 'environments' && { environmentList: readEnvironmentList(query) }),
     planSection: view === 'profile' ? planSections.find(section => section === query.get('section')) : undefined,
     packageQuery: view === 'profile' ? query.get('q')?.slice(0, 100) : undefined,
@@ -122,6 +127,7 @@ export function workspaceHref(route: WorkspaceLocation) {
   if (route.environment) query.set('environment', route.environment)
   if (route.business?.environment) query.set('mapEnvironment', route.business.environment)
   if (route.business?.node) query.set('mapNode', route.business.node)
+  if ((route.view === 'business-map' || isConnectedView(route.view)) && route.mapLayer) query.set('mapLayer', route.mapLayer)
   if (isPreviewView(route.view) && route.preview) {
     if (route.preview.environment) query.set('previewEnv', route.preview.environment)
     if (route.preview.application) query.set('previewApplication', route.preview.application)

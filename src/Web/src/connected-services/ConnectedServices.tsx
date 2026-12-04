@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import { HttpError, request, type Organization } from '../api'
 import { EmptyState, EntityIcon, StatusBadge } from '../design/Primitives'
 import { DistrictMap, type MapSite } from '../harbor/district/DistrictMap'
@@ -70,10 +70,13 @@ function Harbor({ selected, select, event }: SelectionProps) {
   </section>
 }
 
-function ServiceButton({ id, selected, select, detail, event }: SelectionProps & { id: Service; detail?: string }) {
+function ServiceButton({ id, selected, select, detail, event, failureCue, buttonRef }: SelectionProps & {
+  id: Service; detail?: string; failureCue?: boolean; buttonRef?: Ref<HTMLButtonElement>
+}) {
   const service = services[id]
-  return <button type="button" className="cs-service" aria-label={service.name} aria-description={event.services[id].severity + '. ' + event.services[id].detail} aria-pressed={selected === id} onClick={() => select(id)}>
-    <EntityIcon kind={service.icon} size={38}/><span><strong>{service.name}</strong><small>{detail ?? service.role}</small></span><Severity value={event.services[id].severity}/>
+  return <button type="button" ref={buttonRef} className="cs-service" aria-label={service.name} aria-description={event.services[id].severity + '. ' + event.services[id].detail} aria-pressed={selected === id} onClick={() => select(id)}>
+    <span className="cs-service-art"><EntityIcon kind={service.icon} size={38}/>
+      {failureCue && <span className="cs-signal" data-signal="fire" aria-hidden="true"/>}</span><span className="cs-service-label"><strong>{service.name}</strong><small>{detail ?? service.role}</small></span><Severity value={event.services[id].severity}/>
   </button>
 }
 
@@ -86,14 +89,55 @@ function Workbench({ run, total, ...selection }: SelectionProps & { run: Run; to
   </section>
 }
 
-function Business({ route, ...selection }: SelectionProps & { route: string }) {
-  return <section aria-label="Recorded dependencies" className="pb-panel cs-deps"><h2>Service relationships</h2>
-    <p>Dependencies exercised on the recorded Docker target.</p>
+function Business({ route, layered, ...selection }: SelectionProps & { route: string; layered: boolean }) {
+  const { event, select } = selection
+  const orchard = useRef<HTMLButtonElement>(null)
+  const [animate, setAnimate] = useState(() => {
+    try { return localStorage.getItem('packboat-health-motion') !== 'off' }
+    catch { return true }
+  })
+  const [reducedMotion, setReducedMotion] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+  useEffect(() => {
+    if (!layered) return
+    const media = matchMedia('(prefers-reduced-motion: reduce)')
+    const update = () => setReducedMotion(media.matches)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [layered])
+  const critical = layered && ['Critical', 'Failed'].includes(event.services.orchard.severity)
+  const degraded = layered && event.relationships.http.severity === 'Degraded'
+
+  return <section aria-label="Recorded dependencies" className="pb-panel cs-deps" data-signal-motion={layered && animate && !reducedMotion ? 'on' : 'off'}>
+    <h2>Service relationships</h2>
+    <p>{layered ? 'Historical observations on controlled Docker. Current runtime health is unknown.' : 'Dependencies exercised on the recorded Docker target.'}</p>
+    {layered && <div className="cs-signal-controls">
+      <button type="button" className="secondary" aria-pressed={animate && !reducedMotion} aria-disabled={reducedMotion}
+        onClick={() => {
+          if (reducedMotion) return
+          const enabled = !animate
+          setAnimate(enabled)
+          try { localStorage.setItem('packboat-health-motion', enabled ? 'on' : 'off') } catch { /* The in-view preference still applies. */ }
+        }}>Animate recorded signals</button>
+      {reducedMotion && <small>Static signals follow your reduced-motion setting.</small>}
+    </div>}
+    {critical && <p className="cs-fault-location"><strong>Recorded direct failure</strong>
+      <button type="button" className="project-text-link" onClick={() => {
+        select('orchard')
+        orchard.current?.focus()
+      }}>Inspect Orchard Core</button>
+    </p>}
     <div className="cs-diagram" role="group" aria-label="Uptime Kuma checks Orchard Core over HTTP. Orchard Core uses PostgreSQL.">
       <ServiceButton id="kuma" {...selection}/>
-      <div className="cs-edge" data-relationship="http" data-severity={selection.event.relationships.http.severity}><span>Checks HTTP</span><code>GET {route}</code><Severity value={selection.event.relationships.http.severity}/><i aria-hidden="true"/></div>
-      <ServiceButton id="orchard" {...selection}/>
-      <div className="cs-edge" data-relationship="database" data-severity={selection.event.relationships.database.severity}><span>Uses database</span><Severity value={selection.event.relationships.database.severity}/><i aria-hidden="true"/></div>
+      <div className="cs-edge" data-relationship="http" data-severity={event.relationships.http.severity}>
+        <span>Checks HTTP</span><code>GET {route}</code>
+        {degraded && <span className="cs-impact-label"><span className="cs-signal" data-signal="smoke" aria-hidden="true"/>Dependency impact</span>}
+        <Severity value={event.relationships.http.severity}/><i aria-hidden="true"/>
+      </div>
+      <ServiceButton id="orchard" {...selection} buttonRef={orchard} failureCue={critical}/>
+      <div className="cs-edge" data-relationship="database" data-severity={event.relationships.database.severity}>
+        <span>Uses database</span><Severity value={event.relationships.database.severity}/><i aria-hidden="true"/>
+      </div>
       <ServiceButton id="postgres" {...selection}/>
     </div>
     <p className="cs-contract"><strong>Database boundary</strong> PostgreSQL stores the Orchard site. Uptime Kuma used SQLite for its own monitoring history.</p>
@@ -151,8 +195,13 @@ export default function ConnectedServices({ organization, route, navigate, recor
   const event = route.heartbeat === undefined ? latest : events?.find(item => String(item.heartbeatId) === route.heartbeat)
   const selectHeartbeat = (heartbeat: number) => navigate({ ...route, heartbeat: String(heartbeat) })
   const list = index?.value, run = detail?.value
-  const returnView = route.view === 'harbor-connected-services' ? route.project ? 'harbor-review' : 'world'
-    : route.view === 'business-connected-services' ? 'business-map' : route.project ? 'releases' : 'deployments'
+  const returnView = route.mapLayer || route.view === 'business-connected-services' ? 'business-map'
+    : route.view === 'harbor-connected-services' ? route.project ? 'harbor-review' : 'world'
+    : route.project ? 'releases' : 'deployments'
+  const returnLabel = route.mapLayer ? 'Return to layered map' : {
+    'business-map': 'Return to Business map', 'harbor-review': 'Return to Harbor', world: 'Return to World',
+    releases: 'Return to Releases', deployments: 'Return to deployments',
+  }[returnView]
   const destination = (observation?: string, nextService?: string) => ({ ...route, observation, service: nextService,
     heartbeat: observation === id ? route.heartbeat : undefined })
   const select = (next: Service) => navigate(destination(id, next))
@@ -161,10 +210,11 @@ export default function ConnectedServices({ organization, route, navigate, recor
     if (list?.length && !id) navigate({ ...route, observation: list[0].runId, service }, true)
   }, [list, id, service, route, navigate])
   const harbor = route.view === 'harbor-connected-services', business = route.view === 'business-connected-services'
-  return <div className="cs-page">
+  return <div className="cs-page" data-layered={route.mapLayer ? true : undefined}>
     <header className="cs-heading"><div><p className="pb-kicker">{organization.name} · Recorded observations</p><h1>Connected services</h1></div>
-      <WorkspaceLink route={{view:returnView, organization:organization.id, project:route.project, business:route.business}} navigate={navigate} className="project-text-link">
-        {harbor ? route.project ? 'Return to Harbor' : 'Return to World' : business ? 'Return to Business map' : route.project ? 'Return to Releases' : 'Return to deployments'}</WorkspaceLink>
+      <WorkspaceLink route={{view:returnView, organization:organization.id, project:route.project, business:route.business, mapLayer:route.mapLayer}}
+        navigate={next => { document.getElementById('workspace-main')?.focus({ preventScroll: true }); navigate(next) }} className="project-text-link">
+        {returnLabel}</WorkspaceLink>
     </header>
     <div className="cs-controls"><nav aria-label="Recorded run views">{(Object.keys(connectedViews) as ConnectedView[]).map(view =>
       <WorkspaceLink key={view} route={{ ...route, view }} current={view === route.view} navigate={navigate}>{connectedViews[view]}</WorkspaceLink>)}</nav>
@@ -187,7 +237,7 @@ export default function ConnectedServices({ organization, route, navigate, recor
         {event ? <div className="cs-analysis">
           <IncidentAssessment event={event}/>
           <div className="cs-service-view">{harbor ? <Harbor selected={selected} select={select} event={event}/> : business ?
-            <Business route={run.route} selected={selected} select={select} event={event}/> :
+            <Business route={run.route} layered={Boolean(route.mapLayer)} selected={selected} select={select} event={event}/> :
             <Workbench run={run} total={events.length} selected={selected} select={select} event={event}/>}
             <Evidence run={run} selected={selected} event={event}/>
           </div>

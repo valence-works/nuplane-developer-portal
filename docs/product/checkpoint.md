@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Layered Business Map · implementation review
+
+A signed-in developer opened the optional **Layered map**, selected Staging and followed an explicit relationship to a service placement. Switching to an environment without a placement kept the logical service selected. From **Deployment evidence**, the developer opened an organization-level historical recording and returned to the original placement. In the archived Orchard drill, heartbeat #6 identifies a direct Critical Orchard failure, a Degraded HTTP dependency, Reporting Kuma and Unknown PostgreSQL. The map shows the source and UTC time. Planned stop and recovery remain distinct. A manual toggle and operating-system reduced motion leave the status text and static cues visible. [Architecture review and screenshots](../reviews/layered-environment-map/README.md) · [Open design issue #64](https://github.com/valence-works/packboat/issues/64)
+
 ## Environment directory · implementation review
 
 Open **Environments** from the workspace rail to compare configured environments in cards or a searchable table. A signed-in developer filtered service placements, inspected Staging, and carried the exact placement into Business Map and back. Bookmarks and browser history restore the directory state. Runtime observation reads **Unavailable** because the organization system read reports configured relationships. An owner opened the existing configuration form and created an environment. The signed-in inspection recorded zero writes. [Desktop, tablet and 320px evidence](../reviews/environment-overview/README.md#signed-in-implementation-evidence) · [Open design issue #64](https://github.com/valence-works/packboat/issues/64)

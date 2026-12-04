@@ -56,7 +56,7 @@ export function OperationsLinks({ route, selection, navigate }: {
   route: WorkspaceLocation; selection: SelectedResource; navigate: Navigate
 }) {
   const project = selection.realization?.projectId ?? selection.selected.projectId
-    ?? (route.view === 'environments' ? undefined : route.project)
+    ?? (route.view === 'environments' || route.mapLayer ? undefined : route.project)
   const environment = selection.environment ?? (selection.selected.kind === 'environment' ? selection.selected : undefined)
   const business = route.view === 'environments' && environment
     ? { environment: environment.id, node: selection.selected.key }

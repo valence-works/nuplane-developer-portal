@@ -470,7 +470,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
   const operationsInspector = process.argv.includes('--operations-inspector')
   const environmentOverview = process.argv.includes('--environment-overview')
-  const focusedOperations = operationsInspector || environmentOverview
+  const layeredMap = process.argv.includes('--layered-map')
+  const focusedOperations = operationsInspector || environmentOverview || layeredMap
   const externalDraft = focusedOperations ? undefined : await proveExternalImage({ owner, other: contoso, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory })
   if (!focusedOperations && !process.argv.includes('--monitoring-kuma')) await proveOrchardMarketplace({ owner, other:contoso, portalUrl, provider, docker, until, containers, volumes, directory })
   assert.equal(owner.project.organizationId, ownerInvite.organizationId)
@@ -516,10 +517,12 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const memberships = await (await developer.context.request.get(portalUrl + '/api/organizations')).json()
   assert.deepEqual(memberships, [{ id: developer.project.organizationId, name: orgBody.name, slug: 'pilot-eng', role: 'Developer', canBuild: true, canPublish: true }])
   console.log(`${provider}: operator, owner and developer onboarding passed, with expired, reused, wrong-account, and unverified links covered.`)
-  if (environmentOverview) {
+  if (environmentOverview || layeredMap) {
     const actors = {owner, developer, outsider:contoso, portalUrl, directory}
     const {seedOperationsInventory} = await import('./operations-inspector.mjs')
-    await (await import('./environment-overview.mjs')).verifyEnvironmentOverview({...actors,...await seedOperationsInventory(actors)})
+    const fixture = {...actors,...await seedOperationsInventory(actors)}
+    if (layeredMap) await (await import('./layered-environment-map.mjs')).verifyLayeredEnvironmentMap(fixture)
+    else await (await import('./environment-overview.mjs')).verifyEnvironmentOverview(fixture)
     break qualification
   }
   if (operationsInspector) {
@@ -1508,6 +1511,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await checkBusinessMap(systemFixture)
   await (await import('./operations-inspector.mjs')).verifyOperationsInspector({...systemFixture})
   await (await import('./environment-overview.mjs')).verifyEnvironmentOverview(systemFixture)
+  await (await import('./layered-environment-map.mjs')).verifyLayeredEnvironmentMap(systemFixture)
   await checkDeploymentPreviewApi(systemFixture)
   await checkSystemManagement(systemFixture)
   await checkDeploymentPreviewBrowser(systemFixture)

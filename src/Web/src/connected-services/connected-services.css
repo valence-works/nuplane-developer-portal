@@ -48,7 +48,7 @@
 .cs-services { display: grid; gap: 8px; }
 .cs-service { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 54px; padding: 9px 13px; border: 1px solid var(--pb-line); border-radius: 8px; background: var(--pb-raised); color: var(--pb-ink); text-align: left; }
 .cs-service[aria-pressed=true] { border-color: var(--pb-teal); box-shadow: inset 3px 0 var(--pb-teal); background: var(--pb-selected); }
-.cs-service > span:first-of-type { display: grid; gap: 2px; }
+.cs-service-label { display:grid;gap:2px; }
 .cs-service small { color: var(--pb-muted); font-size: .78rem; }
 .cs-evidence dl,.cs-evidence details { padding-top: 9px; border-top: 1px solid var(--pb-line); }
 .cs-evidence dd { margin: 3px 0 9px; font-size: .88rem; }
@@ -91,3 +91,19 @@
   .cs-edge i::after { transform: rotate(135deg); top: auto; right: -3px; bottom: 1px; }
   .cs-run { gap: 8px 18px; }
 }
+
+.cs-signal-controls,.cs-fault-location { display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px; }
+.cs-signal-controls small { color:var(--pb-muted); }
+.cs-signal-controls button[aria-pressed=true] { border-color:var(--pb-teal);background:var(--pb-selected); }
+.cs-service-view .cs-fault-location { padding:8px 10px;border:1px solid var(--pb-danger);border-radius:6px;background:var(--pb-danger-bg);color:var(--pb-danger); }
+.cs-fault-location button { min-height:24px; }
+.cs-service-art { position:relative;display:inline-flex;flex-shrink:0; }
+.cs-signal { display:inline-block;flex-shrink:0;width:14px;height:14px; }
+.cs-signal[data-signal="fire"] { position:absolute;right:-5px;bottom:0;background:#d55228;clip-path:polygon(47% 0,67% 38%,78% 24%,100% 61%,88% 100%,15% 100%,0 66%,27% 44%,29% 60%); }
+.cs-signal[data-signal="fire"]::after { content:'';position:absolute;inset:5px 3px 0;background:#febd60;clip-path:polygon(55% 0,100% 68%,75% 100%,20% 100%,0 60%); }
+.cs-signal[data-signal="smoke"] { background:var(--pb-muted);clip-path:polygon(27% 100%,27% 76%,12% 76%,12% 53%,38% 53%,38% 27%,63% 27%,63% 0,88% 0,88% 35%,75% 35%,75% 62%,51% 62%,51% 100%); }
+.cs-impact-label { display:flex;align-items:center;justify-content:center;gap:3px;font-weight:650; }
+.cs-deps[data-signal-motion="on"] .cs-signal { animation:cs-signal-breathe 1.5s ease-in-out infinite alternate; }
+@keyframes cs-signal-breathe { from { transform:translateY(0); } to { transform:translateY(-3px); } }
+@media (prefers-reduced-motion:reduce) { .cs-deps[data-signal-motion="on"] .cs-signal { animation:none; } }
+@media (max-width:590px) { .cs-impact-label { justify-content:flex-start; } }
