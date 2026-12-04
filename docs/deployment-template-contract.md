@@ -1,6 +1,6 @@
 # Deployment template contract v1
 
-Packboat's first catalog entry declares how its organization Berth runs Orchard Core CMS. The Portal and runner each embed the same [release manifest](../src/Persistence/Templates/orchard-core-3.0.1.json). Both use the [typed contract](../src/Persistence/DeploymentTemplates.cs). Adding a definition to source does not publish it. A release must be registered explicitly, selected as current, and qualified against its actual application and storage lifecycle.
+Packboat's organization Berth uses the same embedded release manifest in the Portal and runner. The [Orchard Core CMS profile](../src/Persistence/Templates/orchard-core-3.0.1.json) covers native Linux AMD64. The [Elsa Essentials Development profile](../src/Persistence/Templates/elsa-essentials-development-4.0.0-preview.3221.json) covers native Linux ARM64. Both use the [typed contract](../src/Persistence/DeploymentTemplates.cs). A release must be registered explicitly, selected as current, and qualified against its actual application and storage lifecycle.
 
 ## Identity and review
 
@@ -16,6 +16,12 @@ The schema version identifies the supported contract shape. A template ID and re
 | Lifecycle | Stop keeps the container. Restart uses that container after rechecking storage. Removal preserves the named volume and claim. A replacement requires a fresh review of the retained identity. |
 
 An authorized organization member can read `GET /api/orgs/{org}/runtime/templates` and `GET /api/orgs/{org}/runtime/templates/{id}`. The version URI `GET /api/orgs/{org}/runtime/templates/{id}/versions/{version}` serves the original manifest bytes for checking a recorded fingerprint, including retired releases kept in the registry. This lookup works while the runner is offline. The current descriptor includes `contract`, `contractDigest`, current target observations and the existing Orchard inspector fields. Reading performs no provisioning. The Marketplace sends the displayed `version` and `contractDigest` with its review. A stale selection or changed target blocks review before a launch or volume is created. The returned, time-limited review binds organization, user, launch inputs, both image digests, template schema and fingerprint, and the proposed or retained volume ID. Organization managers confirm through the existing Berth launch endpoint. The runner checks the admitted contract and volume again before mutation.
+
+## Elsa Essentials Development
+
+The approved stock profile supplies the host's Development setting, local SQLite paths, and its own retained `/app/data` volume. The first use of a fresh claimed volume copies the pinned image directory ownership using Docker's default volume initialization. A network-disabled check with the same image confirms an empty writable directory for UID `1654` before the claim becomes retained. The final container and later replacements mount the volume with `volume-nocopy`.
+
+The profile selects the `default` shell at `/health/ready`. The bounded JSON check requires the expected HTTP status, response status and shell activity to agree. Unexpected responses report Unknown. The runner observes readiness independently of process health. [Development qualification](reviews/essentials-development/contract-preflight.md)
 
 ## Records and evolution
 

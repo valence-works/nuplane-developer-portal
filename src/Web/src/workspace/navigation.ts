@@ -48,7 +48,7 @@ export type MapLayer = typeof mapLayers[number]
 export type WorkspaceLocation = {
   mapLayer?: MapLayer
   environmentList?: EnvironmentListLocation
-  view: WorkspaceView; planSection?: PlanSection; packageQuery?: string; observation?: string; service?: string; heartbeat?: string; catalog?: 'applications'; template?: 'orchard-core'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }; preview?: PreviewLocation
+  view: WorkspaceView; planSection?: PlanSection; packageQuery?: string; observation?: string; service?: string; heartbeat?: string; catalog?: 'applications'; template?: 'orchard-core' | 'elsa-essentials-development'; organization?: string; project?: string; operation?: string; deployment?: string; environment?: string; harbor?: HarborLocation; business?: { environment?: string; node?: string }; preview?: PreviewLocation
 }
 
 export function isProjectView(view: WorkspaceView): view is ProjectView {
@@ -63,6 +63,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
   const query = new URLSearchParams(location.search)
   const view = query.get('view')
   const defaultView = !view && !query.has('project') && !query.has('operation') ? 'world' : 'project'
+  const template = query.get('template')
   return {
     view: isConnectedView(view) || isPreviewView(view) || view === 'profile' || view === 'business-map' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'workshop' || view === 'releases' ? view
       : projectViews.find(item => item.view === view)?.view ?? sections.find(section => section.view === view)?.view ?? defaultView,
@@ -71,7 +72,7 @@ export function readWorkspaceLocation(): WorkspaceLocation {
     planSection: view === 'profile' ? planSections.find(section => section === query.get('section')) : undefined,
     packageQuery: view === 'profile' ? query.get('q')?.slice(0, 100) : undefined,
     catalog: view === 'marketplace' && query.get('catalog') === 'applications' ? 'applications' : undefined,
-    template: view === 'deployments' && query.get('template') === 'orchard-core' ? 'orchard-core' : undefined,
+    template: view === 'deployments' && (template === 'orchard-core' || template === 'elsa-essentials-development') ? template : undefined,
     organization: query.get('organization') ?? undefined,
     project: query.get('project') ?? undefined,
     environment: query.get('environment') ?? undefined,

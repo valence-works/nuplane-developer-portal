@@ -1,6 +1,6 @@
 # Stock Elsa Essentials · Development contract preflight
 
-**Status.** The pinned image and upstream ARM64 workflow smoke are verified. Packboat development deployment awaits Architect review of JSON readiness and new-volume initialization. This worktree starts at Packboat main `0ed520fd6befac1e1ecfd3dd02a726cc3121c854`. [Approved scope](https://github.com/valence-works/packboat/issues/55#issuecomment-7403969047)
+**Status.** The owner approved the bounded JSON readiness check and fresh-volume initialization for UID `1654`. The pinned image passed local signed-in Packboat qualification in one disposable Development placement. The implementation is based on Packboat main `0ed520fd6befac1e1ecfd3dd02a726cc3121c854`. [Approved scope](https://github.com/valence-works/packboat/issues/55#issuecomment-7403969047) · [Runtime evidence](README.md)
 
 ## Exact candidate
 
@@ -13,7 +13,7 @@
 | Image configuration | UID `1654`, `/app` work directory, `dotnet Elsa.Foundation.Host.dll`, port `8080/tcp` |
 | Target | One disposable Packboat Development placement for one logical service, with a separate Packboat organization Berth launch reviewed using the exact template release and runtime platform |
 
-The ARM64 producer verified the curated image and stock workflow. The publish job succeeded at the same commit. Packboat has not yet admitted this profile or observed the running placement. [ARM64 producer qualification](https://github.com/elsa-workflows/elsa-foundation/actions/runs/47190464085/job/144557737766) · [Publication](https://github.com/elsa-workflows/elsa-foundation/actions/runs/47190464085/job/144559889276)
+The ARM64 producer verified the curated image and stock workflow. The publish job succeeded at the same commit. Packboat independently reviewed and launched the pinned artifact in Development. [ARM64 producer qualification](https://github.com/elsa-workflows/elsa-foundation/actions/runs/47190464085/job/144557737766) · [Publication](https://github.com/elsa-workflows/elsa-foundation/actions/runs/47190464085/job/144559889276)
 
 ## Candidate profile inputs
 
@@ -31,7 +31,7 @@ The ARM64 producer verified the curated image and stock workflow. The publish jo
 
 The two SQLite path settings are nonsecret and follow the pinned upstream guide for a retained `/app/data` mount. The stock Development image contains its fixture identity settings. This preflight verified their presence without recording their values. ASP.NET Data Protection keys may live outside the volume, so an existing session should not be assumed to survive container replacement. Sign in again when collecting post-replacement evidence. [Curated profile guide](https://github.com/elsa-workflows/elsa-foundation/blob/fefd8d8089cd97a017ffaf44d22137ab04bd6e71/docker/profiles/essentials-curated/README.md) · [Stock shell](https://github.com/elsa-workflows/elsa-foundation/blob/fefd8d8089cd97a017ffaf44d22137ab04bd6e71/docker/profiles/essentials-curated/shells.json) · [Foundation image](https://github.com/elsa-workflows/elsa-foundation/blob/fefd8d8089cd97a017ffaf44d22137ab04bd6e71/server/apps/Elsa.Foundation.Host/Dockerfile#L175-L193)
 
-## Architect decision
+## Approved contract decisions
 
 | Gap in the current template | Recommended boundary and acceptance |
 | --- | --- |
@@ -46,4 +46,4 @@ The alternative is to keep the current template contract and qualify only a dire
 2. Record the UTC timestamp, shell and generation for `/health/ready`. Publish a synthetic Write Line workflow using the stock smoke’s authored route and activity version. Run the published artifact and require a completed execution and the exact unique marker in its output. Retain the workflow version, published artifact, execution ID and marker in the sanitized receipt. [Pinned smoke journey](https://github.com/elsa-workflows/elsa-foundation/blob/fefd8d8089cd97a017ffaf44d22137ab04bd6e71/tools/docker-profiles/smoke.py#L179-L247)
 3. Reopen state from the reviewed volume after restart. Record the approved configuration reference, placement and launch IDs, runner target, digest, readiness, workflow result and named volume identity. Capture the signed-in Packboat review and placement. Verify the exact implementation head through CI and independent technical and QA review.
 
-PR #100 owns its current shared files while this item awaits review. #55 remains open for disposable Staging and Production-labeled promotion, backup, restore and rollback.
+#55 remains open for disposable Staging and Production-labeled promotion, backup, restore and rollback.

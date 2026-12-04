@@ -8,7 +8,7 @@ import { HarborRuntimeInspector } from '../harbor/HarborRuntimeInspector'
 import { DistrictMap, scales, type MapSite } from '../harbor/district/DistrictMap'
 import { buildDistrict } from '../harbor/district/scene'
 import { observeBerth } from '../harbor/observeBerth'
-import { OrchardTemplate } from './OrchardTemplate'
+import { ApplicationTemplate } from './OrchardTemplate'
 import { RegistryImageReview } from './RegistryImageReview'
 import type { RuntimeSources } from './registryImage'
 import '../harbor/district/district.css'
@@ -70,7 +70,7 @@ export default function OrganizationBerth({ organization, subject, token, route,
         <button aria-label="Zoom in" disabled={zoomIndex === scales.length - 1} onClick={() => magnify(zoomIndex + 1)}>+</button>
       </div>
     </section>
-    {route.template === 'orchard-core' ? <OrchardTemplate base={base} token={token} canLaunch={Boolean(runtime.state?.enabled && runtime.state.canManage && !runtime.error && !berthReserved(runtime.state.run))}
+    {route.template ? <ApplicationTemplate key={route.template} template={route.template} base={base} token={token} canLaunch={Boolean(runtime.state?.enabled && runtime.state.canManage && !runtime.error && !berthReserved(runtime.state.run))}
           launching={runtime.busy} launchError={runtime.actionError} onLaunch={runtime.launch} onInspect={inspectBerth}/>
       : error ? <Inspector title="Registry sources"><p role="alert">{error}</p><button className="secondary" onClick={() => setRetry(retry + 1)}>Retry</button></Inspector>
       : !sources ? <Inspector title="Organization Berth"><p role="status">Loading deployment target…</p></Inspector>

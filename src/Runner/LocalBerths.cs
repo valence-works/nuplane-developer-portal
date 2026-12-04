@@ -109,7 +109,7 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                 if (run.Launch.ContainerPort is { } port) create.AddRange(["--publish", $"127.0.0.1::{port}"]);
                 if (binding is not null && volumes is not null && template is not null)
                 {
-                    await volumes.EnsureAsync(org, binding, deadline);
+                    await volumes.EnsureAsync(org, binding, run.Image, deadline);
                     create.AddRange(["--mount", $"type=volume,source={binding.VolumeName},target={binding.MountPath},volume-nocopy"]);
                     foreach (var (key, value) in template.Definition.Settings.Environment)
                         create.AddRange(["--env", $"{key}={value}"]);

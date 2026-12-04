@@ -1,0 +1,95 @@
+{
+  "status": "passed",
+  "environment": {
+    "name": "Development",
+    "id": "f6614db5-d3ba-44f5-b036-0c9e3e38515e"
+  },
+  "service": "6796793e-7acf-4f59-ac52-33ae26cbba32",
+  "organization": "46b0ceee-ab29-41c9-91c4-a3840d79a935",
+  "image": {
+    "registry": "docker.io",
+    "repository": "elsaworkflows/elsa-essentials-host",
+    "reference": "sha256:652998012d4bc3031c919b15b992a384d2c9d5749bbf2e11e81c413f243f9158",
+    "sourceDigest": "sha256:652998012d4bc3031c919b15b992a384d2c9d5749bbf2e11e81c413f243f9158",
+    "digest": "sha256:0d956dacb587801f42293eb9274ddc377e3cbf47d58a8035ad48b31b39054b40",
+    "platform": "linux/arm64"
+  },
+  "configuration": {
+    "template": "elsa-essentials-development",
+    "release": "4.0.0-preview.3221",
+    "contractDigest": "sha256:aab9c417ccfb2ec5d8145e75647887069ced891a378c3541a745823be34dff82",
+    "containerPort": 8080,
+    "appPath": "/",
+    "setupRecipeSetting": null,
+    "environment": {
+      "ASPNETCORE_ENVIRONMENT": "Development",
+      "ConnectionStrings__Elsa": "Data Source=/app/data/elsa-essentials.db",
+      "CShells__Shells__default__Features__FoundationIdentityOpenIddict__ConnectionString": "Data Source=/app/data/identity.db"
+    }
+  },
+  "volume": {
+    "id": "d31e046f-8a0d-4d9d-9022-d1b9b841de07",
+    "name": "packboat-46b0ceeeab2941c991c4a3840d79a935-elsa-essentials-development-data",
+    "uid": 1654,
+    "retainedFiles": [
+      "elsa-essentials.db",
+      "elsa-kernel.db"
+    ]
+  },
+  "launch": {
+    "id": "42e148bd-5bee-4f71-9cb9-b01cc1f51b8b",
+    "containerId": "73451584ecc14a7367b0bc38f63ccfcdeba113b00d949fc2dc91b1d879c8b27a",
+    "placement": {
+      "id": "e92db725-c112-4e12-ba24-d676faf38e69",
+      "revision": 1,
+      "target": "c5a24635-1878-efce-cc4d-7c8772387d06"
+    },
+    "readiness": {
+      "observedAt": "2026-12-04T12:50:44.414Z",
+      "status": "ready",
+      "shells": [
+        {
+          "name": "default",
+          "state": "Active",
+          "generation": 1,
+          "active": true,
+          "reason": null
+        }
+      ]
+    }
+  },
+  "workflow": {
+    "activityVersion": "actver_Zz2GR_ButnzOG9yZssdm7nEdu79hGcRDXLUxilQVMqE",
+    "version": "15iN24Nmr8x",
+    "artifactId": "artifact-0f8f30b69bcc",
+    "execution": "99210720777AC7CA9D80F026CEFC6C97AE4D417130AEB61B22332C49E49CD7B1",
+    "status": "Completed",
+    "output": "packboat-essentials-91b048ec-7f64-4ff9-9da4-a45a5ded330f",
+    "unauthenticatedStatus": 401
+  },
+  "replacement": {
+    "id": "ccf149ab-4ffb-496e-a3db-5db71570d555",
+    "containerId": "fbbe4890e4a100bd29465405ae0bf2628efd3965a32334e844b7a56e57740ba6",
+    "placement": {
+      "id": "e92db725-c112-4e12-ba24-d676faf38e69",
+      "revision": 2,
+      "target": "c5a24635-1878-efce-cc4d-7c8772387d06"
+    },
+    "readiness": {
+      "observedAt": "2026-12-04T12:50:58.108Z",
+      "status": "ready",
+      "shells": [
+        {
+          "name": "default",
+          "state": "Active",
+          "generation": 1,
+          "active": true,
+          "reason": null
+        }
+      ]
+    },
+    "workflowVersionRead": "15iN24Nmr8x",
+    "executionRead": "99210720777AC7CA9D80F026CEFC6C97AE4D417130AEB61B22332C49E49CD7B1",
+    "status": "Completed"
+  }
+}

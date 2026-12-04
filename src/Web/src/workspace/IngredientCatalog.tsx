@@ -46,6 +46,11 @@ export default function IngredientCatalog({ route, navigate }: { route: Workspac
           <p className="ingredient-description">Run a site with a local SQLite database and a retained data volume.</p>
           <WorkspaceLink route={{ view:'deployments', organization, template:'orchard-core' }} className="ingredient-add" navigate={navigate}>Inspect template</WorkspaceLink>
         </li>
+        <li className="ingredient-card"><div className="ingredient-illustration"><EntityIcon kind="blueprint" size={136}/></div>
+          <h2>Elsa Essentials Development</h2><p className="ingredient-category">Workflow engine</p>
+          <p className="ingredient-description">Run the stock Essentials host with local workflow storage on ARM64 Docker.</p>
+          <WorkspaceLink route={{ view:'deployments', organization, template:'elsa-essentials-development' }} className="ingredient-add" navigate={navigate}>Inspect Essentials template</WorkspaceLink>
+        </li>
         <li className="ingredient-card"><div className="ingredient-illustration"><EntityIcon kind="registry" size={136}/></div>
           <h2>Registry image</h2><p className="ingredient-category">Custom application</p>
           <p className="ingredient-description">Select a compatible image from an authorized registry and review its exact digest.</p>
