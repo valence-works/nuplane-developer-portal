@@ -62,8 +62,8 @@ var berths = app.MapGroup("/berths/{org:guid}/{project:guid}").AddEndpointFilter
     });
 LocalMonitoring.Map(berths);
 berths.MapGet("/templates/{templateId}", async (Guid org, Guid project, string templateId, LocalBerths service, CancellationToken ct) =>
-    project == Guid.Empty && DeploymentTemplates.ById(templateId) is { } template
-        ? Results.Ok(await service.TargetAsync(org, template, ct)) : Results.NotFound());
+    DeploymentTemplates.ById(templateId) is { } template
+        ? Results.Ok(await service.TargetAsync(org, project, template, ct)) : Results.NotFound());
 berths.MapGet("/platform", async (Guid org, IConfiguration config, CancellationToken ct) =>
     Results.Ok(new BerthPlatform(await LocalBerths.PlatformAsync(ct), OciSources.For(org, registry, config).ToArray())));
 berths.MapGet("/", async (Guid org, Guid project, LocalBerths service, CancellationToken ct) =>

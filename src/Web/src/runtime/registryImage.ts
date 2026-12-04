@@ -7,6 +7,7 @@ export type OrchardBinding = {
   id: string; version: string; schemaVersion?: number; contractDigest?: string; volumeName: string; volumeId: string; mountPath: string
   storageState: 'New' | 'Retained' | 'Missing' | 'Conflict' | 'Unavailable'
   database: string; databasePath: string; recipe: string; readinessPath: string
+  placement?: { environmentName: string; targetId: string }
 }
 
 export type ExternalImage = {

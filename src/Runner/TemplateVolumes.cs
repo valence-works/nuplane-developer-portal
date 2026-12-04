@@ -4,10 +4,10 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Runner;
 
-internal sealed class TemplateVolumes(ArtifactPaths paths, DeploymentTemplate template)
+internal sealed class TemplateVolumes(ArtifactPaths paths, DeploymentTemplate template, Guid slot)
 {
     private sealed record Claim([property: JsonRequired] Guid Id, [property: JsonRequired] bool Ready);
-    private string Marker(Guid org) => Path.Combine(paths.Project(org, Guid.Empty), template.Definition.Requirements.Volume.ClaimFile);
+    private string Marker(Guid org) => Path.Combine(paths.Project(org, slot), template.Definition.Requirements.Volume.ClaimFile);
 
     public async Task<TemplateStorage> ObserveAsync(Guid org, CancellationToken ct)
     {
@@ -19,7 +19,7 @@ internal sealed class TemplateVolumes(ArtifactPaths paths, DeploymentTemplate te
             catch (Exception error) when (error is JsonException or InvalidDataException) { return new("Conflict", null); }
             if (claim.Id == Guid.Empty) return new("Conflict", null);
         }
-        var volume = await LocalBerths.DockerAsync(["volume", "inspect", template.VolumeName(org)], ct);
+        var volume = await LocalBerths.DockerAsync(["volume", "inspect", template.VolumeName(org, slot)], ct);
         if (!volume.Success)
         {
             if (!volume.Error.Contains("no such volume", StringComparison.OrdinalIgnoreCase))
@@ -32,7 +32,8 @@ internal sealed class TemplateVolumes(ArtifactPaths paths, DeploymentTemplate te
             entry.GetProperty("Options") is { ValueKind: JsonValueKind.Object } options && options.EnumerateObject().Any() ||
             entry.GetProperty("Labels") is not { ValueKind: JsonValueKind.Object } labels ||
             !Label("io.packboat.organization", org.ToString("D")) || !Label("io.packboat.template", template.Definition.Id) ||
-            !Label("io.packboat.volume", claim.Id.ToString("D"))) return new("Conflict", null);
+            !Label("io.packboat.volume", claim.Id.ToString("D")) ||
+            slot != Guid.Empty && !Label("io.packboat.placement-slot", slot.ToString("D"))) return new("Conflict", null);
         return new(claim.Ready ? "Retained" : "New", claim.Id);
         bool Label(string key, string expected) => labels.TryGetProperty(key, out var value) && value.GetString() == expected;
     }
@@ -57,9 +58,12 @@ internal sealed class TemplateVolumes(ArtifactPaths paths, DeploymentTemplate te
             // Claim before creating the volume. Interrupted creation can resume only its own claim.
             Write(path, new(binding.VolumeId, false), overwrite: false);
         }
-        await LocalBerths.RequireAsync(["volume", "create", "--driver", template.Definition.Requirements.Volume.Driver, "--label", $"io.packboat.organization={org:D}",
+        List<string> create = ["volume", "create", "--driver", template.Definition.Requirements.Volume.Driver, "--label", $"io.packboat.organization={org:D}",
             "--label", "io.packboat.template=" + template.Definition.Id, "--label", $"io.packboat.volume={binding.VolumeId:D}",
-            template.VolumeName(org)], "Could not create the reviewed Docker volume.", ct);
+        ];
+        if (slot != Guid.Empty) create.AddRange(["--label", $"io.packboat.placement-slot={slot:D}"]);
+        create.Add(template.VolumeName(org, slot));
+        await LocalBerths.RequireAsync(create.ToArray(), "Could not create the reviewed Docker volume.", ct);
         if (await ObserveAsync(org, ct) != new TemplateStorage("New", binding.VolumeId))
             throw new InvalidOperationException("The Docker volume does not match the reviewed storage identity.");
         if (template.Definition.Requirements.Volume.InitializeFromImageUid is { } uid)

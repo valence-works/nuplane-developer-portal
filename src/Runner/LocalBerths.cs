@@ -10,13 +10,17 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
 {
     private readonly ConcurrentDictionary<(Guid, Guid), Berth> berths = new();
 
-    public async Task<TemplateTarget> TargetAsync(Guid org, DeploymentTemplate template, CancellationToken ct) =>
-        new(await PlatformAsync(ct), await new TemplateVolumes(paths, template).ObserveAsync(org, ct), template.ContractDigest);
+    public async Task<TemplateTarget> TargetAsync(Guid org, Guid slot, DeploymentTemplate template, CancellationToken ct)
+    {
+        var target = slot == Guid.Empty ? null : await LocalMonitoring.TargetAsync(org, ct);
+        return new(target?.Platform ?? await PlatformAsync(ct), await new TemplateVolumes(paths, template, slot).ObserveAsync(org, ct),
+            template.ContractDigest, target?.Id);
+    }
 
     public bool Accepts(Guid organization, Guid project, BerthRequest request)
     {
         if (request.Launch.Source is { } source)
-            return project == Guid.Empty && request.Image == source.Image + "@" + source.Digest &&
+            return project == (source.Template?.Placement?.SlotId ?? Guid.Empty) && request.Image == source.Image + "@" + source.Digest &&
                 (source.Template is null ? OciSources.For(organization, registry, configuration).Any(source.Matches) : DeploymentTemplates.ForLaunch(organization, request.Launch) is not null);
         if (project == Guid.Empty || request.PullToken is not null) return false;
         var image = request.Image;
@@ -83,12 +87,13 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
 
             var binding = request.Launch.Source?.Template;
             var template = DeploymentTemplates.ForLaunch(org, request.Launch);
-            var volumes = template is null ? null : new TemplateVolumes(paths, template);
+            var volumes = template is null ? null : new TemplateVolumes(paths, template, project);
             if (binding is not null)
             {
                 if (template is null) return null;
-                var target = await TargetAsync(org, template, ct);
+                var target = await TargetAsync(org, project, template, ct);
                 if (target.Platform != template.Definition.Artifact.Platform || target.Storage.State != binding.StorageState ||
+                    target.Engine != binding.Placement?.Engine ||
                     target.Storage.VolumeId is { } existing && existing != binding.VolumeId) return null;
             }
 
@@ -109,6 +114,8 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                 if (run.Launch.ContainerPort is { } port) create.AddRange(["--publish", $"127.0.0.1::{port}"]);
                 if (binding is not null && volumes is not null && template is not null)
                 {
+                    if (binding.Placement is { } scope && (await LocalMonitoring.TargetAsync(org, deadline)).Id != scope.Engine)
+                        throw new InvalidOperationException("The reviewed Docker target changed.");
                     await volumes.EnsureAsync(org, binding, run.Image, deadline);
                     create.AddRange(["--mount", $"type=volume,source={binding.VolumeName},target={binding.MountPath},volume-nocopy"]);
                     foreach (var (key, value) in template.Definition.Settings.Environment)
@@ -154,7 +161,9 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                 if (command == "restart" && run.Launch.Source?.Template is { } binding)
                 {
                     var template = DeploymentTemplates.ForLaunch(org, run.Launch) ?? throw new InvalidOperationException("The recorded deployment template is unavailable.");
-                    await new TemplateVolumes(paths, template).RequireRetainedAsync(org, binding, deadline);
+                    if (binding.Placement is { } scope && (await LocalMonitoring.TargetAsync(org, deadline)).Id != scope.Engine)
+                        throw new InvalidOperationException("The reviewed Docker target changed.");
+                    await new TemplateVolumes(paths, template, project).RequireRetainedAsync(org, binding, deadline);
                 }
                 await RequireAsync(args, $"Could not {command} the container.", deadline);
                 return await ReconcileAsync(berth, next, deadline);

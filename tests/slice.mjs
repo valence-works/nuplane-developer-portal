@@ -468,6 +468,12 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await ownerPage.getByRole('button', { name: 'Accept invitation' }).click()
   const ownerSession = await (await acme.context.request.get(portalUrl + '/api/session')).json()
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
+  if (process.argv.includes('--essentials-placement-promotion')) {
+    assert.equal(provider, 'Sqlite')
+    const { proveEssentialsPlacementPromotion } = await import('./essentials-placement-promotion.mjs')
+    await proveEssentialsPlacementPromotion({ owner, other:contoso, portalUrl, docker, until, containers, volumes, directory })
+    break qualification
+  }
   const operationsInspector = process.argv.includes('--operations-inspector')
   const environmentOverview = process.argv.includes('--environment-overview')
   const layeredMap = process.argv.includes('--layered-map')
@@ -1596,7 +1602,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     const labels = run(['docker', 'volume', 'inspect', '--format', '{{json .Labels}}', volume.name], false)
     if (!labels) continue
     const owner = JSON.parse(labels)
-    if (owner?.['io.packboat.organization'] === volume.org && owner['io.packboat.volume'] === volume.id && owner['io.packboat.template'] === 'orchard-core')
+    if (owner?.['io.packboat.organization'] === volume.org && owner['io.packboat.volume'] === volume.id &&
+        owner['io.packboat.template'] === (volume.template ?? 'orchard-core') && (!volume.slot || owner['io.packboat.placement-slot'] === volume.slot))
       run(['docker', 'volume', 'rm', volume.name], false)
   }
   for (const image of localImages) run(['docker', 'image', 'rm', image], false)

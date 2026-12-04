@@ -56,17 +56,18 @@ function PlacementEditor({ org, data, save }: { org: string; data: SystemInvento
 function PlacementForm({ org, projects, serviceId, environmentId, current, save }: {
   org: string; projects: Choice[]; serviceId: string; environmentId: string; current?: Placement; save: Save
 }) {
-  const [project, setProject] = useState(current?.projectId ?? (current?.localLaunchId ? 'direct' : ''))
-  const [direct, setDirect] = useState<{available:boolean; target?:string; launch?:string; name?:string}>()
+  const [project, setProject] = useState(current?.projectId ?? (current?.localLaunchId ? 'direct' : current ? 'template' : ''))
+  const [direct, setDirect] = useState<{available:boolean; target?:string; launch?:string; name?:string; scoped?:boolean}>()
   const [directLookup, retryDirect] = useState(0), [directError, setDirectError] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
     setDirect(undefined)
     setDirectError(false)
-    request<NonNullable<typeof direct>>('/api/orgs/' + org + '/system/direct-source', {signal:controller.signal})
+    const scope = current?.localLaunchId && !current.projectId ? '?placement=' + encodeURIComponent(current.id) : ''
+    request<NonNullable<typeof direct>>('/api/orgs/' + org + '/system/direct-source' + scope, {signal:controller.signal})
       .then(value => { if (!controller.signal.aborted) setDirect(value) }).catch(() => { if (!controller.signal.aborted) setDirectError(true) })
     return () => controller.abort()
-  }, [org, directLookup])
+  }, [org, directLookup, current?.id, current?.localLaunchId, current?.projectId])
   const [deployment, setDeployment] = useState(current?.deployment?.id ?? '')
   const [history, setHistory] = useState<{ project: string; operations: HostedOperation[] }>()
   const [lookup, setLookup] = useState(0), [historyError, setHistoryError] = useState('')
@@ -83,17 +84,20 @@ function PlacementForm({ org, projects, serviceId, environmentId, current, save 
   function changeProject(next: string) { setProject(next); setDeployment(''); setLookup(0); setHistory(undefined); setHistoryError('') }
   const options = history?.project === project ? history.operations : []
   return <form className="grid gap-3" aria-label="Placement details" onSubmit={event => { event.preventDefault(); void save(`placements/${id.current}`,
-    { serviceId, environmentId, projectId: project === 'direct' ? null : project, ...(project === 'direct' && { localLaunchId:direct?.launch, target:direct?.target }), hostedDeploymentId: deployment || null, expectedRevision: current?.revision ?? 0 }, 'Placement saved.') }}>
+    { serviceId, environmentId, projectId: project === 'direct' || project === 'template' ? null : project, ...(project === 'direct' && { localLaunchId:direct?.launch, target:direct?.target }), hostedDeploymentId: deployment || null, expectedRevision: current?.revision ?? 0 }, 'Placement saved.') }}>
     <label className="grid min-w-0 gap-1">Image project<select className="w-full min-w-0" required value={project} onChange={e => changeProject(e.target.value)}>
-      <option value="">Choose a project</option><Options rows={projects}/>{(direct?.available || project === 'direct') && <option value="direct">Organization Berth · {direct?.name || 'previous deployment'}</option>}</select></label>
-    {directError && <p role="alert">Could not read the running application in the organization Berth.{' '}
+      <option value="">Choose a project</option><Options rows={projects}/>{(!current || !current.localLaunchId && !current.projectId) && <option value="template">Application template · review after saving</option>}{(direct?.available || project === 'direct') && <option value="direct">{direct?.scoped ? 'Placement Berth' : 'Organization Berth'} · {direct?.name || 'previous deployment'}</option>}</select></label>
+    {project === 'template' && current && <a className="project-text-link" href={'/?' + new URLSearchParams({
+      view:'deployments', organization:org, placement:current.id, template:'elsa-essentials-development'
+    })}>Review Essentials deployment</a>}
+    {directError && <p role="alert">Could not read the running application.{' '}
       <button type="button" className="pb-link" onClick={() => retryDirect(n => n + 1)}>Check again</button></p>}
     <label className="grid min-w-0 gap-1">Recorded hosted deployment<select className="w-full min-w-0" value={deployment} onChange={e => setDeployment(e.target.value)}>
       <option value="">No deployment linked</option>
       {current?.deployment && project === current.projectId && !options.some(op => op.id === current.deployment?.id) && <option value={current.deployment.id}>{current.deployment.revision}</option>}
       {options.map(op => <option key={op.id} value={op.id}>{op.revision} · {op.digest}</option>)}
     </select></label>
-    {project && project !== 'direct' && <button className="project-text-link justify-self-start" type="button" onClick={() => {setHistoryError(''); setLookup(n => n + 1)}}>Load recent successful deployments</button>}
+    {project && project !== 'direct' && project !== 'template' && <button className="project-text-link justify-self-start" type="button" onClick={() => {setHistoryError(''); setLookup(n => n + 1)}}>Load recent successful deployments</button>}
     {historyError && <p className="notice" role="alert">{historyError}</p>}
     {history?.project === project && !options.length && <p role="status">No successful deployment in recent project history.</p>}
     <div className="flex flex-wrap gap-2"><button className="primary" disabled={!project || project === 'direct' && !direct?.available || !!current?.monitoringExecutionId}>Save placement</button>

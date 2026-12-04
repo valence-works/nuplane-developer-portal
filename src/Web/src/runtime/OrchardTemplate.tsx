@@ -3,11 +3,12 @@ import { request } from '../api'
 import { Inspector } from '../design/Primitives'
 import type { ExternalLaunch, ImageReview, OrchardBinding } from './registryImage'
 
-type Description = Omit<OrchardBinding, 'volumeId'> & {
+type Description = Omit<OrchardBinding, 'volumeId' | 'placement'> & {
   name: string; registry: string; repository: string; reference: string; digest: string; sourceDigest: string
   platform: string; targetPlatform: string | null; compatible: boolean; enabled: boolean; canManage: boolean
   containerPort: number; appPath: string; contractAvailable: boolean; contractDigest: string
   contract: { settings: { environment: Record<string, string> } }
+  placement?: string; environment?: string; targetId?: string
 }
 
 export function OrchardFacts({ binding, recorded = false }: { binding: OrchardBinding | Description; recorded?: boolean }) {
@@ -67,6 +68,8 @@ export function ApplicationTemplate({ template, base, token, canLaunch, launchin
       {draft ? <h3>{draft.name}</h3> : <label className="grid gap-1">Deployment name<input className="field" value={name}
         disabled={pending} onChange={event => setName(event.target.value)} maxLength={80}/></label>}
       <dl className="harbor-facts">
+        {detail.placement && <><dt>Environment</dt><dd>{draft?.review.template?.placement?.environmentName ?? detail.environment}</dd>
+          <dt>Placement target</dt><dd><code>{draft?.review.template?.placement?.targetId ?? detail.targetId}</code></dd></>}
         <dt>Upstream image</dt><dd><code>{detail.registry}/{detail.repository}</code> · {detail.reference}</dd>
         <dt>Source index digest</dt><dd><code>{draft?.review.sourceDigest ?? detail.sourceDigest}</code></dd>
         <dt>Deployment digest</dt><dd><code>{draft?.review.digest ?? detail.digest}</code></dd>
@@ -87,7 +90,7 @@ export function ApplicationTemplate({ template, base, token, canLaunch, launchin
         !detail.contractAvailable ? <p role="status">The selected template contract is unavailable on the local runner.</p> :
         !allowedStorage ? <p role="status">Storage needs attention before launch.</p> :
         !detail.canManage ? <p role="status">Your access permits inspection of this template.</p> :
-        !canLaunch ? <p role="status">An available organization Berth is required.</p> : null}
+        !canLaunch ? <p role="status">{detail.placement ? 'An available placement Berth is required.' : 'An available organization Berth is required.'}</p> : null}
       <div className="harbor-actions">
         {draft ? <>
           <button type="button" className="harbor-primary-action" disabled={!canLaunch || launching}

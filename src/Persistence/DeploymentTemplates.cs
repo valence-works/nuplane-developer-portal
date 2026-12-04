@@ -35,7 +35,9 @@ public sealed class DeploymentTemplate
     public string ContractDigest { get; }
     public ReadOnlyMemory<byte> Manifest { get; }
     public OciSource Source => new(Definition.Id, Definition.Name, Definition.Artifact.Registry, Definition.Artifact.Repository);
-    public string VolumeName(Guid org) => $"packboat-{org:N}-{Definition.Requirements.Volume.NameSuffix}";
+    public string VolumeName(Guid org, Guid slot = default) => slot == Guid.Empty
+        ? $"packboat-{org:N}-{Definition.Requirements.Volume.NameSuffix}"
+        : $"packboat-{org:N}-{slot:N}-{Definition.Requirements.Volume.NameSuffix}";
 
     private DeploymentTemplate(TemplateDefinition definition, ReadOnlySpan<byte> manifest)
     {
@@ -97,13 +99,13 @@ public sealed class DeploymentTemplate
             image.SourceDigest == a.SourceDigest && image.Digest == a.Digest && image.Platform == a.Platform && image.Verification == Definition.Provenance.Verification;
     }
 
-    public TemplateBinding Bind(Guid org, Guid volumeId, string storageState)
+    public TemplateBinding Bind(Guid org, Guid volumeId, string storageState, TemplatePlacement? placement = null)
     {
         var db = Definition.Dependencies.EmbeddedDatabase;
         var settings = Definition.Settings;
         var recipe = settings.SetupRecipeSetting is { } key ? settings.Environment[key] : null;
-        return new(Definition.Id, Definition.Version, VolumeName(org), volumeId, Definition.Requirements.Volume.MountPath, storageState,
-            db?.Name, db?.File, recipe, Definition.Readiness.Path, Definition.SchemaVersion, ContractDigest);
+        return new(Definition.Id, Definition.Version, VolumeName(org, placement?.SlotId ?? Guid.Empty), volumeId, Definition.Requirements.Volume.MountPath, storageState,
+            db?.Name, db?.File, recipe, Definition.Readiness.Path, Definition.SchemaVersion, ContractDigest, placement);
     }
 }
 
@@ -147,7 +149,8 @@ public static class DeploymentTemplates
         if (launch.Source is not { Ticket: null, Template: { } binding } image || Resolve(binding) is not { } template ||
             !template.MatchesArtifact(image) || launch.ContainerPort != template.Definition.Settings.ContainerPort || launch.AppPath != template.Definition.Settings.AppPath ||
             binding.VolumeId == Guid.Empty || binding.StorageState is not ("New" or "Retained")) return null;
-        var expected = template.Bind(org, binding.VolumeId, binding.StorageState);
+        if (binding.Placement is { } scope && (!scope.IsValid() || binding.ContractDigest is null)) return null;
+        var expected = template.Bind(org, binding.VolumeId, binding.StorageState, binding.Placement);
         if (binding.ContractDigest is null) expected = expected with { ContractDigest = null, SchemaVersion = null };
         return expected == binding ? template : null;
     }
@@ -156,6 +159,17 @@ public static class DeploymentTemplates
 public sealed record TemplateBinding(string Id, string Version, string VolumeName, Guid VolumeId, string MountPath, string StorageState,
     string? Database, string? DatabasePath, string? Recipe, string ReadinessPath,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SchemaVersion = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ContractDigest = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ContractDigest = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TemplatePlacement? Placement = null);
+public sealed record TemplatePlacement(Guid Id, Guid EnvironmentId, int Revision, int EnvironmentRevision, string EnvironmentName, string Engine)
+{
+    public static Guid SlotFor(Guid placement) => MonitoringContract.Identity("placement-berth", placement.ToString("D"));
+    [JsonIgnore]
+    public Guid SlotId => SlotFor(Id);
+    public string TargetId => MonitoringContract.Identity(Engine, Id.ToString("D")).ToString("D");
+    public bool IsValid() => Id != Guid.Empty && EnvironmentId != Guid.Empty && Revision > 0 && EnvironmentRevision > 0 &&
+        !string.IsNullOrWhiteSpace(EnvironmentName) && Guid.TryParseExact(Engine, "D", out var engine) && engine != Guid.Empty;
+}
 public sealed record TemplateStorage(string State, Guid? VolumeId);
-public sealed record TemplateTarget(string Platform, TemplateStorage Storage, string ContractDigest);
+public sealed record TemplateTarget(string Platform, TemplateStorage Storage, string ContractDigest,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Engine = null);

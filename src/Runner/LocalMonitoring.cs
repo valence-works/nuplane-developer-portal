@@ -23,7 +23,7 @@ internal sealed partial class LocalMonitoring(LocalBerths berths, ArtifactPaths 
         });
     }
 
-    private static async Task<ExecutionTarget> TargetAsync(Guid org, CancellationToken ct)
+    internal static async Task<ExecutionTarget> TargetAsync(Guid org, CancellationToken ct)
     {
         var platform = await LocalBerths.PlatformAsync(ct);
         var engine = (await LocalBerths.RequireAsync(["info", "--format", "{{.ID}}"], "The local engine identity is unavailable.", ct)).Out.Trim();

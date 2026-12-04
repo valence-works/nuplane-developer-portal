@@ -129,6 +129,7 @@ function App() {
     environmentList: view === 'environments' ? locationState.environmentList : undefined,
     mapLayer: view === 'business-map' || isConnectedView(view) ? locationState.mapLayer : undefined,
     environment: locationState.environment, business: locationState.business, deployment: view === 'blueprint' ? locationState.deployment : undefined, catalog: locationState.catalog, template: locationState.template,
+    runtimePlacement: view === 'deployments' ? locationState.runtimePlacement : undefined,
     harbor: view === 'harbor-review' || view === 'deployments' ? locationState.harbor : undefined,
   }
 
@@ -164,7 +165,7 @@ function App() {
     : organization && view === 'business-map' ? <Suspense fallback={<p role="status">Opening business map…</p>}>
       <BusinessMap key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'deployments' ? <Suspense fallback={<p role="status">Opening organization deployments…</p>}>
-      <OrganizationBerth key={organization.id + session.subject} organization={organization} subject={session.subject} token={session.csrfToken} route={route} navigate={navigate}/>
+      <OrganizationBerth key={organization.id + session.subject + (route.runtimePlacement ?? '')} organization={organization} subject={session.subject} token={session.csrfToken} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><IngredientCatalog route={route} navigate={navigate}/></Suspense>
     : project && view === 'blueprint' ? <Suspense fallback={<p role="status">Opening Blueprint…</p>}>
       <PublicationBlueprint key={[project.id,route.operation,route.deployment].join('/')} project={project} route={route} navigate={navigate}/>
