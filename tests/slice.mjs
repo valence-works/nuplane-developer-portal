@@ -393,8 +393,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   async function workspace(actor, expectedOrganization) {
     const { context, page } = actor
     try {
-      await page.getByRole('region', { name: 'Workspace world' }).waitFor()
-      await page.getByRole('navigation', { name: 'Packboat' }).getByRole('link', { name: 'Workbench' }).click()
+      await page.getByRole('heading', { name: 'Projects', exact: true }).waitFor()
+      await page.getByRole('list', { name: 'Image projects' }).getByRole('link', { name: 'hello-host', exact: true }).click()
       await page.getByRole('heading', { name: 'hello-host' }).waitFor({ timeout: 10_000 })
     } catch (error) {
       throw new Error('After sign-in: ' + (await page.locator('body').innerText()).slice(0, 1000), { cause: error })
@@ -472,7 +472,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await ownerPage.getByRole('button', { name: 'Accept invitation' }).click()
   const ownerSession = await (await acme.context.request.get(portalUrl + '/api/session')).json()
   if (projectOnboarding) {
-    await ownerPage.getByRole('region',{name:'Workspace world'}).waitFor()
+    await ownerPage.getByRole('heading',{name:'Projects',exact:true}).waitFor()
     const {proveProjectOnboarding} = await import('./project-onboarding.mjs')
     try {
       await proveProjectOnboarding({
@@ -501,6 +501,29 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     })).status(), 200)
     const { proveEssentialsPlacementPromotion } = await import('./essentials-placement-promotion.mjs')
     await proveEssentialsPlacementPromotion({ owner, reader, other:contoso, portalUrl, docker, until, containers, volumes, directory })
+    break qualification
+  }
+  if (process.argv.includes('--workspace-navigation')) {
+    const {seedOperationsInventory} = await import('./operations-inspector.mjs')
+    const fixture = await seedOperationsInventory({owner,portalUrl})
+    const invite = await command(owner, `/api/orgs/${fixture.organizationId}/invitations`, {email:'acme-dev@example.invalid'})
+    assert.equal(invite.status(), 201)
+    const member = await login('acme-dev')
+    assert.equal((await command(member, redeemPath, {token:(await invite.json()).token})).status(), 200)
+    const access = portalUrl + `/api/orgs/${fixture.organizationId}/access`
+    const {members} = await (await owner.context.request.get(access)).json()
+    const reader = members.find(row => row.email === 'acme-dev@example.invalid')
+    const restricted = await owner.context.request.put(access + '/members/' + reader.id, {
+      headers:{'X-CSRF':owner.csrfToken}, data:{role:'Developer',revision:reader.revision,canBuild:false,canPublish:false},
+    })
+    assert.equal(restricted.status(), 200)
+    await provePortalWorld(owner.context, owner.project, portalUrl, directory,
+      { freshOwner:() => login('pilot-owner@example.invalid'), member, docker })
+    await member.context.close()
+    const registryReview = await proveExternalImage({owner, other:contoso, portalUrl, repositoryHost, registry, docker, until, localImages, containers, directory, reviewOnly:true})
+    const witness = resolve(directory,'task-first-workspace.json')
+    const result = JSON.parse(await readFile(witness,'utf8'))
+    await writeFile(witness,JSON.stringify({...result, registryReview},null,2)+'\n')
     break qualification
   }
   const operationsInspector = process.argv.includes('--operations-inspector')
@@ -589,7 +612,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
     await proveOrchardSeverity({page:memberReview, ...scope, legacy:observation, directory})
   } finally { await Promise.all([ownerReview.close(),memberReview.close()]) }
   if (process.argv.includes('--connected-services')) break qualification
-  await provePortalWorld(developer.context, developer.project, portalUrl)
+  await provePortalWorld(developer.context, developer.project, portalUrl, directory)
   const opId = page => new URL(page.url()).searchParams.get('operation')
   const proveAuthority = (projectLaunch = null) => import('./monitoring-authority.mjs').then(({proveMonitoringAuthority}) =>
     proveMonitoringAuthority({ owner, developer, portalUrl, project:developer.project, externalDraft, projectLaunch, docker, directory, until, dispatchGate, repositoryHost, localImages }))
@@ -624,7 +647,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   const projectNav = developer.page.getByRole('navigation', { name: 'Workspace', exact: true })
   assert.deepEqual(await projectNav.getByRole('link').allTextContents(), ['Projects', 'Base images', 'Packages', 'Package feeds', 'Container registries', 'Deployments', 'Environments'])
   const projectViews = developer.page.getByRole('navigation', { name: 'Project workspace', exact: true })
-  assert.deepEqual(await projectViews.getByRole('link').allTextContents(), ['Build plan', 'Builds', 'Candidates', 'Release Workshop', 'Releases'])
+  assert.deepEqual(await projectViews.getByRole('link').allTextContents(), ['Build plan', 'Builds', 'Candidates', 'Build and publish', 'Releases'])
   const currentProjectView = () => projectViews.locator('[aria-current="page"]').innerText()
   await developer.page.getByRole('link', { name: 'Add packages' }).click()
   await developer.page.getByRole('heading', { name: 'Build plan', exact: true }).waitFor()
@@ -784,8 +807,8 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.equal(output, 'Hello from the Nuplane developer portal.')
   console.log(`${provider}: live queue, execution stages and logs, tenant isolation, worker recovery, and digest-pinned HTTP response passed.`)
 
-  await projectViews.getByRole('link', { name: 'Release Workshop' }).click()
-  const releaseWorkshop = developer.page.getByRole('region', { name: 'Release Workshop' })
+  await projectViews.getByRole('link', { name: 'Build and publish' }).click()
+  const releaseWorkshop = developer.page.getByRole('region', { name: 'Build and publish' })
   const registryStation = releaseWorkshop.locator('.workshop-registry-station')
   const berthApi = developer.api + '/berth'
   const launchesApi = berthApi + '/launches'
@@ -797,7 +820,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.deepEqual(await readLaunchJson(developer, launchesApi), [])
   assert.equal((await contoso.context.request.get(berthApi)).status(), 404)
   await registryStation.getByRole('button', { name: 'View images', exact: true }).click()
-  const cargo = releaseWorkshop.getByRole('region', { name: 'Cargo Yard' })
+  const cargo = releaseWorkshop.getByRole('region', { name: 'Published images' })
   await cargo.getByRole('status').getByText('Available in registry', { exact: true }).waitFor()
   const launchRequests = []
   const captureLaunch = req => { if (req.url() === berthApi && req.method() === 'POST') launchRequests.push(req.postDataJSON()) }
@@ -852,7 +875,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   developer.page.off('request', captureLaunch)
   const berthContainer = `packboat-${id(developer.project.organizationId)}-${id(developer.project.id)}-${id(acceptedRun.launch.id)}`
   containers.unshift(berthContainer)
-  const berthInspector = releaseWorkshop.getByRole('region', { name: 'Berth', exact: true })
+  const berthInspector = releaseWorkshop.getByRole('region', { name: 'Local runtime', exact: true })
   const appLink = berthInspector.getByRole('link', { name: 'Open app', exact: true })
   await appLink.waitFor()
   const appHref = await appLink.getAttribute('href')
@@ -920,7 +943,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.deepEqual(await groundPosition(), originalGround)
   await reviewPage.reload()
   await harbor.getByText('Unassigned', { exact: true }).waitFor()
-  assert.equal(await harbor.getByRole('button', { name: /Stop container|Open Release Workshop/ }).count(), 0)
+  assert.equal(await harbor.getByRole('button', { name: /Stop container|Open Build and publish/ }).count(), 0)
   await layoutControl.click()
   await layoutPanel.getByRole('heading', { name: '4 quay bays' }).waitFor()
   await layoutPanel.getByRole('button', { name: 'Berth studies' }).click()
@@ -934,7 +957,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await harborBerth.getByText('Running', { exact: true }).waitFor()
   assert.deepEqual(constructionWrites, [])
   await developer.page.reload()
-  await releaseWorkshop.getByRole('button', { name: 'Inspect berth', exact: true }).click()
+  await releaseWorkshop.getByRole('button', { name: 'Inspect runtime', exact: true }).click()
   assert.equal(await appLink.getAttribute('href'), appHref)
   await berthInspector.getByText('View container logs', { exact: true }).click()
   await berthInspector.getByLabel('Container logs').getByText('Now listening', { exact: false }).waitFor()

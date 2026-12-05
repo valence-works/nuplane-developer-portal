@@ -27,7 +27,6 @@ export async function proveDistrictDiscovery(developer, second, portalUrl, direc
     const secondIsland = await add('Managed delivery', second.id)
     const sharedIsland = await add('Workshop preview', project.id)
     assert.equal(new Set([firstIsland, secondIsland, sharedIsland]).size, 3)
-    const navigation = page.getByRole('navigation', { name: 'Packboat' })
     for (const [label, environment, linkedProject] of [['Managed delivery', secondIsland, second], ['Workshop preview', sharedIsland, project], ['Workshop development', firstIsland, project]]) {
       await page.getByRole('button', { name: label, exact: true }).click()
       await page.getByRole('button', { name: 'Enter Harbor' }).click()
@@ -36,7 +35,7 @@ export async function proveDistrictDiscovery(developer, second, portalUrl, direc
       assert.equal(location.get('environment'), environment)
       assert.equal(location.get('project'), linkedProject.id)
       await page.locator('button[data-project-id="' + linkedProject.id + '"]').waitFor()
-      await navigation.getByRole('link', { name: 'World' }).click()
+      await page.getByRole('link', { name: 'Return to World study', exact: true }).click()
     }
     await page.screenshot({ path: resolve(directory, 'district-environment-links.png') })
     await page.getByRole('button', { name: 'Enter Harbor' }).click()

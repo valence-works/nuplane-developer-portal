@@ -54,7 +54,9 @@ export function RegistryFacilities({ organization, token, selected, route, navig
           : <EmptyState title="No visible registry facilities" icon="registry"/>}
         {owner && <div className="harbor-actions"><WorkspaceLink route={destination('new')} navigate={navigate} className="harbor-primary-action">Draft registry facility</WorkspaceLink></div>}
       </> : <EmptyState title="Registry unavailable" icon="registry">Choose a registry you can access in this organization.</EmptyState>}
-    <div className="harbor-actions">{selected !== 'list' && <WorkspaceLink route={destination('list')} navigate={navigate}>All registry facilities</WorkspaceLink>}
+    <div className="harbor-actions"><WorkspaceLink route={{view:'registries',organization:organization.id,registryResource:facility?.id}}
+      navigate={navigate}>Open container registries</WorkspaceLink>
+      {selected !== 'list' && <WorkspaceLink route={destination('list')} navigate={navigate}>All registry facilities</WorkspaceLink>}
       <WorkspaceLink route={destination()} navigate={navigate}>Project images</WorkspaceLink></div>
   </Inspector>
 }

@@ -7,15 +7,20 @@ export async function proveHarborContext({ owner, outsider, login, portalUrl, pu
   const digest = image.split('@')[1]
   const projectUrl = new URL(portalUrl)
   projectUrl.search = new URLSearchParams({ organization: project.organizationId, project: project.id, operation: publication, view: 'candidates' })
+  const harborUrl = new URL(portalUrl)
+  harborUrl.search = new URLSearchParams({ organization:project.organizationId, project:project.id,
+    view:'harbor-review', facility:'yard', digest, publication })
+  const workshopBookmark = operation => {
+    const url = new URL(harborUrl)
+    url.search = new URLSearchParams({organization:project.organizationId, project:project.id,
+      view:'harbor-review', facility:'workshop', resource:project.id, operation})
+    return url.href
+  }
   const start = await owner.context.newPage()
-  let harborUrl
   try {
     await start.goto(projectUrl.href)
-    const show = start.getByRole('link', { name: 'Show image in Harbor', exact: true })
-    await show.waitFor()
-    harborUrl = new URL(await show.getAttribute('href'), portalUrl)
-    assert.equal(harborUrl.searchParams.get('digest'), digest)
-    assert.equal(harborUrl.searchParams.get('publication'), publication)
+    await start.getByRole('heading', { name: 'Published candidate' }).waitFor()
+    assert.equal(await start.getByRole('link', {name:'Show image in Harbor',exact:true}).count(),0)
   } finally { await start.close() }
 
   const forbidden = await outsider.context.newPage()
@@ -38,13 +43,15 @@ export async function proveHarborContext({ owner, outsider, login, portalUrl, pu
     await exact.waitFor()
     await available.waitFor()
     await cargo.getByRole('link', { name: 'View source build', exact: true }).click()
-    await page.getByRole('link', { name: 'Show build in Harbor', exact: true }).click()
+    assert.equal(new URL(page.url()).searchParams.get('operation'), buildId)
+    await page.goto(workshopBookmark(buildId))
     const workshop = harbor.getByRole('complementary', { name: project.name + ' inspector' })
     await workshop.getByText(buildId, { exact: true }).waitFor()
     await workshop.getByRole('link', { name: 'Open workbench' }).click()
     assert.equal(new URL(page.url()).searchParams.get('operation'), buildId)
     await page.getByRole('link', { name: 'Review source plan', exact: true }).click()
-    await page.getByRole('link', { name: 'Show plan in Harbor', exact: true }).click()
+    assert.equal(new URL(page.url()).searchParams.get('operation'), planId)
+    await page.goto(workshopBookmark(planId))
     await workshop.getByText(planId, { exact: true }).waitFor()
     await page.reload()
     await workshop.getByText(planId, { exact: true }).waitFor()

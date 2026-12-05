@@ -23,8 +23,9 @@ const EnvironmentOverview = lazy(() => import('./system/EnvironmentOverview'))
 const ProjectOperationsContext = lazy(() => import('./system/OperationsContext').then(module => ({ default: module.ProjectOperationsContext })))
 const PublicationBlueprint = lazy(() => import('./blueprint/PublicationBlueprint'))
 const World = lazy(() => import('./workspace/World').then(module => ({ default: module.World })))
+const HostedDeployment = lazy(() => import('./runtime/HostedDeployment'))
 const OrganizationBerth = lazy(() => import('./runtime/OrganizationBerth'))
-const IngredientCatalog = lazy(() => import('./workspace/IngredientCatalog'))
+const ApplicationCatalog = lazy(() => import('./workspace/ApplicationCatalog'))
 const ProjectHarborReview = lazy(() => import('./harbor/ProjectHarborReview'))
 
 function App() {
@@ -112,7 +113,7 @@ function App() {
   const organization = organizations.find(item => item.id === (locationState.organization ?? requestedProject?.organizationId)) ?? organizations[0]
   const organizationProjects = projects.filter(item => item.organizationId === organization?.id)
     .sort((left, right) => left.name.localeCompare(right.name))
-  const projectContext = locationState.view === 'profile' || isProjectView(locationState.view) || locationState.view === 'blueprint' || locationState.view === 'harbor-review' || locationState.view === 'packages' || locationState.view === 'workshop' || locationState.view === 'releases'
+  const projectContext = locationState.view === 'profile' || isProjectView(locationState.view) || locationState.view === 'blueprint' || locationState.view === 'harbor-review' || locationState.view === 'hosted-deployment' || locationState.view === 'packages' || locationState.view === 'workshop' || locationState.view === 'releases'
   const unavailableOrganization = locationState.organization && !organizations.some(item => item.id === locationState.organization)
   const project = unavailableOrganization && projectContext ? undefined : requestedProject && requestedProject.organizationId === organization?.id ? requestedProject
     : !locationState.project || !projectContext ? organizationProjects[0] : undefined
@@ -124,6 +125,7 @@ function App() {
   const route: WorkspaceLocation = {
     view, organization: organization?.id, project: project?.id, planSection: view === 'profile' ? locationState.planSection : undefined, packageQuery: view === 'profile' ? locationState.packageQuery : undefined,
     configureProject: view === 'projects' ? locationState.configureProject : undefined,
+    registryResource: view === 'registries' ? locationState.registryResource : undefined,
     publicationReview: (view === 'builds' || view === 'workshop') && locationState.publicationReview,
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
     ...(isConnectedView(view) && { observation: locationState.observation, service: locationState.service, heartbeat: locationState.heartbeat }),
@@ -132,7 +134,8 @@ function App() {
     mapLayer: view === 'business-map' || isConnectedView(view) ? locationState.mapLayer : undefined,
     environment: locationState.environment, business: locationState.business, deployment: view === 'blueprint' ? locationState.deployment : undefined, catalog: locationState.catalog, template: locationState.template,
     runtimePlacement: view === 'deployments' ? locationState.runtimePlacement : undefined,
-    harbor: view === 'harbor-review' || view === 'deployments' ? locationState.harbor : undefined,
+    registryImage: view === 'deployments' && locationState.registryImage,
+    harbor: view === 'harbor-review' || view === 'hosted-deployment' || view === 'deployments' ? locationState.harbor : undefined,
   }
 
   function projectOperations(content: ReactNode) {
@@ -144,14 +147,24 @@ function App() {
     </Suspense>
   }
 
+  function publicationLinks(publication: string, digest: string) {
+    return <>
+      <WorkspaceLink route={{ ...route, view:'blueprint', operation:publication }} navigate={navigate} className="project-text-link">
+        Open Blueprint
+      </WorkspaceLink>
+      {owner && <WorkspaceLink route={{ ...route, view:'hosted-deployment', operation:undefined, harbor:{publication,digest} }}
+        navigate={navigate} className="secondary">Review hosted deployment</WorkspaceLink>}
+    </>
+  }
+
   const resourceView = view in resourceSections ? view as ResourceView : undefined
   const resourceLabel = resourceView && sections.find(item => item.view === resourceView)!.label
   return <WorkspaceShell session={session} organization={organization} organizations={organizations} projects={organizationProjects}
     project={project} route={route} navigate={navigate}>
     {projectContext && !project && (locationState.project || unavailableOrganization) && <p className="notice" role="status">This project is unavailable.</p>}
-    {organization && view === 'world' ? <Suspense fallback={<p role="status">Opening World…</p>}>
+    {organization && !unavailableOrganization && view === 'world' ? <Suspense fallback={<p role="status">Opening World…</p>}>
       <World key={organization.id + session.subject} organization={organization} projects={organizationProjects} subject={session.subject} route={route} navigate={navigate}/>
-    </Suspense> : unavailableOrganization && (isConnectedView(view) || isPreviewView(view) || view === 'deployments' || view === 'marketplace' || view === 'environments' || view === 'business-map' || view === 'system-configuration') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access.</EmptyState>
+    </Suspense> : unavailableOrganization && (isConnectedView(view) || isPreviewView(view) || view === 'world' || view === 'deployments' || view === 'marketplace' || view === 'environments' || view === 'business-map' || view === 'system-configuration') ? <EmptyState title="Organization unavailable" icon="organization">Select an organization you can access.</EmptyState>
     : organization && isConnectedView(view) ? <Suspense fallback={<p role="status">Opening connected services…</p>}>
       <ConnectedServices key={organization.id + session.subject} route={route} navigate={navigate} organization={organization}
         recordAction={<RecordConnectedRun organizationId={organization.id} organizationName={organization.name} token={session.csrfToken}
@@ -168,21 +181,24 @@ function App() {
       <BusinessMap key={organization.id + session.subject} organization={organization} route={route} navigate={navigate}/>
     </Suspense> : organization && view === 'deployments' ? <Suspense fallback={<p role="status">Opening organization deployments…</p>}>
       <OrganizationBerth key={organization.id + session.subject + (route.runtimePlacement ?? '')} organization={organization} subject={session.subject} token={session.csrfToken} route={route} navigate={navigate}/>
-    </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><IngredientCatalog route={route} navigate={navigate}/></Suspense>
+    </Suspense> : organization && view === 'marketplace' ? <Suspense fallback={<p role="status">Opening catalog…</p>}><ApplicationCatalog route={route} navigate={navigate}/></Suspense>
     : project && view === 'blueprint' ? <Suspense fallback={<p role="status">Opening Blueprint…</p>}>
       <PublicationBlueprint key={[project.id,route.operation,route.deployment].join('/')} project={project} route={route} navigate={navigate}/>
     </Suspense> : organization && project && view === 'harbor-review' ? projectOperations(<Suspense fallback={<p role="status">Opening Harbor…</p>}>
       <ProjectHarborReview organization={organization} key={project.id} project={project} projects={organizationProjects} subject={session.subject} token={session.csrfToken}
         route={route} navigate={navigate}/>
+      {route.environment && <WorkspaceLink route={{view:'world', organization:organization.id, project:project.id, environment:route.environment}}
+        navigate={navigate} className="project-text-link">Return to World study</WorkspaceLink>}
     </Suspense>) : view === 'access' ? <div className="grid max-w-3xl gap-5">
       <h1>Organization access</h1>
       <OrganizationSetup key={organization?.id} session={session} organization={organization}
         onMembershipChanged={() => setMembershipRevision(value => value + 1)} />
     </div> : !organization ? <EmptyState title="Your account has no organization memberships." icon="organization"/>
+    : project && view === 'hosted-deployment' ? <Suspense fallback={<p role="status">Opening hosted deployment…</p>}>
+      <HostedDeployment key={project.id} project={project} owner={owner} token={session.csrfToken} route={route} navigate={navigate}/>
+    </Suspense>
     : project && view === 'releases' ? projectOperations(<ProjectReleases key={project.id} project={project} token={session.csrfToken}
-      harborLink={candidate => <WorkspaceLink route={{ ...route, view: 'harbor-review', operation: undefined,
-        harbor: { facility: 'yard', digest: candidate.digest, publication: candidate.id } }} navigate={navigate} className="project-text-link">Show in Harbor</WorkspaceLink>}
-      owner={owner} selectedId={route.operation} onSelect={operation => navigate({ ...route, view: 'releases', operation })}
+      publicationLinks={publicationLinks} owner={owner} selectedId={route.operation} onSelect={operation => navigate({ ...route, view: 'releases', operation })}
       back={<div className="flex flex-wrap gap-2"><WorkspaceLink route={{view:'deployment-preview',organization:organization.id,project:project.id}} navigate={navigate} className="secondary">Preview monitoring</WorkspaceLink>
         <WorkspaceLink route={{view:'connected-services',organization:organization.id,project:project.id,business:route.business}} navigate={navigate} className="secondary">Connected services</WorkspaceLink>
         <WorkspaceLink route={{ ...route, view: 'candidates', operation: route.operation }} navigate={navigate} className="secondary">Back to candidates</WorkspaceLink></div>} />)
@@ -197,14 +213,10 @@ function App() {
       publicationReview={route.publicationReview}
       onPublicationReview={(open, operation) => navigate({ ...route, operation, publicationReview:open }, true)}
       onSelect={(kind, operation, replace) => navigate({ ...route, view: view === 'workshop' ? view : viewForOperation(kind), operation, publicationReview:false }, view === 'workshop' || replace)}
-      harborLink={operation => <WorkspaceLink route={{ ...route, view: 'harbor-review',
-        operation: operation?.kind === 'Publish' && operation.result?.image ? undefined : operation?.id,
-        harbor: operation?.kind === 'Publish' && operation.result?.image
-          ? { facility: 'yard', publication: operation.id, digest: operation.result.image.split('@')[1] }
-          : { facility: 'workshop', resource: project.id } }} navigate={navigate} className="project-text-link">{operation ? `Show ${operation.kind === 'Publish' && operation.result?.image ? 'image' : operation.kind.toLowerCase()} in Harbor` : 'Show project in Harbor'}</WorkspaceLink>}
       editBuildPlan={plan => <WorkspaceLink route={{ ...route, view: 'profile', operation: plan, planSection: 'packages' }} navigate={navigate} className="secondary">Edit build plan</WorkspaceLink>}
       packageAction={primary => <WorkspaceLink route={{ ...route, view: 'profile', operation: undefined, planSection: 'discover' }} navigate={navigate}
         className={primary ? 'primary' : 'secondary'}>Add packages</WorkspaceLink>}
+      publicationLinks={publicationLinks}
       releaseAction={operation => <WorkspaceLink route={{ ...route, view: 'releases', operation }} navigate={navigate}
         className="secondary inline-block">Compare with stable</WorkspaceLink>}
       operationLink={(kind, operation, label) => <WorkspaceLink route={{ ...route, view: viewForOperation(kind), operation }}
@@ -217,10 +229,10 @@ function App() {
       </WorkspaceLink> : undefined} />
     : owner && (view === 'projects' || resourceView) ? <OrganizationWorkspace key={organization.id} organization={organization}
       section={resourceView ? resourceSections[resourceView] : 'Projects'} token={session.csrfToken}
-      projects={organizationProjects} navigate={navigate} configureProject={route.configureProject} returnBuild={route.operation}
+      projects={organizationProjects} navigate={navigate} configureProject={route.configureProject} returnBuild={route.operation} registryResource={route.registryResource}
       onProjectsChanged={() => setMembershipRevision(value => value + 1)} />
     : resourceView && resourceLabel ? <MemberResources key={organization.id} organization={organization}
-      kind={resourceSections[resourceView]} label={resourceLabel} />
+      kind={resourceSections[resourceView]} label={resourceLabel} registryResource={route.registryResource} />
     : view === 'packages' ? <><h1>Packages</h1><EmptyState title="No project selected" icon="package">Create an image project to upload or import packages.</EmptyState></>
     : <div className="grid gap-5">
       <h1>Projects</h1>

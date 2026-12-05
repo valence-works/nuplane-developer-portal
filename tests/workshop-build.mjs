@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 
 export async function proveWorkshopBuild(actor, archive, waitNewOperation, waitStatus, localImages) {
   const { page, api } = actor
-  await page.getByRole('link', { name: 'Release Workshop', exact: true }).click()
-  const workshop = page.getByRole('region', { name: 'Release Workshop' })
+  await page.getByRole('link', { name: 'Build and publish', exact: true }).click()
+  const workshop = page.getByRole('region', { name: 'Build and publish' })
   const historyLength = await page.evaluate(() => history.length)
   const writes = []
   function recordWrite(request) {
