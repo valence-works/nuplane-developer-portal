@@ -69,13 +69,9 @@ export async function proveOrchardSeverity({page,portalUrl,organization,project,
   }
   async function capture(name) {
     if (!directory) return
-    if (await page.getByRole('region',{name:'Recorded service district'}).count()) {
-      await page.getByRole('region',{name:'Recorded service district'}).evaluate(async el => {
-        const urls = [...el.querySelectorAll('img,svg image')].map(img => img.getAttribute('src') || img.getAttribute('href') || img.getAttributeNS('http://www.w3.org/1999/xlink','href'))
-        await Promise.all([...new Set(urls.filter(url=>url && !url.startsWith('#')))].map(async url=>{ const img=new Image(); img.src=url; await img.decode() }))
-        await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
-      })
-    }
+    await page.evaluate(async () => {
+      await Promise.all(Array.from(document.images, img=>img.decode().catch(()=>undefined)))
+    })
     await page.screenshot({path:join(directory,'severity-'+name+'.png'),fullPage:true,animations:'disabled'})
   }
   page.on('request',watch)

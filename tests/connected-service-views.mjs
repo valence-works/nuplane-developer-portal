@@ -60,16 +60,9 @@ export async function proveConnectedServiceViews({ page, portalUrl, organization
   const selected = page.getByRole('complementary',{name:'Service evidence',exact:true})
   const shot = async name => {
     if (!directory) return
-    if (name === 'harbor' || name === 'compact') {
-      // SVG geometry can paint before its raster artwork when a view opens or resizes.
-      await page.getByRole('region',{name:'Recorded service district'}).evaluate(async district => {
-        const assets = [...district.querySelectorAll('img,svg image')].map(image =>
-          image.getAttribute('src') || image.getAttribute('href') || image.getAttributeNS('http://www.w3.org/1999/xlink','href'))
-        const urls = new Set(assets.filter(url => url && !url.startsWith('#')))
-        await Promise.all([...urls].map(async url => { const image = new Image(); image.src = url; await image.decode() }))
-        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
-      })
-    }
+    await page.evaluate(async () => {
+      await Promise.all(Array.from(document.images, img=>img.decode().catch(()=>undefined)))
+    })
     await page.screenshot({path:join(directory,'connected-services-' + name + '.png'),fullPage:true,animations:'disabled'})
   }
   async function checkRoute(view, service) {
