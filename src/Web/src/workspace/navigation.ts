@@ -107,13 +107,15 @@ export function conventionalLocation(route: WorkspaceLocation): WorkspaceLocatio
   if (!isRetiredView(route.view)) return route
   const { organization, project, business, harbor, operation } = route
   const context = { organization, project, business }
+  const owningPage: WorkspaceLocation = { ...context,
+    view: business?.environment || business?.node ? 'business-map' : project ? 'project' : 'projects' }
   if (route.view === 'harbor-connected-services') return { ...route, view:'connected-services', environment:undefined }
   if (route.view === 'harbor-change-preview') return { ...route, view:'deployment-preview', environment:undefined }
   if (route.view === 'world') return business?.environment
     ? { view:'environments', organization, business }
-    : { ...context, view:project ? 'project' : 'projects' }
-  if (harbor?.study || route.environment && !harbor?.facility && !operation && !harbor?.launch)
-    return { ...context, view:project ? 'project' : 'projects' }
+    : owningPage
+  if ((harbor?.study || route.environment) && !harbor?.facility && !operation && !harbor?.launch && !harbor?.berthTab)
+    return owningPage
   if (harbor?.facility === 'hosted-berth') return { ...context, view:'hosted-deployment', operation, harbor }
   if (harbor?.facility === 'yard' && harbor.registry) return { ...context, view:'registries', registryResource:harbor.registry }
   if (harbor?.facility === 'yard') return { ...context, view:'project-images', harbor }
@@ -123,7 +125,7 @@ export function conventionalLocation(route: WorkspaceLocation): WorkspaceLocatio
   if (!harbor?.facility || harbor.facility === 'berth' || harbor.facility === 'berth-0')
     return business?.node && !harbor?.launch && !harbor?.berthTab ? { ...context, view:'releases' }
       : { ...context, view:project ? 'project-runtime' : 'deployments', harbor }
-  return { ...context, view:project ? 'project' : 'projects' }
+  return owningPage
 }
 
 function readEnvironmentList(query: URLSearchParams): EnvironmentListLocation {

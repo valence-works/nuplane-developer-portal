@@ -36,7 +36,7 @@ export function RegistryFacilities({ organization, token, selected, route, navig
   function destination(registry?: string): WorkspaceLocation {
     return { view:'registries',organization:route.organization,project:route.project,registryResource:registry }
   }
-  return <Inspector title={facility?.name ?? (selected === 'new' ? 'Draft registry facility' : 'Registry facilities')} eyebrow="Container registries" className="harbor-inspector">
+  return <Inspector title={facility?.name ?? (selected === 'new' ? 'Registry creation draft' : 'Registry records')} eyebrow="Container registries" className="harbor-inspector">
     {error ? <div role="alert" className="notice">{error} <button type="button" className="secondary" onClick={reload}>Retry</button></div>
       : !facilities ? <p role="status">Reading registries…</p>
       : selected === 'new' && owner ? <RegistryProvisioning workspaceUrl={workspace} token={token} onRegistryCreated={reload} showUnavailable/>
@@ -52,12 +52,12 @@ export function RegistryFacilities({ organization, token, selected, route, navig
         {facilities.length ? <ul className="entity-list">{facilities.map(item =>
           <li key={item.id}><WorkspaceLink className="entity-list-row" route={destination(item.id)} navigate={navigate}>
             <EntityIcon kind="registry" size={40}/><div><strong>{item.name}</strong><code>{item.address}</code></div></WorkspaceLink></li>)}</ul>
-          : <EmptyState title="No visible registry facilities" icon="registry"/>}
-        {owner && <div className="harbor-actions"><WorkspaceLink route={destination('new')} navigate={navigate} className="harbor-primary-action">Draft registry facility</WorkspaceLink></div>}
+          : <EmptyState title="No visible registry records" icon="registry"/>}
+        {owner && <div className="harbor-actions"><WorkspaceLink route={destination('new')} navigate={navigate} className="harbor-primary-action">Registry creation draft</WorkspaceLink></div>}
       </> : <EmptyState title="Registry unavailable" icon="registry">Choose a registry you can access in this organization.</EmptyState>}
     <div className="harbor-actions"><WorkspaceLink route={{view:'registries',organization:organization.id}}
       navigate={navigate}>Container registry workspace</WorkspaceLink>
-      {selected !== 'list' && <WorkspaceLink route={destination('list')} navigate={navigate}>All registry facilities</WorkspaceLink>}
+      {selected !== 'list' && <WorkspaceLink route={destination('list')} navigate={navigate}>All registry records</WorkspaceLink>}
       <WorkspaceLink route={{view:route.project ? 'project-images' : 'registries',organization:route.organization,project:route.project}} navigate={navigate}>{route.project ? 'Published images' : 'Container registries'}</WorkspaceLink></div>
   </Inspector>
 }
