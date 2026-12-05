@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 
 export async function proveWorkshopBuild(actor, archive, waitNewOperation, waitStatus, localImages) {
   const { page, api } = actor
+  const viewport = page.viewportSize()
+  // Keep actual vertical scroll available on the compact workbench before and during review.
+  await page.setViewportSize({width:viewport.width,height:Math.min(viewport.height,480)})
   await page.getByRole('link', { name: 'Build and publish', exact: true }).click()
   const workshop = page.getByRole('region', { name: 'Build and publish' })
   const historyLength = await page.evaluate(() => history.length)
@@ -57,4 +60,5 @@ export async function proveWorkshopBuild(actor, archive, waitNewOperation, waitS
   assert.equal(await page.evaluate(() => history.length), historyLength)
   assert.deepEqual(writes.slice(2), [`/builds/${planId}`, `/publications/${buildId}`])
   page.off('request', recordWrite)
+  await page.setViewportSize(viewport)
 }

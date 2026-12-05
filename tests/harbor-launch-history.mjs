@@ -62,7 +62,7 @@ export async function proveHarborLaunchHistory({ developer, outsider, portalUrl,
     await page.goBack()
     await history.getByText(denied.error, { exact: true }).waitFor()
     await inspector.getByRole('button', { name: 'Overview', exact: true }).click()
-    await inspector.getByText('No active deployment', { exact: true }).waitFor()
+    await inspector.getByText('No container occupies this runtime.', { exact: true }).waitFor()
     await inspector.getByRole('link', { name: 'View launch record' }).click()
     await page.reload()
     await history.getByText(launch.id, { exact: true }).waitFor()

@@ -134,7 +134,8 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
         {runtime.error && runtime.state?.enabled && <><dt>Last known occupancy</dt><dd>{run?.containerId ? 'Container retained' : 'No container recorded'}</dd>
           {run && <><dt>Last observed state</dt><dd>{run.status}</dd></>}</>}
         <dt>Endpoint</dt><dd>{endpoint ? <code>{endpoint.slice('http://'.length)}</code> : 'No observed endpoint'}</dd>
-        {vacant && !standard && <><dt>Occupancy</dt><dd>The pad is vacant.</dd></>}
+        {vacant && (!standard || phase !== 'empty') && <><dt>Occupancy</dt>
+          <dd>{standard ? 'No container occupies this runtime.' : 'The pad is vacant.'}</dd></>}
       </dl>}
     <div className="harbor-actions">
       {!showHistory && run?.error && <JournalLink href={historyHref?.(run.launch.id)} onOpen={() => openHistory(run.launch.id)}>View launch record</JournalLink>}
