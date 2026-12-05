@@ -1,0 +1,60 @@
+name: Hosted staging QA
+
+# The separate activation PR adds this file after the required environment review is configured.
+"on":
+  push:
+    branches: [staging-qa]
+    paths: [.github/staging-qa-run.json]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packboat-hosted-staging-qa
+  cancel-in-progress: false
+
+jobs:
+  activation:
+    if: github.ref == 'refs/heads/staging-qa' && github.ref_protected && github.run_attempt == 1 && !github.event.created && !github.event.forced
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require an additive activation-only push
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          expected="$(printf 'A\t.github/staging-qa-run.json')"
+          test "$(git diff --name-status "$BEFORE" "$GITHUB_SHA")" = "$expected"
+          test -f .github/staging-qa-run.json
+
+  walkthrough:
+    needs: activation
+    runs-on: ubuntu-22.04
+    timeout-minutes: 16
+    environment: staging-qa
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Install locked Playwright dependencies
+        working-directory: src/Web
+        run: |
+          npm ci --ignore-scripts
+          ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Check the offline request policy
+        run: node --test tests/hosted-staging-qa-policy.test.mjs
+      - name: Walk the approved staging fixture
+        env:
+          PACKBOAT_QA_FIXTURE: ${{ vars.PACKBOAT_QA_FIXTURE }}
+          PACKBOAT_QA_USERNAME: ${{ secrets.PACKBOAT_QA_USERNAME }}
+          PACKBOAT_QA_PASSWORD: ${{ secrets.PACKBOAT_QA_PASSWORD }}
+          DEBUG: ''
+          PWDEBUG: '0'
+        run: node tests/hosted-staging-qa.mjs
