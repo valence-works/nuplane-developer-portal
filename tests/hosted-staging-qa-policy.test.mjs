@@ -5,25 +5,16 @@ import { loginAction, origin, realmLogout, requestAllowed, validateActivation, v
 const fixture = {
   organizationId: '00000000-0000-0000-0000-000000000001',
   projectId: '00000000-0000-0000-0000-000000000002',
-  receiptPlacementId: '00000000-0000-0000-0000-000000000004',
   projectName: 'Synthetic image',
-  receiptEnvironment: 'QA receipt',
-  receiptPlacement: 'Essentials receipt',
-  expectedReceipt: {
-    launchId: '00000000-0000-0000-0000-000000000007',
-    httpReadiness: 'Healthy',
-    containerHealth: 'starting',
-  },
 }
+const unrelatedId = '00000000-0000-0000-0000-000000000004'
 const allowed = (path, method, phase) => requestAllowed(origin + path, method, phase, fixture)
 
 test('fixture and release inputs fail closed', () => {
   assert.ok(validateFixture(fixture))
   assert.ok(!validateFixture({ ...fixture, projectId: '../other' }))
-  assert.ok(!validateFixture({ ...fixture, receiptPlacementId: fixture.projectId }))
-  assert.ok(!validateFixture({ ...fixture, expectedReceipt: undefined }))
-  assert.ok(!validateFixture({ ...fixture, expectedReceipt: { ...fixture.expectedReceipt, launchId: 'latest' } }))
-  assert.ok(!validateFixture({ ...fixture, expectedReceipt: { ...fixture.expectedReceipt, containerHealth: 'Healthy' } }))
+  assert.ok(!validateFixture({ ...fixture, projectId: fixture.organizationId }))
+  assert.ok(!validateFixture({ ...fixture, projectName: '' }))
   const activation = {
     releaseCommit: 'a'.repeat(40),
     javascript: { path: '/assets/index-aBc123.js', sha256: 'b'.repeat(64) },
@@ -48,13 +39,13 @@ test('login and logout only allow the expected staging endpoints during those st
   }
 })
 
-test('fixture reads stay in scope and all application writes are blocked', () => {
+test('fixture reads stay in scope and receipt reads and all application writes are blocked', () => {
   const scoped = '/api/orgs/' + fixture.organizationId
-  const placement = scoped + '/runtime/placements/' + fixture.receiptPlacementId
+  const placement = scoped + '/runtime/placements/' + unrelatedId
   assert.ok(allowed('/api/organizations', 'GET', 'walkthrough'))
   assert.ok(allowed(scoped + '/projects/' + fixture.projectId + '/operations/live', 'GET', 'walkthrough'))
-  assert.ok(allowed(placement + '/berth', 'GET', 'walkthrough'))
-  assert.ok(!allowed(scoped + '/projects/' + fixture.receiptPlacementId, 'GET', 'walkthrough'))
+  assert.ok(!allowed(placement + '/berth', 'GET', 'walkthrough'))
+  assert.ok(!allowed(scoped + '/projects/' + unrelatedId, 'GET', 'walkthrough'))
   assert.ok(!allowed(scoped + '/runtime/placements/' + fixture.projectId + '/berth', 'GET', 'walkthrough'))
   assert.ok(!allowed('/api/orgs/' + fixture.projectId + '/workspace', 'GET', 'walkthrough'))
   for (const phase of ['login', 'walkthrough', 'logout']) {
