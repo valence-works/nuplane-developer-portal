@@ -7,13 +7,8 @@ const guid = value => typeof value === 'string' && uuid.test(value)
 const name = value => typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= 120
 
 export function validateFixture(fixture) {
-  const ids = ['organizationId', 'projectId', 'receiptPlacementId']
-  const names = ['projectName', 'receiptEnvironment', 'receiptPlacement']
-  const receipt = fixture?.expectedReceipt
-  return Boolean(fixture && ids.every(key => guid(fixture[key])) &&
-    names.every(key => name(fixture[key])) && new Set(ids.map(key => fixture[key])).size === ids.length &&
-    receipt && guid(receipt.launchId) && ['Healthy', 'Unhealthy', 'Unknown'].includes(receipt.httpReadiness) &&
-    ['healthy', 'unhealthy', 'starting', 'Unknown'].includes(receipt.containerHealth))
+  return Boolean(fixture && guid(fixture.organizationId) && guid(fixture.projectId) &&
+    fixture.organizationId !== fixture.projectId && name(fixture.projectName))
 }
 
 export function validateActivation(activation) {
@@ -44,7 +39,6 @@ export function requestAllowed(rawUrl, method, phase, fixture) {
   if (!path.startsWith(scoped)) return false
   const pathWithinOrganization = path.slice(scoped.length)
   const projectPath = pathWithinOrganization.match(/^projects\/([^/]+)/)
-  const placementPath = pathWithinOrganization.match(/^runtime\/placements\/([^/]+)/)
-  return (!projectPath || projectPath[1] === fixture.projectId) &&
-    (!placementPath || placementPath[1] === fixture.receiptPlacementId)
+  return !pathWithinOrganization.startsWith('runtime/') &&
+    (!projectPath || projectPath[1] === fixture.projectId)
 }
