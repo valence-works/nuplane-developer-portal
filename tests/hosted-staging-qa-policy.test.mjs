@@ -1,26 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { loginAction, origin, realmLogout, requestAllowed, reviewPath, validateActivation, validateFixture } from './hosted-staging-qa-policy.mjs'
+import { loginAction, origin, realmLogout, requestAllowed, validateActivation, validateFixture } from './hosted-staging-qa-policy.mjs'
 
 const fixture = {
   organizationId: '00000000-0000-0000-0000-000000000001',
   projectId: '00000000-0000-0000-0000-000000000002',
-  reviewPlacementId: '00000000-0000-0000-0000-000000000003',
   receiptPlacementId: '00000000-0000-0000-0000-000000000004',
   projectName: 'Synthetic image',
-  reviewEnvironment: 'QA review',
-  reviewPlacement: 'Essentials review',
   receiptEnvironment: 'QA receipt',
   receiptPlacement: 'Essentials receipt',
-  expectedReview: {
-    application: 'Synthetic Essentials',
-    engineId: '00000000-0000-0000-0000-000000000005',
-    targetId: '00000000-0000-0000-0000-000000000006',
-    digest: 'sha256:' + 'd'.repeat(64),
-    storageStatus: 'Retained',
-    volumeName: 'qa-volume',
-    mountPath: '/app/data',
-  },
   expectedReceipt: {
     launchId: '00000000-0000-0000-0000-000000000007',
     httpReadiness: 'Healthy',
@@ -32,10 +20,7 @@ const allowed = (path, method, phase) => requestAllowed(origin + path, method, p
 test('fixture and release inputs fail closed', () => {
   assert.ok(validateFixture(fixture))
   assert.ok(!validateFixture({ ...fixture, projectId: '../other' }))
-  assert.ok(!validateFixture({ ...fixture, receiptPlacementId: fixture.reviewPlacementId }))
-  assert.ok(!validateFixture({ ...fixture, expectedReview: undefined }))
-  assert.ok(!validateFixture({ ...fixture, expectedReview: { ...fixture.expectedReview, digest: 'latest' } }))
-  assert.ok(!validateFixture({ ...fixture, expectedReview: { ...fixture.expectedReview, mountPath: 'relative' } }))
+  assert.ok(!validateFixture({ ...fixture, receiptPlacementId: fixture.projectId }))
   assert.ok(!validateFixture({ ...fixture, expectedReceipt: undefined }))
   assert.ok(!validateFixture({ ...fixture, expectedReceipt: { ...fixture.expectedReceipt, launchId: 'latest' } }))
   assert.ok(!validateFixture({ ...fixture, expectedReceipt: { ...fixture.expectedReceipt, containerHealth: 'Healthy' } }))
@@ -63,17 +48,21 @@ test('login and logout only allow the expected staging endpoints during those st
   }
 })
 
-test('only the configured synthetic org and project can be read; only exact non-saving review is allowed', () => {
+test('fixture reads stay in scope and all application writes are blocked', () => {
   const scoped = '/api/orgs/' + fixture.organizationId
+  const placement = scoped + '/runtime/placements/' + fixture.receiptPlacementId
   assert.ok(allowed('/api/organizations', 'GET', 'walkthrough'))
   assert.ok(allowed(scoped + '/projects/' + fixture.projectId + '/operations/live', 'GET', 'walkthrough'))
-  assert.ok(!allowed(scoped + '/projects/' + fixture.reviewPlacementId, 'GET', 'walkthrough'))
+  assert.ok(allowed(placement + '/berth', 'GET', 'walkthrough'))
+  assert.ok(!allowed(scoped + '/projects/' + fixture.receiptPlacementId, 'GET', 'walkthrough'))
+  assert.ok(!allowed(scoped + '/runtime/placements/' + fixture.projectId + '/berth', 'GET', 'walkthrough'))
   assert.ok(!allowed('/api/orgs/' + fixture.projectId + '/workspace', 'GET', 'walkthrough'))
-  assert.ok(allowed(reviewPath(fixture), 'POST', 'review'))
-  assert.ok(!allowed(reviewPath(fixture), 'POST', 'walkthrough'))
-  assert.ok(!allowed(reviewPath(fixture).replace(fixture.reviewPlacementId, fixture.receiptPlacementId), 'POST', 'review'))
+  for (const phase of ['login', 'walkthrough', 'logout']) {
+    assert.ok(!allowed(placement + '/templates/elsa-essentials-development/review', 'POST', phase))
+    assert.ok(!allowed(scoped + '/projects/' + fixture.projectId + '/builds', 'POST', phase))
+  }
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
     assert.ok(!allowed(scoped + '/workspace/projects', method, 'walkthrough'))
-    assert.ok(!allowed(scoped + '/runtime/placements/' + fixture.reviewPlacementId + '/berth', method, 'review'))
+    assert.ok(!allowed(placement + '/berth', method, 'walkthrough'))
   }
 })
