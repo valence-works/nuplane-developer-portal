@@ -6,7 +6,7 @@ An organization owner can save a named custom project before choosing a base ima
 
 ## Task-first workspace · implementation review
 
-A signed-in member starts on **Projects** and can open a build plan, environment or deployment by name. Project build and publish, the real application catalog and stock/registry deployment reviews no longer render the island or district. Exact legacy links still restore the requested project, layout or records. This was qualified on a disposable signed-in fixture; staging acceptance is still separate. [Desktop and 320px screenshots and test receipt](../reviews/task-first-workspace/README.md#signed-in-implementation-evidence) · [Open #64](https://github.com/valence-works/packboat/issues/64)
+A signed-in member starts on **Projects** and can open a build plan, environment or deployment by name. Project build and publish, the real application catalog and stock/registry deployment reviews no longer render the island or district. Old World and Harbor links now open their conventional destinations and retain real resource or record IDs. Cosmetic values do not become operational resources. This was qualified on a disposable signed-in fixture; staging acceptance is still separate. [Desktop and 320px screenshots and test receipt](../reviews/task-first-workspace/README.md#signed-in-implementation-evidence) · [Open #64](https://github.com/valence-works/packboat/issues/64)
 
 ## Workbench placement deployment review · implementation review
 

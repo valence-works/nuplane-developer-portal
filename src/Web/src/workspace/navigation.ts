@@ -24,7 +24,7 @@ export type ConnectedView = keyof typeof connectedViews
 export function isConnectedView(view: string | null): view is ConnectedView {
   return view !== null && Object.hasOwn(connectedViews, view)
 }
-export type WorkspaceView = ConnectedView | typeof sections[number]['view'] | ProjectView | 'profile' | 'releases' | 'workshop' | 'harbor-review' | 'hosted-deployment' | 'business-map' | 'deployment-preview' | 'harbor-change-preview' | 'system-configuration' | 'blueprint' | 'world' | 'marketplace' | 'access'
+export type WorkspaceView = ConnectedView | typeof sections[number]['view'] | ProjectView | 'profile' | 'releases' | 'workshop' | 'harbor-review' | 'hosted-deployment' | 'project-runtime' | 'project-images' | 'business-map' | 'deployment-preview' | 'harbor-change-preview' | 'system-configuration' | 'blueprint' | 'world' | 'marketplace' | 'access'
 export type HarborLocation = {
   facility?: string; resource?: string; registry?: string; digest?: string; publication?: string
   zoom?: number; study?: 'studies' | 'construction'; launch?: string; berthTab?: 'history'
@@ -69,8 +69,8 @@ export function readWorkspaceLocation(): WorkspaceLocation {
   const view = query.get('view')
   const defaultView = !view && !query.has('project') && !query.has('operation') ? 'projects' : 'project'
   const template = query.get('template')
-  return {
-    view: isConnectedView(view) || isPreviewView(view) || view === 'profile' || view === 'business-map' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'hosted-deployment' || view === 'workshop' || view === 'releases' ? view
+  return conventionalLocation({
+    view: isConnectedView(view) || isPreviewView(view) || view === 'profile' || view === 'business-map' || view === 'system-configuration' || view === 'blueprint' || view === 'world' || view === 'marketplace' || view === 'access' || view === 'harbor-review' || view === 'hosted-deployment' || view === 'project-runtime' || view === 'project-images' || view === 'workshop' || view === 'releases' ? view
       : projectViews.find(item => item.view === view)?.view ?? sections.find(section => section.view === view)?.view ?? defaultView,
     ...((view === 'business-map' || isConnectedView(view)) && { mapLayer: mapLayers.find(layer => layer === query.get('mapLayer')) }),
     ...(view === 'environments' && { environmentList: readEnvironmentList(query) }),
@@ -95,9 +95,35 @@ export function readWorkspaceLocation(): WorkspaceLocation {
     ...(isConnectedView(view) && { observation: query.get('observation') ?? undefined, service: query.get('service') ?? undefined, heartbeat: query.get('heartbeat') ?? undefined }),
     deployment: view === 'blueprint' ? query.get('deployment') ?? undefined : undefined,
     ...(view === 'harbor-review' && { harbor: readHarborLocation(query) }),
-    ...(view === 'hosted-deployment' && { harbor: { publication: query.get('publication') ?? undefined, digest: query.get('digest')?.toLowerCase() } }),
-    ...(view === 'deployments' && { harbor: { launch: query.get('launch') ?? undefined, berthTab: query.get('berthTab') === 'history' ? 'history' : undefined } }),
-  }
+    ...((view === 'hosted-deployment' || view === 'project-images') && { harbor: { publication: query.get('publication') ?? undefined, digest: query.get('digest')?.toLowerCase() } }),
+    ...((view === 'deployments' || view === 'project-runtime') && { harbor: { launch: query.get('launch') ?? undefined, berthTab: query.get('berthTab') === 'history' ? 'history' : undefined } }),
+  })
+}
+
+const retiredViews = ['world','harbor-review','harbor-connected-services','harbor-change-preview']
+export const isRetiredView = (view: string | null) => view !== null && retiredViews.includes(view)
+
+export function conventionalLocation(route: WorkspaceLocation): WorkspaceLocation {
+  if (!isRetiredView(route.view)) return route
+  const { organization, project, business, harbor, operation } = route
+  const context = { organization, project, business }
+  if (route.view === 'harbor-connected-services') return { ...route, view:'connected-services', environment:undefined }
+  if (route.view === 'harbor-change-preview') return { ...route, view:'deployment-preview', environment:undefined }
+  if (route.view === 'world') return business?.environment
+    ? { view:'environments', organization, business }
+    : { ...context, view:project ? 'project' : 'projects' }
+  if (harbor?.study || route.environment && !harbor?.facility && !operation && !harbor?.launch)
+    return { ...context, view:project ? 'project' : 'projects' }
+  if (harbor?.facility === 'hosted-berth') return { ...context, view:'hosted-deployment', operation, harbor }
+  if (harbor?.facility === 'yard' && harbor.registry) return { ...context, view:'registries', registryResource:harbor.registry }
+  if (harbor?.facility === 'yard') return { ...context, view:'project-images', harbor }
+  if (harbor?.facility === 'supply') return { ...context, view:'packages' }
+  if (harbor?.facility === 'workshop' || harbor?.facility === 'secondWorkshop' || operation)
+    return { ...context, view:'project', project:operation ? project : harbor?.resource ?? project, operation }
+  if (!harbor?.facility || harbor.facility === 'berth' || harbor.facility === 'berth-0')
+    return business?.node && !harbor?.launch && !harbor?.berthTab ? { ...context, view:'releases' }
+      : { ...context, view:project ? 'project-runtime' : 'deployments', harbor }
+  return { ...context, view:project ? 'project' : 'projects' }
 }
 
 function readEnvironmentList(query: URLSearchParams): EnvironmentListLocation {
@@ -122,6 +148,7 @@ function readHarborLocation(query: URLSearchParams): HarborLocation {
 }
 
 export function workspaceHref(route: WorkspaceLocation) {
+  route = conventionalLocation(route)
   const query = new URLSearchParams()
   if (route.view !== 'project') query.set('view', route.view)
   if (route.view === 'environments') {
@@ -159,27 +186,11 @@ export function workspaceHref(route: WorkspaceLocation) {
   }
   if (route.operation) query.set('operation', route.operation)
   if (route.view === 'blueprint' && route.deployment) query.set('deployment', route.deployment)
-  if (route.view === 'hosted-deployment' && route.harbor) {
+  if ((route.view === 'hosted-deployment' || route.view === 'project-images') && route.harbor) {
     if (route.harbor.publication) query.set('publication', route.harbor.publication)
     if (route.harbor.digest) query.set('digest', route.harbor.digest)
   }
-  if (route.view === 'harbor-review' && route.harbor) {
-    const { facility, resource, registry, digest, publication, zoom, study, launch, berthTab } = route.harbor
-    if (facility) query.set('facility', facility)
-    if (resource) query.set('resource', resource)
-    if (facility === 'yard' || facility === 'hosted-berth') {
-      if (facility === 'yard' && registry) query.set('registry', registry)
-      if (digest) query.set('digest', digest)
-      if (publication) query.set('publication', publication)
-    }
-    if (!facility || facility === 'berth' || facility === 'berth-0') {
-      if (launch) query.set('launch', launch)
-      if (berthTab) query.set('berthTab', berthTab)
-    }
-    if (zoom) query.set('zoom', String(zoom))
-    if (study) query.set('study', study)
-  }
-  if (route.view === 'deployments' && route.harbor) {
+  if ((route.view === 'deployments' || route.view === 'project-runtime') && route.harbor) {
     if (route.harbor.launch) query.set('launch', route.harbor.launch)
     if (route.harbor.berthTab) query.set('berthTab', route.harbor.berthTab)
   }

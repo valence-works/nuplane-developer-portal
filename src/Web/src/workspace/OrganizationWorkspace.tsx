@@ -28,9 +28,9 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : 'The request could not be completed.'
 }
 
-export function OrganizationWorkspace({ organization, section, token, projects, navigate, onProjectsChanged, configureProject, returnBuild, registryResource }: {
+export function OrganizationWorkspace({ organization, section, token, projects, navigate, onProjectsChanged, configureProject, returnBuild }: {
   organization: Organization; section: Section; token: string; projects: Project[]
-  navigate: (next: WorkspaceLocation) => void; onProjectsChanged: () => void; configureProject?: string; returnBuild?: string; registryResource?: string
+  navigate: (next: WorkspaceLocation) => void; onProjectsChanged: () => void; configureProject?: string; returnBuild?: string
 }) {
   const [workspace, setWorkspace] = useState<Workspace>()
   const [error, setError] = useState('')
@@ -115,7 +115,7 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
               ...project, latestBuild: projects.find(item => item.id === project.id)?.latestBuild ?? null,
             }))} />
         </> : <div className="workspace-columns">
-          <ResourceList resources={workspace.resources} kind={section} selected={registryResource} />
+          <ResourceList resources={workspace.resources} kind={section} />
           <div className="grid min-w-0 gap-4">
             <ResourceForm key={section} kind={section} workspace={workspace} token={token} url={`${url}/resources`}
               onSave={addResource} />
@@ -132,7 +132,7 @@ function StartingPoint({ icon, title, children }: { icon: EntityArtKey; title: s
   </section>
 }
 
-export function MemberResources({ organization, kind, label, registryResource }: { organization: Organization; kind: Kind; label: string; registryResource?: string }) {
+export function MemberResources({ organization, kind, label }: { organization: Organization; kind: Kind; label: string }) {
   const [resources, setResources] = useState<Resource[]>()
   const [error, setError] = useState('')
   useEffect(() => {
@@ -145,20 +145,18 @@ export function MemberResources({ organization, kind, label, registryResource }:
 
   return <div className="grid gap-5">
     <h1>{label}</h1>
-    {error ? <p className="notice" role="alert">{error}</p> : resources ? <ResourceList resources={resources} kind={kind} assigned selected={registryResource} />
+    {error ? <p className="notice" role="alert">{error}</p> : resources ? <ResourceList resources={resources} kind={kind} assigned />
       : <p role="status">Loading resources…</p>}
   </div>
 }
 
-function ResourceList({ resources, kind, assigned, selected }: { resources: Resource[]; kind: Kind; assigned?: boolean; selected?: string }) {
+function ResourceList({ resources, kind, assigned }: { resources: Resource[]; kind: Kind; assigned?: boolean }) {
   const visible = resources.filter(resource => resource.kind === kind).sort((left, right) => left.name.localeCompare(right.name))
-  const selection = visible.find(item => item.id === selected)
   return <section className="min-w-0" aria-label={labels[kind]}>
-    {selected && !selection && <p className="notice" role="status">This registry is unavailable.</p>}
     {visible.length ? <ul className="entity-list">
-      {visible.map(resource => <li key={resource.id} className={resource === selection ? 'entity-list-row outline outline-2 outline-offset-[-2px]' : 'entity-list-row'}>
+      {visible.map(resource => <li key={resource.id} className="entity-list-row">
         <span className="entity-list-art"><EntityIcon kind={resourceIcons[kind]} size={44} /></span>
-        <div><strong>{resource.name}</strong>{resource === selection && <span className="block text-sm">Selected registry</span>}<code className="text-sm text-muted">{resource.address}</code></div>
+        <div><strong>{resource.name}</strong><code className="text-sm text-muted">{resource.address}</code></div>
       </li>)}
     </ul> : <EmptyState icon={resourceIcons[kind]} title={`No ${labels[kind].toLowerCase()}`}>
       {assigned ? 'Your projects have no resources of this type assigned.' : 'No resources of this type registered yet.'}

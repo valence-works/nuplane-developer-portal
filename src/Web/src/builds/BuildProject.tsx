@@ -142,7 +142,7 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
   if (view === 'packages') return <div className="grid min-w-0 gap-5">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div><h1>Packages</h1><p className="mt-1 text-sm text-muted wrap-anywhere">{project.name}</p></div>
-      {canBuild && editBuildPlan()}
+      {canBuild && <div className="flex flex-wrap gap-2">{editBuildPlan()}{packageAction(false)}</div>}
       {projectPicker}
     </header>
     {canBuild && <div className="workspace-columns">

@@ -186,12 +186,5 @@ export default function BusinessMap({ organization, route, navigate }: { organiz
       </div>}
       </>}
     </>}
-    <details className="bm-muted text-sm">
-      <summary>Visual studies</summary>
-      <p className="mt-2">The archived World study uses a local preview layout, not configured environments.</p>
-      <WorkspaceLink route={{view:'world', organization:organization.id}} navigate={navigate} className="project-text-link">
-        Open World study
-      </WorkspaceLink>
-    </details>
   </section>
 }

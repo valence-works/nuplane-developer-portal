@@ -10,9 +10,9 @@ import { phaseLabels, type BerthObservation } from './BerthArtwork'
 export type HarborRuntime = ReturnType<typeof useLocalBerth>
 type Tab = 'Overview' | 'Logs' | 'Config' | 'History'
 
-export function HarborRuntimeInspector({ base, projectName, runtime, observed, onWorkshop, organizationRuntime = false,
+export function HarborRuntimeInspector({ base, projectName, runtime, observed, onWorkshop, organizationRuntime = false, projectRuntime = false,
   launchId, historyOpen, onHistory, historyHref, historyScope, onBrowseCargo, placement }: {
-  base: string; projectName: string; runtime: HarborRuntime; observed?: BerthObservation; onWorkshop?: () => void; organizationRuntime?: boolean
+  base: string; projectName: string; runtime: HarborRuntime; observed?: BerthObservation; onWorkshop?: () => void; organizationRuntime?: boolean; projectRuntime?: boolean
   launchId?: string; historyOpen?: boolean; onHistory?: (launchId?: string, open?: boolean) => void
   historyHref?: (launchId?: string) => string; historyScope?: string; onBrowseCargo?: () => void
   placement?: { environment?: string; application?: string; actions?: ReactNode }
@@ -27,7 +27,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
   const live = Boolean(runtime.state?.enabled && !runtime.error)
   const vacant = live && observed?.occupied === false && !berthReserved(run)
   const phase = observed?.phase
-  const standard = Boolean(placement || organizationRuntime)
+  const standard = Boolean(placement || organizationRuntime || projectRuntime)
   const status = standard && phase === 'empty' ? 'No active deployment' : phase ? phaseLabels[phase] : 'Connecting'
   const running = live && run?.status === 'Running'
   const readiness = running && run.health ? run.health : undefined
@@ -78,7 +78,7 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
   const reviewedDestination = template?.placement
   const environment = placement?.environment ?? reviewedDestination?.environmentName
   const content = <>
-    {!placement && !organizationRuntime && <p className="harbor-project-name"><EntityIcon kind="project" size={22}/>{projectName}</p>}
+    {!standard && <p className="harbor-project-name"><EntityIcon kind="project" size={22}/>{projectName}</p>}
     {run?.launch.name && !vacant && !showHistory && <h3>{run.launch.name}</h3>}
     <div className="harbor-badges">
       {showHistory && <span>{standard ? 'Current deployment' : 'Current Berth'}</span>}
@@ -160,8 +160,9 @@ export function HarborRuntimeInspector({ base, projectName, runtime, observed, o
       name={placement.application ?? reviewedDestination?.serviceName} step={showHistory ? 'history' : 'receipt'} recordId={launchId}/>
     {content}
   </section>
-  if (organizationRuntime) return <section className="pb-panel placement-deployment-panel" aria-label="Organization deployment receipt">
-    <PlacementDeploymentHeader title="Organization deployment" name={projectName} step={showHistory ? 'history' : 'receipt'} recordId={launchId}/>
+  if (organizationRuntime || projectRuntime) return <section className="pb-panel placement-deployment-panel"
+    aria-label={projectRuntime ? 'Project runtime receipt' : 'Organization deployment receipt'}>
+    <PlacementDeploymentHeader title={projectRuntime ? 'Local runtime' : 'Organization deployment'} name={projectName} step={showHistory ? 'history' : 'receipt'} recordId={launchId}/>
     {content}
   </section>
   return <Inspector title="Service Berth" eyebrow="Container runtime"

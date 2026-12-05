@@ -185,7 +185,7 @@ export function CargoYard({ base, project, selection, update, targetRef, onTarge
   const dragDigest = ready ? selected?.digest : undefined
   useEffect(() => { onTargetReady(dragDigest); return () => onTargetReady(undefined) }, [dragDigest, onTargetReady])
 
-  const inventoryTitle = exactSelection ? "Cargo Yard" : "Published images"
+  const inventoryTitle = "Published images"
   return <section className="workshop-inspector grid min-w-0 gap-4" aria-label={inventoryTitle}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="pb-entity-heading"><EntityIcon kind="registry" size={36} /><div><h2>{inventoryTitle}</h2>

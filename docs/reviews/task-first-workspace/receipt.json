@@ -9,7 +9,7 @@
   "templateReviewRequests": 2,
   "infrastructureWrites": 0,
   "pageErrors": 0,
-  "legacyWorldAndHarborReload": true,
+  "legacyWorldAndHarborRedirect": true,
   "registryBookmark": true,
   "organizationReturn": true,
   "browserBackForward": true,

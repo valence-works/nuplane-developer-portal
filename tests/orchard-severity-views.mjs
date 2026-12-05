@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 
-const modes = { Harbor:'harbor-connected-services', Workbench:'connected-services', 'Business map':'business-connected-services' }
+const modes = { Workbench:'connected-services', 'Business map':'business-connected-services' }
 
 export async function publishDrill({page,portalUrl,organization,project,drill,expectedStatus}) {
   await page.goto(portalUrl + '/?' + new URLSearchParams({ view:modes.Workbench,organization,project }))
@@ -94,15 +94,13 @@ export async function proveOrchardSeverity({page,portalUrl,organization,project,
       await page.waitForURL(u=>u.searchParams.get('view')===mode && u.searchParams.get('heartbeat')===String(critical.heartbeatId))
       assert.equal(await check(critical),evidence)
       const visual = page.getByRole('region',{name:{
-        Harbor:'Recorded service district', Workbench:'Recorded service inventory', 'Business map':'Recorded dependencies',
+        Workbench:'Recorded service inventory', 'Business map':'Recorded dependencies',
       }[name]})
       for (const [service,title] of Object.entries({orchard:'Orchard Core',postgres:'PostgreSQL',kuma:'Uptime Kuma'})) {
         const severity = critical.services[service].severity
         const resource = visual.getByRole('button',{name:title,exact:true})
         assert.ok((await resource.getAttribute('aria-description')).includes(severity))
-        // The SVG caption is a visual duplicate of the accessible facility button.
-        if (name==='Harbor') await visual.locator('.harbor-label').filter({hasText:title}).getByText(severity,{exact:true}).waitFor()
-        else await resource.getByText(severity,{exact:true}).waitFor()
+        await resource.getByText(severity,{exact:true}).waitFor()
       }
       if (name==='Business map') {
         for (const [edge,finding] of Object.entries(critical.relationships)) {
@@ -121,7 +119,11 @@ export async function proveOrchardSeverity({page,portalUrl,organization,project,
     await page.goBack()
     await check(critical)
     await page.setViewportSize({width:390,height:844})
-    await navigation.getByRole('link',{name:'Harbor',exact:true}).click()
+    const legacyAddress = new URL(page.url())
+    legacyAddress.searchParams.set('view','harbor-connected-services')
+    await page.goto(legacyAddress.href)
+    await page.waitForURL(u=>u.searchParams.get('view')==='connected-services')
+    assert.equal(await page.getByRole('region',{name:'Recorded service district'}).count(),0)
     await check(critical)
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1))
     await capture('compact')
