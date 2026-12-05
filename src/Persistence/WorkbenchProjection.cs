@@ -20,8 +20,11 @@ public sealed record EnvironmentProjection(string Kind, int SchemaVersion, strin
     public override int GetHashCode() => HashCode.Combine(Kind, SchemaVersion, Layout, IntentSha256, OverlaySha256);
 }
 
+public sealed record ProjectionAuxiliarySqlite(Guid Id, int Revision, string Sha256);
+
 public sealed record ProjectionTarget(int Revision, string AuthoritySha256,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DisposableBootstrap = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DisposableBootstrap = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ProjectionAuxiliarySqlite? AuxiliarySqlite = null);
 public sealed record ProjectionReviewRequest(string Layout, TemplatePlacement Placement);
 public sealed record ProjectionReview(string State, EnvironmentProjection? Projection = null, ProjectionTarget? Target = null);
 
@@ -52,12 +55,17 @@ public static class WorkbenchProjection
 
     public static bool Matches(DeploymentTemplate template, EnvironmentProjection? projection, ProjectionTarget? target) =>
         template.Definition.EnvironmentProjection is { } declaration && projection is not null && target is { Revision: > 0 } &&
-        ContainerRegistryReleases.IsDigest(target.AuthoritySha256) && projection.Kind == Id && projection.SchemaVersion == 1 &&
+        ContainerRegistryReleases.IsDigest(target.AuthoritySha256) &&
+        (target.AuxiliarySqlite is null || !target.DisposableBootstrap && ValidAuxiliarySqlite(target.AuxiliarySqlite)) &&
+        projection.Kind == Id && projection.SchemaVersion == 1 &&
         Supports(projection.Layout) && projection.IntentSha256 == template.ContractDigest &&
         declaration.OverlaySha256.GetValueOrDefault(projection.Layout) == projection.OverlaySha256 &&
         !projection.Assignments.IsDefault && projection.Assignments.Length == (projection.Layout == Shared ? 1 : 2) &&
         ValidAssignment(projection.Assignments[0], PrimarySlot) &&
         (projection.Layout == Shared || ValidAssignment(projection.Assignments[1], DiagnosticsSlot));
+
+    public static bool ValidAuxiliarySqlite(ProjectionAuxiliarySqlite? seed) =>
+        seed is { Revision: > 0 } && seed.Id != Guid.Empty && ContainerRegistryReleases.IsDigest(seed.Sha256);
 
     private static bool ValidAssignment(ProjectionAssignment? assignment, string slot) =>
         assignment is { Selection: { Revision: > 0 } selection, Connection: { Revision: > 0, ResourceRevision: > 0 } connection } &&

@@ -4,6 +4,8 @@ import { createHash, generateKeyPairSync, randomBytes, randomUUID } from 'node:c
 import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
+import { prepareWorkbenchSqlite } from './workbench-sqlite-preparation.mjs'
+
 const template = 'elsa-workbench-postgresql'
 const primaryDb = 'packboat_primary'
 const diagnosticsDb = 'packboat_diagnostics'
@@ -226,6 +228,7 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
       record.containerId = running.containerId
       if (readiness === 'Healthy') record.readyAt = timestamp()
       record.readiness = running.readiness
+      if (running.auxiliarySqlite) record.auxiliarySqlite = running.auxiliarySqlite
       record.endpoint = 'http://127.0.0.1:' + running.hostPort
       record.actualManifest = docker('inspect','--format','{{.ImageManifestDescriptor.Digest}}',localContainer)
       assert.equal(record.actualManifest, info.digest)
@@ -255,12 +258,12 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
       } finally { await context.close() }
     }
 
-    async function execute(record) {
+    async function execute(record, markerSuffix = record.layout) {
       await workbench(record, async ({request,baseUrl,postElsa,instance}) => {
         const type = 'Elsa.Activities.Primitives.Activities.WriteLine'
         const catalog = await json(await request.get(baseUrl + '/design/activities/definitions?search=' + encodeURIComponent(type)))
         const activity = catalog.items.find(item => item.definition.activityTypeKey === type).definition
-        const marker = name + '-' + record.layout
+        const marker = name + '-' + markerSuffix
         const added = await postElsa('/design/workflows/definitions/submit',{ name:marker, state:{
           variables:[],inputs:[],outputs:[],rootActivity:{nodeId:'write-line',activityVersionId:activity.headVersionId,outputs:[],
             inputs:[{referenceKey:'text',value:{expressionType:'Literal',value:marker}}]},
@@ -329,6 +332,21 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
       await json(await post(launch + '/' + record.id + '/' + action,{}),202)
       return waitRun(record.id,status,status === 'Running' ? 'Healthy' : null)
     }
+    async function link(record, capture) {
+      await page.goto(portalUrl + '/?' + new URLSearchParams({view:'deployments',organization:org,placement}))
+      await page.getByText('Application HTTP readiness · Healthy',{exact:true}).waitFor()
+      const linked = page.waitForResponse(response => response.url() === system + '/placements/' + placement && response.request().method() === 'PUT')
+      await page.getByRole('button',{name:'Link deployment to placement',exact:true}).click()
+      const attached = await json(await linked)
+      assert.equal(attached.localLaunchId,record.id)
+      const linkedSource = await get(system + '/direct-source?placement=' + placement)
+      assert.equal(linkedSource.launch,record.id)
+      assert.equal(linkedSource.target,info.targetId)
+      await page.getByText('Deployment linked',{exact:true}).waitFor()
+      await snapshot(capture)
+      return {id:attached.id,revision:attached.revision,launch:attached.localLaunchId,target:info.targetId,at:timestamp()}
+    }
+
     const primaryModules = ['Activities.Design','Workflows.Design','Workflows.Publishing','Workflows.Runtime']
     const bootstrap = await deploy('paired-diagnostics','New')
     assert.equal(bootstrap.target.disposableBootstrap,true)
@@ -357,17 +375,7 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
     assert.equal(rowCount,1)
     receipt.database.exactExecutions = { [bootstrap.workflow.executionId]:rowCount }
 
-    await page.goto(portalUrl + '/?' + new URLSearchParams({view:'deployments',organization:org,placement}))
-    await page.getByText('Application HTTP readiness · Healthy',{exact:true}).waitFor()
-    const linked = page.waitForResponse(response => response.url() === system + '/placements/' + placement && response.request().method() === 'PUT')
-    await page.getByRole('button',{name:'Link deployment to placement',exact:true}).click()
-    const attached = await json(await linked)
-    assert.equal(attached.localLaunchId,bootstrap.id)
-    const linkedSource = await get(system + '/direct-source?placement=' + placement)
-    assert.equal(linkedSource.launch,bootstrap.id)
-    assert.equal(linkedSource.target,info.targetId)
-    receipt.linked = {id:attached.id,revision:attached.revision,launch:attached.localLaunchId,target:info.targetId,at:timestamp()}
-    await snapshot('workbench-postgresql-running')
+    receipt.linked = await link(bootstrap,'workbench-postgresql-running')
 
     await control(bootstrap,'stop','Stopped')
     receipt.refusals.bootstrapRestartOnPopulatedStores = (await post(launch + '/' + bootstrap.id + '/restart',{})).status()
@@ -390,6 +398,56 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
       'Validate did not report the expected native IAM migration prerequisite')
     receipt.validatePrerequisite = {launch:validate.id, http:503, code:failure.code,
       context:'IdentityIamSqliteDbContext', migration:'20260918220310_Initial', at:timestamp()}
+
+    await control(validate,'stop','Stopped')
+    await control(validate,'remove','Removed')
+    const prepared = await prepareWorkbenchSqlite({docker,run,authorityDirectory,manifest:info.digest,cli,cliSha256,name})
+    receipt.preparation = prepared.evidence
+    authority.targets[0] = {...authority.targets[0],revision:3,auxiliarySqlite:prepared.grant}
+    authority.assignments = [primaryDefault,diagnosticException]
+    await authorityFile(authority)
+
+    const candidateDraft = settings('paired-diagnostics')
+    const candidateReview = await json(await post(descriptor + '/review',candidateDraft))
+    assert.deepEqual(candidateReview.template.projectionTarget.auxiliarySqlite,prepared.grant.file)
+    const tampered = Buffer.from(prepared.seed)
+    tampered[tampered.length - 1] ^= 1
+    await writeFile(prepared.path,tampered)
+    const stalePreparation = await post(launch,{id:candidateDraft.id,name:candidateDraft.name,containerPort:info.containerPort,
+      appPath:info.appPath,review:candidateReview})
+    assert.equal(stalePreparation.status(),409)
+    receipt.refusals.changedPreparedSqlite = stalePreparation.status()
+    await writeFile(prepared.path,prepared.seed)
+
+    const fresh = await deploy('paired-diagnostics','Retained')
+    assert.deepEqual(fresh.target.auxiliarySqlite,prepared.grant.file)
+    assert.deepEqual(fresh.auxiliarySqlite.preparation,prepared.grant.file)
+    assert.equal(fresh.auxiliarySqlite.path,'/app/elsa.db')
+    assert.equal(fresh.auxiliarySqlite.uid,1654)
+    assert.equal(fresh.auxiliarySqlite.gid,1654)
+    const [restarts, startedAt] = docker('inspect','--format','{{.RestartCount}} {{.State.StartedAt}}',fresh.containerId).split(/\s+/)
+    assert.equal(restarts,'0')
+    assert.ok(Date.parse(fresh.auxiliarySqlite.verifiedAt) <= Date.parse(startedAt))
+    const policy = docker('inspect','--format','{{range .Config.Env}}{{if eq (index (split . "=") 0) "Elsa__Persistence__EntityFramework__Migrate__Policy"}}{{index (split . "=") 1}}{{end}}{{end}}',fresh.containerId)
+    assert.equal(policy,'Validate')
+    fresh.firstStart = {startedAt,restarts:Number(restarts),policy,readiness:'Healthy'}
+    docker('exec',fresh.containerId,'test','-f','/app/elsa-identity.db')
+    fresh.openIddict = {path:'/app/elsa-identity.db',nativeInitializer:true}
+    await execute(fresh,'fresh-validate')
+    await workbench(fresh,async ({instance}) => {
+      for (const record of [bootstrap,fresh])
+        assert.equal((await instance(record.workflow.executionId)).status,record.workflow.terminalState)
+      fresh.workflow.readBackAt = timestamp()
+    })
+    const freshIdentity = Buffer.from(fresh.workflow.executionId,'utf16le')
+    const freshRows = Number(sql(primaryDb,`SELECT count(*) FROM elsa_runtime_workflow_execution_state
+      WHERE "WorkflowExecutionId" = '${freshIdentity.toString('base64')}' AND "WorkflowExecutionIdHash" = '${hash(freshIdentity).toUpperCase()}'`))
+    assert.equal(freshRows,1)
+    receipt.database.exactExecutions[fresh.workflow.executionId] = freshRows
+    setupEf(fresh)
+    fresh.ef = [scopedEf(fresh,'primary','Shared',primaryModules),
+      scopedEf(fresh,'diagnostics','Diagnostics',['Diagnostics.OpenTelemetry','Diagnostics.StructuredLogs'])]
+    fresh.linked = await link(fresh,'workbench-postgresql-validate-running')
     receipt.status = 'passed'
   } finally {
     if (receipt.status !== 'passed') {
@@ -430,5 +488,5 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
     await writeFile(resolve(directory,'workbench-postgresql-receipt.json'),JSON.stringify(receipt,null,2) + '\n')
   }
   assert.deepEqual(receipt.cleanup,{containersRemoved:true,networkRemoved:true})
-  console.log('Workbench disposable bootstrap refusals, workflow readback and scoped EF passed. Validate readiness prerequisite recorded.')
+  console.log('Workbench disposable bootstrap refusals and fresh Validate first-start readiness, workflow readback, scoped EF and placement link passed.')
 }

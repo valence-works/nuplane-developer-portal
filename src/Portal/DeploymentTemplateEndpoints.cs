@@ -123,6 +123,7 @@ internal static partial class OciRuntimeEndpoints
         "refused" => "The PostgreSQL assignment is incompatible with the reviewed placement.",
         "unsupported" => "This PostgreSQL layout is unsupported on the target.",
         "bootstrap-refused" => "Bootstrap requires a disposable qualification target and independently verified empty PostgreSQL stores.",
+        "auxiliary-refused" => "Prepared auxiliary SQLite is supported only on the approved disposable target.",
         _ => "The reviewed PostgreSQL target or access reference is unavailable."
     } });
 }

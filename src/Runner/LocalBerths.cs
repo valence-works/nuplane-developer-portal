@@ -140,11 +140,18 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                 if (binding is not null && volumes is not null) await volumes.RequireRetainedAsync(org, binding, deadline);
                 if (binding?.EnvironmentProjection is not null)
                 {
-                    await workbench.MaterializeAsync(org, project, binding, deadline);
+                    var materialized = await workbench.MaterializeAsync(org, project, binding, deadline);
                     var actual = await RequireAsync(["container", "inspect", "--format", "{{.ImageManifestDescriptor.Digest}}", starting.ContainerId!],
                         "Could not verify the Workbench manifest.", deadline);
                     if (actual.Out.Trim() != run.Launch.Source!.Digest)
                         throw new InvalidOperationException("Docker selected a different Workbench manifest.");
+                    if (materialized.AuxiliarySqlite is { } auxiliary)
+                    {
+                        var seed = await WorkbenchSqlitePreparation.SeedAsync(starting.ContainerId!, auxiliary, binding.ProjectionTarget!.AuxiliarySqlite!, deadline);
+                        starting = starting with { AuxiliarySqlite = seed };
+                        berth.Save(starting);
+                        await workbench.MaterializeAsync(org, project, binding, deadline);
+                    }
                 }
                 await RequireAsync(["container", "start", starting.ContainerId!], "Could not start the container.", deadline);
                 return await ReconcileAsync(berth, starting, deadline);
@@ -177,7 +184,9 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
             if (args is null) return null;
             if (command == "restart" && run.Launch.Source?.Template is { EnvironmentProjection: { } projection } projected)
             {
-                if (projected.ProjectionTarget is { DisposableBootstrap: true }) return null;
+                if (projected.ProjectionTarget is { DisposableBootstrap: true } ||
+                    projected.ProjectionTarget?.AuxiliarySqlite is { } preparation && run.AuxiliarySqlite?.Preparation != preparation)
+                    return null;
                 var current = await workbench.ReviewAsync(org, project, new(projection.Layout, projected.Placement!), ct);
                 if (current.Projection != projection || current.Target != projected.ProjectionTarget) return null;
             }
@@ -417,10 +426,13 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
         return output.Success ? output : throw new InvalidOperationException(error);
     }
 
-    internal static async Task<DockerOutput> DockerAsync(string[] args, CancellationToken ct)
+    internal static async Task<DockerOutput> DockerAsync(string[] args, CancellationToken ct, Stream? input = null, Stream? output = null)
     {
         var startInfo = new ProcessStartInfo("docker")
-            { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        {
+            UseShellExecute = false, RedirectStandardInput = input is not null,
+            RedirectStandardOutput = true, RedirectStandardError = true
+        };
         if (args[0] == "--config")
         {
             startInfo.Environment.Remove("DOCKER_AUTH_CONFIG");
@@ -434,10 +446,19 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
             catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         });
         // Inspect is structured JSON. Log output is bounded independently of a container's line length.
-        var stdout = args[1] == "logs" ? ReadTailAsync(process.StandardOutput, ct) : process.StandardOutput.ReadToEndAsync(ct);
+        var stdout = output is null
+            ? args[1] == "logs" ? ReadTailAsync(process.StandardOutput, ct) : process.StandardOutput.ReadToEndAsync(ct)
+            : null;
+        var copyOut = output is null ? Task.CompletedTask : process.StandardOutput.BaseStream.CopyToAsync(output, ct);
         var stderr = ReadTailAsync(process.StandardError, ct);
+        if (input is not null)
+        {
+            try { await input.CopyToAsync(process.StandardInput.BaseStream, ct); }
+            finally { process.StandardInput.Close(); }
+        }
         await process.WaitForExitAsync(ct);
-        return new(process.ExitCode == 0, await stdout, await stderr);
+        await copyOut;
+        return new(process.ExitCode == 0, stdout is null ? "" : await stdout, await stderr);
     }
 
     private static async Task<string> ReadTailAsync(StreamReader stream, CancellationToken ct)

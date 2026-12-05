@@ -22,6 +22,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
         AllowDuplicateProperties = false,
         PropertyNameCaseInsensitive = false
     };
+    private static readonly JsonSerializerOptions FingerprintJson = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     private const string QualificationLabel = "io.packboat.workbench-qualification";
     private const string EmptyStoreSql = """
         BEGIN READ ONLY;
@@ -46,12 +47,14 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
 
     private sealed record Scope(Guid Organization, Guid Environment);
     private sealed record Access(ProjectionSecretReference Reference, string Sha256);
-    private sealed record EngineGrant(Scope Scope, Guid Placement, string Engine, int Revision, string NetworkId, bool BootstrapEmptyStores, Access HostSettings);
+    private sealed record PreparedSqlite(ProjectionAuxiliarySqlite File, string ImageManifest, string ToolSha256);
+    private sealed record EngineGrant(Scope Scope, Guid Placement, string Engine, int Revision, string NetworkId, bool BootstrapEmptyStores,
+        Access HostSettings, PreparedSqlite? AuxiliarySqlite = null);
     private sealed record Store(Scope Scope, ProjectionConnection Identity, string Host, string ContainerId, int Port, string Database, string AccessSha256);
     private sealed record Assignment(Scope Scope, Guid? Placement, string Slot, Guid Id, int Revision, Guid ConnectionId);
     private sealed record Authority(int SchemaVersion, EngineGrant[] Targets, Store[] Stores, Assignment[] Assignments);
     private sealed record PgLogin(string Username, string Password);
-    internal sealed record Inputs(ProjectionReview Review, string NetworkId, string[] Environment);
+    internal sealed record Inputs(ProjectionReview Review, string NetworkId, string[] Environment, byte[]? AuxiliarySqlite = null);
 
     public async Task<ProjectionReview> ReviewAsync(Guid org, Guid slot, ProjectionReviewRequest request, CancellationToken ct) =>
         (await ResolveAsync(org, slot, request, materialize: false, ct)).Review;
@@ -123,12 +126,13 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             {
                 target.Scope, target.Placement, target.Engine, target.Revision, target.NetworkId, target.BootstrapEmptyStores,
                 HostSettings = target.HostSettings,
+                target.AuxiliarySqlite,
                 Stores = stores
-            });
+            }, FingerprintJson);
             // The keyed fingerprint binds access integrity without exposing a verifier for the file contents.
             var authorityKey = Encoding.UTF8.GetBytes(configuration["Runner:Token"]!);
             var targetFingerprint = "sha256:" + Convert.ToHexStringLower(HMACSHA256.HashData(authorityKey, authorityBytes));
-            var reviewedTarget = new ProjectionTarget(target.Revision, targetFingerprint, target.BootstrapEmptyStores);
+            var reviewedTarget = new ProjectionTarget(target.Revision, targetFingerprint, target.BootstrapEmptyStores, target.AuxiliarySqlite?.File);
             if (!WorkbenchProjection.Matches(template, projection, reviewedTarget)) return Missing("refused");
 
             var engine = await LocalMonitoring.TargetAsync(org, ct);
@@ -141,6 +145,19 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
                 return Missing("unavailable");
 
             var directory = Path.GetDirectoryName(path)!;
+            byte[]? auxiliary = null;
+            if (target.AuxiliarySqlite is { } preparation)
+            {
+                if (preparation.ImageManifest != template.Definition.Artifact.Digest ||
+                    preparation.ToolSha256 != WorkbenchSqlitePreparation.ToolSha256 ||
+                    members.Length != 3 || !await IsDisposableTargetAsync(target, stores[0], ct))
+                    return Missing("auxiliary-refused");
+                try { auxiliary = WorkbenchSqlitePreparation.Read(directory, preparation.File); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    return Missing("auxiliary-refused");
+                }
+            }
             var hostPath = FileFor(directory, target.HostSettings.Reference);
             var storePaths = stores.Select(store => FileFor(directory, store.Identity.SecretReference)).ToArray();
             var hostBytes = ReadAccess(hostPath, target.HostSettings.Sha256);
@@ -172,7 +189,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
                 environment.Add((index == 0 ? "ConnectionStrings__Shared=" : "ConnectionStrings__Diagnostics=") + connection.ConnectionString);
             }
 
-            return new(review, target.NetworkId, environment.ToArray());
+            return new(review, target.NetworkId, environment.ToArray(), auxiliary);
         }
         catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
@@ -181,17 +198,21 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
         }
     }
 
-    private static async Task<bool> IndependentlyEmptyAsync(EngineGrant target, List<Store> stores, PgLogin[] logins, CancellationToken ct)
+    private static async Task<bool> IsDisposableTargetAsync(EngineGrant target, Store store, CancellationToken ct)
     {
-        // Only the independently tagged, placement-local Docker fixture supports application bootstrap.
+        // The qualification grant is scoped to the labelled placement-local server and bridge.
         var marker = $"{target.Scope.Organization:D}/{target.Placement:D}";
         var bridge = await LocalBerths.DockerAsync(["network", "inspect", "--format", "{{index .Labels \"" + QualificationLabel + "\"}}", target.NetworkId], ct);
         if (!bridge.Success || bridge.Out.Trim() != marker) return false;
         var postgres = await LocalBerths.DockerAsync(["container", "inspect", "--format",
             "{{index .Config.Labels \"" + QualificationLabel + "\"}} {{len .HostConfig.PortBindings}} {{len .NetworkSettings.Networks}}",
-            stores[0].ContainerId], ct);
-        if (!postgres.Success || postgres.Out.Trim() != marker + " 0 1") return false;
+            store.ContainerId], ct);
+        return postgres.Success && postgres.Out.Trim() == marker + " 0 1";
+    }
 
+    private static async Task<bool> IndependentlyEmptyAsync(EngineGrant target, List<Store> stores, PgLogin[] logins, CancellationToken ct)
+    {
+        if (!await IsDisposableTargetAsync(target, stores[0], ct)) return false;
         for (var index = 0; index < stores.Count; index++)
         {
             // Run against the exact local PostgreSQL container and database. Do not mount credentials,
