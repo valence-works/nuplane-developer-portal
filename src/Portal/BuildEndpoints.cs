@@ -123,7 +123,7 @@ public static partial class BuildEndpoints
     }
 
     private static string? FeedAddress(ImageProject project, WorkspaceResource? resource, ConfiguredFeed feed) =>
-        resource?.Address ?? (project is { BaseImageId: null, FeedId: null } ? feed.IndexUrl : null);
+        resource?.Address ?? (project.UsesLegacyBaseImage && project.FeedId is null ? feed.IndexUrl : null);
 
     internal static Task<WorkspaceResource?> AssignedFeedAsync(PortalDb db, ImageProject project, CancellationToken ct) =>
         project.FeedId is { } id ? db.Resources.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == project.OrganizationId &&
@@ -225,20 +225,17 @@ public static partial class BuildEndpoints
     internal static async Task<IResult> QueuePlanAsync(ImageProject project, PackageVersion upload, HttpContext http, PortalDb db,
         IConfiguration config, CancellationToken ct, string shellSettings, ProfilePackage[]? additional, Guid[] sources)
     {
-        PublicationTarget? destination = null;
-        if (project.BaseImageId.HasValue)
-        {
-            var registry = await db.Resources.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == project.OrganizationId &&
-                row.Id == project.RegistryId && row.Kind == ResourceKind.Registry, ct);
-            if (registry is null || project.Repository is null)
-                return Results.Conflict(new { error = "Configure a destination registry before reviewing the plan." });
-            destination = new PublicationTarget(registry.Id, registry.Address, project.Repository, registry.CloudConnectionId.HasValue);
-        }
+        if (project.BaseImage.Length == 0)
+            return Results.Conflict(new { error = "Choose a base image in project settings before reviewing the plan." });
+        var destination = await PublicationTargetAsync(project, db, ct);
+        if (project.RegistryId.HasValue && destination is null)
+            return Results.Conflict(new { error = "The configured destination registry is unavailable." });
         var platform = config["Portal:Platform"] ?? (RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "linux/arm64" : "linux/amd64");
         var input = new OperationInput(project.OrganizationId, project.Id, Guid.NewGuid(), upload.Id, OperationKind.Plan,
             null, upload.PackageId, upload.Version, upload.Sha512, project.BaseImage, shellSettings, platform, upload.SourceFeed,
             project.Revision, destination, sources.Length > 0 ? sources[0] : null, AdditionalPackages: additional, AdditionalFeedIds: sources.Length > 1 ? sources[1..] : null,
-            ProjectSettingsHash: additional is null ? null : ProfileEndpoints.Hash(project.ShellSettings));
+            ProjectSettingsHash: additional is null ? null : ProfileEndpoints.Hash(project.ShellSettings),
+            PublicationDeferred: destination is null && !project.UsesLegacyBaseImage);
         if (additional is not null)
         {
             db.Projects.Attach(project);
@@ -250,25 +247,58 @@ public static partial class BuildEndpoints
     public static Task<IResult> BuildAsync(Guid plan, HttpContext http, PortalDb db, CancellationToken ct) =>
         ContinueAsync(plan, OperationKind.Plan, OperationKind.Build, http, db, ct);
 
-    public static Task<IResult> PublishAsync(Guid build, HttpContext http, PortalDb db, CancellationToken ct) =>
-        ContinueAsync(build, OperationKind.Build, OperationKind.Publish, http, db, ct);
+    public static Task<IResult> PublishAsync(Guid build, int? destinationRevision, HttpContext http, PortalDb db, CancellationToken ct) =>
+        ContinueAsync(build, OperationKind.Build, OperationKind.Publish, http, db, ct, destinationRevision);
+
+    public static async Task<IResult> ReviewPublicationAsync(Guid build, HttpContext http, PortalDb db, CancellationToken ct)
+    {
+        var parent = await FindAsync(build, http, db, ct);
+        if (parent is not { Kind: OperationKind.Build, Status: OperationStatus.Succeeded, ResultJson: not null } ||
+            !PortalJson.Decode<OperationInput>(parent.InputJson).PublicationDeferred) return Results.NotFound();
+        var project = Project(http);
+        var existing = await FindChildAsync(db, parent.OrganizationId, parent.ProjectId, parent.Id, OperationKind.Publish, ct);
+        var target = existing is null ? await PublicationTargetAsync(project, db, ct)
+            : PortalJson.Decode<OperationInput>(existing.InputJson).Destination;
+        return Results.Ok(new { BuildId = parent.Id, Image = PortalJson.Decode<OperationResult>(parent.ResultJson).Image,
+            ProjectRevision = project.Revision, Destination = target, PublicationId = existing?.Id });
+    }
+
+    private static async Task<PublicationTarget?> PublicationTargetAsync(ImageProject project, PortalDb db, CancellationToken ct)
+    {
+        if (project.RegistryId is not { } id || project.Repository is not { } repository) return null;
+        var registry = await db.Resources.AsNoTracking().SingleOrDefaultAsync(row => row.OrganizationId == project.OrganizationId &&
+            row.Id == id && row.Kind == ResourceKind.Registry, ct);
+        return registry is null ? null : new PublicationTarget(registry.Id, registry.Address, repository, registry.CloudConnectionId.HasValue);
+    }
 
     private static async Task<IResult> ContinueAsync(Guid id, OperationKind prior, OperationKind next, HttpContext http,
-        PortalDb db, CancellationToken ct)
+        PortalDb db, CancellationToken ct, int? destinationRevision = null)
     {
         var parent = await FindAsync(id, http, db, ct);
         if (parent is null || parent.Kind != prior) return Results.NotFound();
         if (parent.Status != OperationStatus.Succeeded)
             return Results.Conflict(new { error = "The prerequisite operation has not succeeded." });
 
-        var existing = await FindChildAsync(db, parent.OrganizationId, parent.ProjectId, id, next, ct);
-        if (existing is not null) return Accepted(existing);
-
         var approved = PortalJson.Decode<OperationInput>(parent.InputJson);
+        var deferred = next == OperationKind.Publish && approved.PublicationDeferred;
+        var existing = await FindChildAsync(db, parent.OrganizationId, parent.ProjectId, id, next, ct);
+        if (existing is not null) return ExistingContinuation(existing, deferred ? destinationRevision : null);
         if (next == OperationKind.Build && approved.Automatic is not null)
             return Results.Conflict(new { error = "Review an explicit build to build this package manually." });
         if (next == OperationKind.Build && approved.ProjectRevision != Project(http).Revision)
             return Results.Conflict(new { error = "Project settings changed. Review a new plan before building." });
+
+        if (deferred)
+        {
+            var project = Project(http);
+            if (await PublicationTargetAsync(project, db, ct) is not { } destination)
+                return Results.Conflict(new { error = "Connect a destination registry before publishing this build." });
+            if (destinationRevision != project.Revision)
+                return Results.Conflict(new { error = "Review the current publication destination before confirming." });
+            approved = approved with { Destination = destination, PublicationRevision = destinationRevision };
+            // Check the reviewed project revision in the same commit that records the publication.
+            db.Projects.Attach(project).Property(row => row.Revision).IsModified = true;
+        }
 
         var input = approved with
         {
@@ -281,15 +311,24 @@ public static partial class BuildEndpoints
         db.Operations.AsNoTracking().SingleOrDefaultAsync(x => x.OrganizationId == org && x.ProjectId == project &&
             x.ParentId == id && x.Kind == kind, ct);
 
+    private static IResult ExistingContinuation(Operation existing, int? publicationRevision)
+    {
+        var recorded = PortalJson.Decode<OperationInput>(existing.InputJson);
+        return recorded.PublicationRevision == publicationRevision ? Accepted(existing)
+            : Results.Conflict(new { error = "This build already has a publication. Refresh the review to open it." });
+    }
+
     private static async Task<IResult> EnqueueAsync(OperationInput input, HttpContext http, PortalDb db, CancellationToken ct)
     {
         var outbox = http.Features.Get<PortalHostServices>()!.Provider.GetRequiredService<IDbContextOutbox>();
         try { return Accepted(await QueueAsync(input, db, outbox, ct)); }
-        catch (DbUpdateException) when (input.ParentId.HasValue)
+        catch (DbUpdateException error) when (input.ParentId.HasValue)
         {
             var existing = await FindChildAsync(db, input.OrganizationId, input.ProjectId, input.ParentId.Value, input.Kind, ct);
-            if (existing is null) throw;
-            return Accepted(existing);
+            if (existing is not null) return ExistingContinuation(existing, input.PublicationRevision);
+            if (error is DbUpdateConcurrencyException && input.PublicationRevision.HasValue)
+                return Results.Conflict(new { error = "Review the current publication destination before confirming." });
+            throw;
         }
     }
 

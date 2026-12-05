@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { request, type Organization, type Project } from '../api'
 import type { EntityArtKey } from '../design/art/art'
 import { EmptyState, EntityIcon } from '../design/Primitives'
@@ -11,7 +11,7 @@ type Kind = 'BaseImage' | 'Feed' | 'Registry'
 type Resource = { id: string; kind: Kind; name: string; address: string; managed?: boolean }
 type Settings = {
   id: string; name: string; baseImageId: string | null; feedId: string | null; registryId: string | null;
-  repository: string | null; shellSettings: string; revision: number
+  repository: string | null; shellSettings: string; revision: number; usesLegacyBaseImage?: boolean
 }
 type Workspace = { resources: Resource[]; projects: Settings[]; suggestedBaseImage: string; starterSettings: string; developmentRegistry: string | null }
 type Section = 'Projects' | Kind
@@ -28,14 +28,19 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : 'The request could not be completed.'
 }
 
-export function OrganizationWorkspace({ organization, section, token, projects, navigate, onProjectsChanged }: {
+export function OrganizationWorkspace({ organization, section, token, projects, navigate, onProjectsChanged, configureProject, returnBuild }: {
   organization: Organization; section: Section; token: string; projects: Project[]
-  navigate: (next: WorkspaceLocation) => void; onProjectsChanged: () => void
+  navigate: (next: WorkspaceLocation) => void; onProjectsChanged: () => void; configureProject?: string; returnBuild?: string
 }) {
   const [workspace, setWorkspace] = useState<Workspace>()
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<Settings | 'new'>()
+  const [custom, setCustom] = useState(false)
+  const [created, setCreated] = useState<Settings>()
+  const startingPoint = useRef<HTMLHeadingElement>(null)
   const url = `/api/orgs/${organization.id}/workspace`
+  const selected = configureProject ? workspace?.projects.find(row => row.id === configureProject) : editing
+  useEffect(() => { if (selected === 'new' && !custom) startingPoint.current?.focus() }, [selected, custom])
 
   useEffect(() => {
     const abort = new AbortController()
@@ -51,32 +56,80 @@ export function OrganizationWorkspace({ organization, section, token, projects, 
 
   function projectSaved(project: Settings) {
     setWorkspace(state => state && ({ ...state, projects: [...state.projects.filter(row => row.id !== project.id), project] }))
-    setEditing(undefined)
+    if (selected === 'new') setCreated(project)
     onProjectsChanged()
+    closeEditor()
+  }
+
+  function closeEditor() {
+    setEditing(undefined)
+    if (configureProject) {
+      navigate(returnBuild
+        ? { view:'builds', organization:organization.id, project:configureProject, operation:returnBuild, publicationReview:true }
+        : { view:'projects', organization:organization.id })
+      document.getElementById('workspace-main')?.focus()
+    }
+  }
+
+  function addResource(resource: Resource) {
+    setWorkspace(state => state && ({ ...state, resources: [...state.resources, resource] }))
   }
 
   return <div className="grid min-w-0 gap-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1>{labels[section]}</h1>
-      {workspace && section === 'Projects' && !editing && <div className="flex flex-wrap gap-2"><WorkspaceLink route={{view:'system-configuration', organization:organization.id}} navigate={navigate} className="secondary">Configure environments and services</WorkspaceLink><button className="primary" type="button" onClick={() => setEditing('new')}>New project</button></div>}
+      {workspace && section === 'Projects' && !selected && <div className="flex flex-wrap gap-2"><WorkspaceLink route={{view:'system-configuration', organization:organization.id}} navigate={navigate} className="secondary">Configure environments and services</WorkspaceLink><button className="primary" type="button" onClick={() => { setCustom(false); setCreated(undefined); setEditing('new') }}>New project</button></div>}
     </header>
     {error ? <p className="notice" role="alert">{error}</p> : !workspace ? <p role="status">Loading organization…</p> :
       section === 'Projects' ? <>
-          <ProjectList organization={organization.id} navigate={navigate} onConfigure={setEditing}
+          {created && <div className="panel flex flex-wrap items-center gap-3">
+            <p role="status">{created.name} saved.</p>
+            <WorkspaceLink route={{view:'project',organization:organization.id,project:created.id}} navigate={navigate} className="secondary">Open build plan</WorkspaceLink>
+          </div>}
+          {configureProject && !selected && <p role="status">Project settings are unavailable.</p>}
+          {selected === 'new' && !custom && <section className="panel grid gap-3" aria-label="Project starting point">
+            <h2 ref={startingPoint} tabIndex={-1}>What do you want to run?</h2>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <StartingPoint icon="blueprint" title="Start from a template">
+                <p>Review a stock application such as Elsa Essentials, with its pinned image and storage settings.</p>
+                <WorkspaceLink route={{view:'deployments',organization:organization.id,template:'elsa-essentials-development'}} navigate={navigate} className="secondary">Review Elsa Essentials</WorkspaceLink>
+                <WorkspaceLink route={{view:'marketplace',organization:organization.id,catalog:'applications'}} navigate={navigate} className="secondary">Browse application templates</WorkspaceLink>
+              </StartingPoint>
+              <StartingPoint icon="registry" title="Use an existing image">
+                <p>Review the exact image from a registry you can pull from.</p>
+                <WorkspaceLink route={{view:'deployments',organization:organization.id}} navigate={navigate} className="secondary">Open image deployments</WorkspaceLink>
+              </StartingPoint>
+              <StartingPoint icon="build" title="Build from packages">
+                <p>Save a project and compose an image from NuGet packages. Choose a registry when you publish.</p>
+                <button className="primary" type="button" onClick={() => setCustom(true)}>Build a custom image</button>
+              </StartingPoint>
+            </div>
+            <button type="button" className="secondary justify-self-start" onClick={closeEditor}>Cancel</button>
+          </section>}
+          {selected && (selected !== 'new' || custom) &&
+            <ProjectForm key={selected === 'new' ? 'new' : `${selected.id}/${selected.revision}`}
+              value={selected === 'new' ? undefined : selected} workspace={workspace} token={token}
+              url={url} onSave={projectSaved} onResource={addResource} onCancel={closeEditor} />}
+          <ProjectList organization={organization.id} navigate={navigate} onConfigure={configureProject ? undefined : setEditing}
             projects={[...workspace.projects].sort((left, right) => left.name.localeCompare(right.name)).map(project => ({
               ...project, latestBuild: projects.find(item => item.id === project.id)?.latestBuild ?? null,
             }))} />
-          {editing && <ProjectForm key={editing === 'new' ? 'new' : `${editing.id}/${editing.revision}`} value={editing === 'new' ? undefined : editing}
-            workspace={workspace} token={token} url={`${url}/projects`} onSave={projectSaved} onCancel={() => setEditing(undefined)} />}
         </> : <div className="workspace-columns">
           <ResourceList resources={workspace.resources} kind={section} />
           <div className="grid min-w-0 gap-4">
             <ResourceForm key={section} kind={section} workspace={workspace} token={token} url={`${url}/resources`}
-              onSave={resource => setWorkspace(state => state && ({ ...state, resources: [...state.resources, resource] }))} />
+              onSave={addResource} />
             {section === 'Registry' && <RegistryProvisioning key={organization.id} workspaceUrl={url} token={token} onRegistryCreated={refreshWorkspace} />}
           </div>
         </div>}
   </div>
+}
+
+function StartingPoint({ icon, title, children }: { icon: EntityArtKey; title: string; children: React.ReactNode }) {
+  return <section className="grid min-w-0 content-start justify-items-start gap-2 rounded-lg border border-line p-3">
+    <h3 className="flex items-center gap-2 font-semibold"><EntityIcon kind={icon} size={30}/>{title}</h3>
+    {children}
+  </section>
 }
 
 export function MemberResources({ organization, kind, label }: { organization: Organization; kind: Kind; label: string }) {
@@ -111,8 +164,9 @@ function ResourceList({ resources, kind, assigned }: { resources: Resource[]; ki
   </section>
 }
 
-function ResourceForm({ kind, workspace, token, url, onSave }: {
+function ResourceForm({ kind, workspace, token, url, onSave, onCancel }: {
   kind: Kind; workspace: Workspace; token: string; url: string; onSave: (resource: Resource) => void
+  onCancel?: () => void
 }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -148,21 +202,42 @@ function ResourceForm({ kind, workspace, token, url, onSave }: {
       <label className="grid gap-1">{registry ? 'Registry token password' : 'Feed password or token'}<input name="password" className="field"
         type="password" autoComplete="new-password" required={registry} maxLength={4096} /></label>
     </div>}
-    <button className="primary justify-self-start" disabled={busy}>{busy ? 'Saving…' : label}</button>
+    <div className="flex flex-wrap gap-2">
+      <button className="primary" disabled={busy}>{busy ? 'Saving…' : label}</button>
+      {onCancel && <button type="button" className="secondary" disabled={busy} onClick={onCancel}>Cancel connection</button>}
+    </div>
     {error && <p className="notice" role="alert">{error}</p>}
   </form>
 }
 
-function ProjectForm({ value, workspace, token, url, onSave, onCancel }: {
-  value?: Settings; workspace: Workspace; token: string; url: string; onSave: (project: Settings) => void; onCancel: () => void
+function ProjectForm({ value, workspace, token, url, onSave, onResource, onCancel }: {
+  value?: Settings; workspace: Workspace; token: string; url: string; onSave: (project: Settings) => void
+  onResource: (resource: Resource) => void; onCancel: () => void
 }) {
   const [settings, setSettings] = useState(value?.shellSettings ?? '{}')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const resources = (kind: Kind) => workspace.resources.filter(resource => resource.kind === kind)
-  const canKeepDefaults = !!value && !value.baseImageId && !value.registryId
+  const [baseImageId, setBaseImageId] = useState(value?.baseImageId ?? '')
+  const [feedId, setFeedId] = useState(value?.feedId ?? '')
   const [registryId, setRegistryId] = useState(value?.registryId ?? '')
+  const [connecting, setConnecting] = useState<Kind>()
+  const title = useRef<HTMLHeadingElement>(null)
+  const connector = useRef<HTMLDivElement>(null)
+  useEffect(() => { title.current?.focus() }, [])
+  useEffect(() => { if (connecting) connector.current?.focus() }, [connecting])
   const managed = resources('Registry').some(resource => resource.id === registryId && resource.managed)
+  const canKeepDefaults = value?.usesLegacyBaseImage && !baseImageId
+  const registryRequired = Boolean(value?.registryId || (value?.usesLegacyBaseImage && baseImageId))
+
+  function connected(resource: Resource) {
+    onResource(resource)
+    if (resource.kind === 'BaseImage') setBaseImageId(resource.id)
+    if (resource.kind === 'Feed') setFeedId(resource.id)
+    if (resource.kind === 'Registry') setRegistryId(resource.id)
+    setConnecting(undefined)
+    title.current?.focus()
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -170,39 +245,54 @@ function ProjectForm({ value, workspace, token, url, onSave, onCancel }: {
     setBusy(true)
     setError('')
     try {
-      const project = await save<Settings>(value ? `${url}/${value.id}` : url, token, {
+      const projects = url + '/projects'
+      const project = await save<Settings>(value ? `${projects}/${value.id}` : projects, token, {
         name: fields.get('name'), baseImageId: fields.get('baseImageId') || null, feedId: fields.get('feedId') || null,
-        registryId: fields.get('registryId') || null, repository: fields.get('repository'), shellSettings: settings, revision: value?.revision,
+        registryId: fields.get('registryId') || null, repository: registryId ? fields.get('repository') : null, shellSettings: settings, revision: value?.revision,
       }, value ? 'PUT' : 'POST')
       onSave(project)
     } catch (reason) { setError(errorText(reason)) }
     finally { setBusy(false) }
   }
 
-  return <form className="panel grid min-w-0 gap-3" onSubmit={event => void submit(event)}>
-    <h2>{value ? `Configure ${value.name}` : 'New project'}</h2>
+  return <div className="grid min-w-0 gap-3"><form className="panel grid min-w-0 gap-3" onSubmit={event => void submit(event)}>
+    <h2 ref={title} tabIndex={-1}>{value ? `Configure ${value.name}` : 'New custom project'}</h2>
+    {!value && <p className="text-sm text-muted">Only a name is required to save. Choose a base image before reviewing a build plan.</p>}
     <label className="grid gap-1">Project name<input name="name" className="field" required maxLength={120} defaultValue={value?.name} /></label>
     <div className="grid gap-3 sm:grid-cols-2">
-      <div className="grid gap-1"><label htmlFor="workspace-base-image">Base image</label><select id="workspace-base-image" name="baseImageId" required={!canKeepDefaults} defaultValue={value?.baseImageId ?? ''}>
-        <option value="">{canKeepDefaults ? 'Keep current base image' : 'Select a base image'}</option>{resources('BaseImage').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-      </select></div>
-      <div className="grid gap-1"><label htmlFor="workspace-package-feed">Package feed</label><select id="workspace-package-feed" name="feedId" defaultValue={value?.feedId ?? ''}>
+      <div className="grid gap-1"><label htmlFor="workspace-base-image">Base image</label><select id="workspace-base-image" name="baseImageId" required={Boolean(value?.baseImageId)} value={baseImageId} onChange={event => setBaseImageId(event.target.value)}>
+        <option value="">{value?.usesLegacyBaseImage ? 'Keep current base image' : 'Choose later'}</option>{resources('BaseImage').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+      </select><button type="button" className="secondary justify-self-start" onClick={() => setConnecting('BaseImage')}>Enter a base image</button></div>
+      <div className="grid gap-1"><label htmlFor="workspace-package-feed">Package feed</label><select id="workspace-package-feed" name="feedId" value={feedId} onChange={event => setFeedId(event.target.value)}>
         <option value="">{canKeepDefaults ? 'Use portal default feed' : 'Use uploaded packages'}</option>{resources('Feed').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-      </select></div>
-      <div className="grid gap-1"><label htmlFor="workspace-registry">Destination registry</label><select id="workspace-registry" name="registryId" required={!canKeepDefaults} value={registryId} onChange={event => setRegistryId(event.target.value)}>
-        <option value="">{canKeepDefaults ? 'Keep current registry' : 'Select a registry'}</option>{resources('Registry').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-      </select></div>
-      <label className="grid gap-1">Destination repository<input name="repository" className="field" required={!canKeepDefaults} maxLength={200}
-        defaultValue={value?.repository ?? undefined} placeholder={managed ? 'nuplane/hello-host' : 'team/hello-host'} />
-        {managed && <span className="text-sm text-muted">Use a repository under <code>nuplane/</code>.</span>}</label>
+      </select><button type="button" className="secondary justify-self-start" onClick={() => setConnecting('Feed')}>Enter a feed endpoint</button></div>
     </div>
-    <label className="grid gap-1">CShells settings JSON<textarea className="field font-mono" rows={6} required maxLength={65536}
-      value={settings} onChange={event => setSettings(event.currentTarget.value)} spellCheck={false} /></label>
-    <button className="secondary justify-self-start" type="button" onClick={() => setSettings(JSON.stringify(JSON.parse(workspace.starterSettings), null, 2))}>Use hello-host sample settings</button>
+    <details open={value ? true : undefined} className="grid gap-2">
+      <summary className="cursor-pointer font-semibold">Publication destination</summary>
+      <div className="mt-2 grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-1"><label htmlFor="workspace-registry">Destination registry</label><select id="workspace-registry" name="registryId" required={registryRequired} value={registryId} onChange={event => setRegistryId(event.target.value)}>
+          <option value="">{canKeepDefaults ? 'Keep current registry' : 'Choose at publication'}</option>{resources('Registry').map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+        </select><button type="button" className="secondary justify-self-start" onClick={() => setConnecting('Registry')}>Enter a registry endpoint</button></div>
+        <label className="grid gap-1">Destination repository<input name="repository" className="field" required={Boolean(registryId)} disabled={!registryId} maxLength={200}
+          defaultValue={value?.repository ?? undefined} placeholder={managed ? 'nuplane/hello-host' : 'team/hello-host'} />
+        {managed && <span className="text-sm text-muted">Use a repository under <code>nuplane/</code>.</span>}</label>
+      </div>
+    </details>
+    <details>
+      <summary className="cursor-pointer font-semibold">Advanced configuration</summary>
+      <label className="mt-2 grid gap-1">CShells settings JSON<textarea className="field font-mono" rows={6} maxLength={65536}
+        value={settings} onChange={event => setSettings(event.currentTarget.value)} spellCheck={false} /></label>
+      <button className="secondary mt-2" type="button" onClick={() => setSettings(JSON.stringify(JSON.parse(workspace.starterSettings), null, 2))}>Use hello-host sample settings</button>
+    </details>
     <div className="flex flex-wrap gap-2">
       <button className="primary" disabled={busy}>{value ? 'Save project settings' : 'Create project'}</button>
       <button className="secondary" type="button" onClick={onCancel} disabled={busy}>Cancel</button>
     </div>
     {error && <p className="notice" role="alert">{error}</p>}
   </form>
+  {connecting && <div ref={connector} tabIndex={-1} aria-label="Connect existing resource" role="region">
+    <ResourceForm key={connecting} kind={connecting} workspace={workspace} token={token} url={url + '/resources'} onSave={connected}
+      onCancel={() => { setConnecting(undefined); title.current?.focus() }} />
+  </div>}
+  </div>
 }

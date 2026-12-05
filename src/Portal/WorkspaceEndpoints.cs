@@ -163,7 +163,7 @@ internal static class WorkspaceEndpoints
     private static async Task<IResult> CreateProjectAsync(Guid org, ProjectInput request, PortalDb db, CancellationToken ct)
     {
         var project = new ImageProject { OrganizationId = org, Id = Guid.NewGuid(), Name = "", BaseImage = "", ShellSettings = "" };
-        var error = await ApplyAsync(project, request, db, ct, allowDefaults: false);
+        var error = await ApplyAsync(project, request with { ShellSettings = request.ShellSettings ?? "{}" }, db, ct);
         if (error is not null) return error;
         db.Projects.Add(project);
         await db.SaveChangesAsync(ct);
@@ -175,7 +175,7 @@ internal static class WorkspaceEndpoints
         var model = await db.Projects.FindAsync([org, project], ct);
         if (model is null) return Results.NotFound();
         if (request.Revision != model.Revision) return ProjectChanged();
-        var error = await ApplyAsync(model, request, db, ct, allowDefaults: model is { BaseImageId: null, RegistryId: null });
+        var error = await ApplyAsync(model, request, db, ct);
         if (error is not null) return error;
         model.Revision++;
         try { await db.SaveChangesAsync(ct); }
@@ -183,13 +183,19 @@ internal static class WorkspaceEndpoints
         return Results.Ok(PublicProject(model));
     }
 
-    private static async Task<IResult?> ApplyAsync(ImageProject project, ProjectInput request, PortalDb db, CancellationToken ct, bool allowDefaults)
+    private static async Task<IResult?> ApplyAsync(ImageProject project, ProjectInput request, PortalDb db, CancellationToken ct)
     {
         var name = request.Name?.Trim();
-        var repository = request.Repository?.Trim();
-        var keepDefaults = allowDefaults && request.BaseImageId is null && request.RegistryId is null && string.IsNullOrEmpty(repository);
-        if (name is not { Length: > 0 and <= 120 } || (!keepDefaults && (repository is null || !WorkspaceAddresses.IsRepository(repository))))
-            return Bad("Enter a project name and a lowercase OCI repository path.");
+        var repository = (request.Repository ?? "").Trim();
+        if (name is not { Length: > 0 and <= 120 }) return Bad("Enter a project name.");
+        if (request.RegistryId.HasValue ? !WorkspaceAddresses.IsRepository(repository) : repository.Length != 0)
+            return Bad("Choose a destination registry and a lowercase OCI repository path, or leave both blank.");
+        if (project.BaseImageId.HasValue && !request.BaseImageId.HasValue)
+            return Bad("Choose a base image.");
+        if (project.RegistryId.HasValue && !request.RegistryId.HasValue)
+            return Bad("Choose a destination registry.");
+        if (project.UsesLegacyBaseImage && request.BaseImageId.HasValue && !request.RegistryId.HasValue)
+            return Bad("Choose a destination registry when replacing this project's legacy base image.");
         if (request.ShellSettings is not { Length: > 0 and <= 65536 } settings) return Bad("Enter CShells settings as a JSON object.");
         try
         {
@@ -202,11 +208,11 @@ internal static class WorkspaceEndpoints
         var resources = await db.Resources.AsNoTracking().Where(row => row.OrganizationId == project.OrganizationId && ids.Contains(row.Id)).ToListAsync(ct);
         var baseImage = resources.Find(row => row.Id == request.BaseImageId && row.Kind == ResourceKind.BaseImage);
         var registry = resources.Find(row => row.Id == request.RegistryId && row.Kind == ResourceKind.Registry);
-        if ((!keepDefaults && (baseImage is null || registry is null)) || (request.FeedId is not null &&
+        if ((request.BaseImageId.HasValue && baseImage is null) || (request.RegistryId.HasValue && registry is null) || (request.FeedId is not null &&
                 !resources.Exists(row => row.Id == request.FeedId && row.Kind == ResourceKind.Feed)))
-            return Bad("Choose resources from this organization, including a base image and a destination registry.");
+            return Bad("Choose resources from this organization.");
 
-        if (registry?.CloudConnectionId is not null && !ManagedRegistry.IsRepository(repository!))
+        if (registry?.CloudConnectionId is not null && !ManagedRegistry.IsRepository(repository))
             return Bad("Choose a repository under nuplane/ for a provisioned registry.");
 
         project.Name = name;
@@ -214,7 +220,7 @@ internal static class WorkspaceEndpoints
         project.BaseImageId = baseImage?.Id;
         project.FeedId = request.FeedId;
         project.RegistryId = registry?.Id;
-        project.Repository = keepDefaults ? null : repository;
+        project.Repository = registry is null ? null : repository;
         project.ShellSettings = settings;
         return null;
     }
@@ -223,7 +229,8 @@ internal static class WorkspaceEndpoints
         new ResourceView(row.Id, row.Kind.ToString(), row.Name, row.Address, row.CloudConnectionId.HasValue);
     private static object PublicProject(ImageProject row) => new
     {
-        row.Id, row.Name, row.BaseImageId, row.FeedId, row.RegistryId, row.Repository, row.ShellSettings, row.Revision
+        row.Id, row.Name, row.BaseImageId, row.FeedId, row.RegistryId, row.Repository, row.ShellSettings, row.Revision,
+        row.UsesLegacyBaseImage
     };
 
     private static IResult Bad(string error) => Results.BadRequest(new { error });

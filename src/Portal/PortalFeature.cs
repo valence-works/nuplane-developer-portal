@@ -53,6 +53,8 @@ public sealed class PortalFeature : IWebShellFeature
         build.MapPost("/builds/{plan:guid}", BuildEndpoints.BuildAsync);
         project.MapPost("/publications/{build:guid}", BuildEndpoints.PublishAsync)
             .AddEndpointFilter((context, next) => RequirePermission(context, next, publish: true));
+        project.MapGet("/publication-review/{build:guid}", BuildEndpoints.ReviewPublicationAsync)
+            .AddEndpointFilter((context, next) => RequirePermission(context, next, publish: true));
         project.MapGet("/packages", BuildEndpoints.PackagesAsync);
         build.MapPost("/profile/plans", ProfileEndpoints.PlanAsync);
         project.MapGet("/profile", ProfileEndpoints.ReadAsync);
@@ -94,6 +96,7 @@ public sealed class PortalFeature : IWebShellFeature
             select new
             {
                 project.Id, project.OrganizationId, Organization = org.Name, project.Name, project.Revision,
+                NeedsBaseImage = project.BaseImage == "",
                 LatestBuild = db.Operations.Where(op => op.OrganizationId == project.OrganizationId &&
                         op.ProjectId == project.Id && op.Kind == OperationKind.Build)
                     .OrderByDescending(op => op.CreatedUtc).ThenBy(op => op.Id)

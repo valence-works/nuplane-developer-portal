@@ -106,7 +106,9 @@ internal static class OperationProgress
 
 internal sealed record OperationDetails(Guid Id, Guid? ParentId, string Kind, string Status, string? Stage,
     string? ExternalExecutionId, string? Error, OperationResult? Result, Guid PackageId, Guid? AutomaticBaselineId,
-    string? RootPackageId, IReadOnlyList<string>? DirectPackageIds, string? ShellSettings, bool IsProfile)
+    string? RootPackageId, IReadOnlyList<string>? DirectPackageIds, string? ShellSettings, bool IsProfile,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    bool PublicationDeferred)
 {
     internal static OperationDetails From(Operation operation)
     {
@@ -116,6 +118,6 @@ internal sealed record OperationDetails(Guid Id, Guid? ParentId, string Kind, st
             operation.Stage?.ToString(), operation.ExternalExecutionId, operation.Error, result,
             operation.PackageId, operation.AutomaticBaselineId, result?.Plan is null ? null : input.NuGetId,
             result?.Plan is null ? null : input.DirectPackages().Select(p => p.NuGetId).ToArray(),
-            result?.Plan is null ? null : input.ShellSettings, input.AdditionalPackages is not null);
+            result?.Plan is null ? null : input.ShellSettings, input.AdditionalPackages is not null, input.PublicationDeferred);
     }
 }

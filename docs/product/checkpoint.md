@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Guided first project · implementation review
+
+An organization owner can save a named custom project before choosing a base image, package feed or destination. Stock Elsa Essentials opens its existing pinned deployment review from the same starting choices. The signed-in custom run resumed the draft after sign-out, built a verified image without a registry, then connected one and explicitly published the same build. A publisher without resource setup access could ask an owner to make the connection. The owner reused the feed and registry in a second project. [Desktop and 320px screenshots and receipt](../reviews/project-onboarding/README.md#signed-in-implementation-evidence) · [Open #104](https://github.com/valence-works/packboat/issues/104)
+
 ## Workbench placement deployment review · implementation review
 
 A signed-in owner opened Elsa Essentials Staging from **Environments**, reviewed the exact image and target, checked the new Docker volume and probe, and confirmed with the keyboard. Workbench shows those facts in the main content area with small entity icons. The receipt separates application HTTP readiness, Docker container health and the explicit placement link. The owner reopened the exact launch record after reload and returned to the placement receipt with Back. The controlled proof also checked read-only access, cancellation, stale review, retry after a failed link and the 320px layout. [Signed-in desktop and mobile captures](../reviews/workbench-placement-deployment/README.md#signed-in-implementation-evidence) · [Open #64](https://github.com/valence-works/packboat/issues/64)

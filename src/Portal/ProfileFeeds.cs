@@ -20,7 +20,7 @@ internal static class ProfileFeeds
         }
         var rows = await sources.OrderBy(r => r.Name).ThenBy(r => r.Id).ToArrayAsync(ct);
         var list = rows.Select(r => new Source(r.Id, r.Name, r)).ToList();
-        if (project.BaseImageId is null && project.FeedId is null && feed.IndexUrl is not null)
+        if (project.UsesLegacyBaseImage && project.FeedId is null && feed.IndexUrl is not null)
             list.Add(new(Guid.Empty, "Portal default feed", null));
         return list.ToArray();
     }

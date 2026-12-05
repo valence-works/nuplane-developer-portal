@@ -4,10 +4,12 @@ import { LiveWork, ProgressBadge, QueueMessage, useLiveWork } from './LiveWork'
 import { ReleaseWorkshop } from './ReleaseWorkshop'
 import { reviewedShells } from './FeatureSettings'
 import { AutomaticBuildWatch } from './AutomaticBuildWatch'
+import { PublicationDestinationReview } from './PublicationDestinationReview'
 import { projectViews, viewForOperation, type ProjectView } from '../workspace/navigation'
 import { EmptyState, EntityIcon } from '../design/Primitives'
 
-export function BuildProject({ project, subject, token, view, operationId, onSelect, packageAction, editBuildPlan, releaseAction, operationLink, harborLink, projectPicker, canBuild, canPublish }: {
+export function BuildProject({ project, subject, token, view, operationId, onSelect, packageAction, editBuildPlan, releaseAction, operationLink, harborLink, projectPicker,
+  canBuild, canPublish, configureProject, publicationReview, onPublicationReview }: {
   project: Project; subject: string | null; token: string; view: ProjectView | 'packages' | 'workshop'; operationId: string | null;
   onSelect: (kind: OperationKind, id: string, replace?: boolean) => void
   editBuildPlan: (plan?: string) => ReactNode
@@ -15,6 +17,9 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
   operationLink: (kind: OperationKind, id: string, label: string) => ReactNode
   harborLink: (operation?: Operation) => ReactNode
   projectPicker: ReactNode; canBuild: boolean; canPublish: boolean
+  configureProject?: (build?: string) => ReactNode
+  publicationReview?: boolean
+  onPublicationReview: (open: boolean, build: string) => void
 }) {
   const [file, setFile] = useState<File>()
   const [actionError, setActionError] = useState<{ message: string; href: string }>()
@@ -225,6 +230,12 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
   const loadingMessage = connection === 'unavailable' ? 'Live updates are unavailable.' : 'Loading project work…'
   const canStartBuild = operation?.kind === 'Plan' && operation.status === 'Succeeded' && plan && canBuild && !operation.automaticBaselineId
   const canStartPublication = operation?.kind === 'Build' && operation.status === 'Succeeded' && canPublish
+  const reviewingPublication = canStartPublication && operation.publicationDeferred && publicationReview
+  function startPublication() {
+    if (!id) return
+    if (operation?.publicationDeferred) onPublicationReview(true, id)
+    else void run('Publish', () => post(`/publications/${id}`))
+  }
   const needsExplicitBuild = operation && operation.kind !== 'Publish' && operation.automaticBaselineId &&
     (operation.status === 'Failed' || operation.result?.automaticReviewReason)
   const latestBuild = snapshot?.items.reduce<Project['latestBuild']>((latest, item) =>
@@ -237,6 +248,10 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
       {harborLink()}
       {!inWorkshop && activePhase.kind === 'Plan' && canBuild && <div className="flex flex-wrap gap-2">{packageAction(!id)}</div>}
     </header>
+    {project.needsBaseImage && <div className="notice flex flex-wrap items-center gap-2" role="status">
+      <span>Choose a base image before reviewing a build plan.</span>
+      {configureProject ? configureProject() : <span>Ask an organization owner to configure this project.</span>}
+    </div>}
     {inWorkshop && <ReleaseWorkshop project={project} subject={subject} base={base} token={token} releaseAction={releaseAction}
       busy={busy} submitting={submitting} observing={Boolean(operationId && !selectionReady)} operation={operation}
       operationKind={operation?.kind} operationUnavailable={Boolean(operationId && selectionReady && !operation)}
@@ -247,7 +262,8 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
         return post(`/plans/${version.id}`)
       }) : undefined}
       onBuild={canStartBuild ? () => void run('Build', () => post(`/builds/${id}`)) : undefined}
-      onPublish={canStartPublication ? () => void run('Publish', () => post(`/publications/${id}`)) : undefined}
+      onPublish={canStartPublication ? startPublication : undefined}
+      publishLabel={operation?.publicationDeferred ? 'Review publication' : undefined}
       onInspect={operation ? () => { operationHeading.current?.focus(); operationHeading.current?.scrollIntoView({ block: 'center' }) } : undefined}
       onReconnect={reconnect} />}
     {!inWorkshop && error && <p className="notice" role="alert">{error}</p>}
@@ -266,14 +282,20 @@ export function BuildProject({ project, subject, token, view, operationId, onSel
             </div>
             {!inWorkshop && canStartBuild && <button type="button" className="primary" disabled={busy || stalePlan}
               onClick={() => void run('Build', () => post(`/builds/${id}`))}>Build image</button>}
-            {!inWorkshop && canStartPublication && <button type="button" className="primary" disabled={busy}
-              onClick={() => void run('Publish', () => post(`/publications/${id}`))}>Publish candidate</button>}
+            {!inWorkshop && canStartPublication && !reviewingPublication && <button type="button" className="primary" disabled={busy}
+              onClick={startPublication}>{operation.publicationDeferred ? 'Review publication' : 'Publish candidate'}</button>}
           </div>
           {!id && <p className="text-sm text-muted" role="status">{selectionReady ? emptyMessage[activePhase.kind] : loadingMessage}</p>}
           {operation?.kind === 'Plan' && operation.status !== 'Succeeded' && operation.status !== 'Failed' &&
             <p className="text-sm text-muted">Preparing the build manifest. The image build is a separate action after resolution.</p>}
           {operation && <div className="text-sm text-muted empty:hidden"><QueueMessage status={operation.status} /></div>}
           {operation?.error && <p className="notice" role="alert">{operation.error}</p>}
+          {id && reviewingPublication && <PublicationDestinationReview key={`publication-review-${id}`}
+            url={`${base}/publication-review/${id}`} configure={configureProject?.(id)} busy={busy}
+            onConfirm={revision => void run('Publish', () => post(`/publications/${id}?destinationRevision=${revision}`))}
+            onOpen={publication => { focusOperation.current = true; select('Publish', publication) }}
+            onRefresh={() => setActionError(undefined)}
+            onCancel={() => { setActionError(undefined); onPublicationReview(false, id); operationHeading.current?.focus() }} />}
           {operation?.parentId && operation.kind !== 'Plan' && <div className="text-sm">
             {operation.kind === 'Build' ? operationLink('Plan', operation.parentId, 'Review source plan')
               : operationLink('Build', operation.parentId, 'View source build')}

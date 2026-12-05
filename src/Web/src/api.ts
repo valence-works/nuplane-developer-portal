@@ -16,6 +16,7 @@ export type MembershipRole = 'Owner' | 'Developer'
 export interface Organization { id: string; name: string; slug: string; role: MembershipRole; canBuild: boolean; canPublish: boolean }
 export interface Project {
   id: string; organizationId: string; organization: string; name: string; revision: number
+  needsBaseImage?: boolean
   latestBuild: (Pick<Operation, 'id' | 'status' | 'stage'> & { createdUtc: string }) | null
 }
 export interface StoredPackage {
@@ -31,6 +32,7 @@ export interface Operation {
   parentId: string | null
   kind: OperationKind
   isProfile?: boolean
+  publicationDeferred?: boolean
   directPackageIds?: string[] | null
   shellSettings?: string | null
   rootPackageId?: string | null

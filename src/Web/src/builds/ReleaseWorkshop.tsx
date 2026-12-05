@@ -34,7 +34,7 @@ function isPackageDrag(event: DragEvent) {
 }
 
 export function ReleaseWorkshop({ project, subject, base, token, releaseAction, busy, submitting, observing, operation, operationKind, operationUnavailable,
-  connection, packageLabel, requestError, onReview, onBuild, stalePlan, onPublish, onInspect, onReconnect, children }: {
+  connection, packageLabel, requestError, onReview, onBuild, stalePlan, onPublish, publishLabel = 'Publish candidate', onInspect, onReconnect, children }: {
   project: Project
   subject: string | null
   base: string
@@ -53,6 +53,7 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
   onBuild?: () => void
   stalePlan: boolean
   onPublish?: () => void
+  publishLabel?: string
   onInspect?: () => void
   onReconnect: () => void
   children?: ReactNode
@@ -251,7 +252,7 @@ export function ReleaseWorkshop({ project, subject, base, token, releaseAction, 
             <button type="button" className="workshop-action" onClick={() => {
               registryStation.current?.focus({ preventScroll: true })
               onPublish()
-            }}>Publish candidate</button>
+            }}>{publishLabel}</button>
             : <small>{registryStatus}</small>}
           {dragDigest && <small className="workshop-drag-label" title={dragDigest}>Drag selected image · {dragDigest.slice(7, 19)}</small>}
           <button type="button" className="workshop-map-link" onClick={() => openInspector('cargo')}>View images</button>
