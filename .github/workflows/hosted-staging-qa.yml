@@ -1,4 +1,4 @@
-name: Hosted staging QA
+name: Hosted staging QA (read-only)
 
 # The separate activation PR adds this file after the required environment review is configured.
 "on":
@@ -50,7 +50,7 @@ jobs:
           ./node_modules/.bin/playwright install --with-deps chromium
       - name: Check the offline request policy
         run: node --test tests/hosted-staging-qa-policy.test.mjs
-      - name: Walk the approved staging fixture
+      - name: Verify sign-in, synthetic project navigation, existing receipt, and sign-out
         env:
           PACKBOAT_QA_FIXTURE: ${{ vars.PACKBOAT_QA_FIXTURE }}
           PACKBOAT_QA_USERNAME: ${{ secrets.PACKBOAT_QA_USERNAME }}
