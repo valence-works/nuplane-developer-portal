@@ -1,5 +1,9 @@
 # Implementation checkpoint
 
+## Reviewed Workbench PostgreSQL · implementation review
+
+A signed-in owner reviewed a named primary PostgreSQL assignment and a paired diagnostics exception on one disposable Development placement. The runner preserved the pinned Workbench ARM64 manifest and applied the approved read-only shell overlay. Both workflows completed and remained readable after restart. The exact execution rows were in primary PostgreSQL, and scoped EF validation matched both stores with zero pending migrations. The placement link and denial cases are recorded in the qualification evidence. [Signed-in review and receipt](../reviews/workbench-postgresql/README.md#signed-in-implementation-evidence) · [Open #78](https://github.com/valence-works/packboat/issues/78)
+
 ## Guided first project · implementation review
 
 An organization owner can save a named custom project before choosing a base image, package feed or destination. Stock Elsa Essentials opens its existing pinned deployment review from the same starting choices. The signed-in custom run resumed the draft after sign-out, built a verified image without a registry, then connected one and explicitly published the same build. A publisher without resource setup access could ask an owner to make the connection. The owner reused the feed and registry in a second project. [Desktop and 320px screenshots and receipt](../reviews/project-onboarding/README.md#signed-in-implementation-evidence) · [Open #104](https://github.com/valence-works/packboat/issues/104)
