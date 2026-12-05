@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Data.Common;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -9,7 +10,8 @@ using Nuplane.Portal.Persistence;
 
 namespace Nuplane.Portal.Runner;
 
-/// <summary>The local engine owner provisions these grants outside the portal. Only the runner opens access files.</summary>
+/// <summary>Provisions the bounded Workbench Docker target with scoped grants from its operator. The
+/// adapter consumes connection and resource identities rather than owning their canonical lifecycle.</summary>
 internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
 {
     private static readonly JsonSerializerOptions Strict = new(JsonSerializerDefaults.Web)
@@ -20,6 +22,19 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
         AllowDuplicateProperties = false,
         PropertyNameCaseInsensitive = false
     };
+    private const string QualificationLabel = "io.packboat.workbench-qualification";
+    private const string EmptyStoreSql = """
+        BEGIN READ ONLY;
+        SELECT CASE WHEN NOT pg_is_in_recovery()
+          AND NOT EXISTS (SELECT FROM pg_namespace WHERE nspname NOT IN ('pg_catalog', 'information_schema', 'public') AND left(nspname::text, 3) <> 'pg_')
+          AND NOT EXISTS (SELECT FROM pg_class WHERE relnamespace = 'public'::regnamespace)
+          AND NOT EXISTS (SELECT FROM pg_proc WHERE pronamespace = 'public'::regnamespace)
+          AND NOT EXISTS (SELECT FROM pg_type WHERE typnamespace = 'public'::regnamespace)
+          AND NOT EXISTS (SELECT FROM pg_extension WHERE extname <> 'plpgsql')
+          AND NOT EXISTS (SELECT FROM pg_largeobject_metadata)
+          THEN 'empty' ELSE 'populated' END;
+        COMMIT;
+        """;
     private const string Feature = "CShells__Shells__default__Features__";
     private static readonly string[] HostSettings =
     [
@@ -113,7 +128,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             // The keyed fingerprint binds access integrity without exposing a verifier for the file contents.
             var authorityKey = Encoding.UTF8.GetBytes(configuration["Runner:Token"]!);
             var targetFingerprint = "sha256:" + Convert.ToHexStringLower(HMACSHA256.HashData(authorityKey, authorityBytes));
-            var reviewedTarget = new ProjectionTarget(target.Revision, targetFingerprint);
+            var reviewedTarget = new ProjectionTarget(target.Revision, targetFingerprint, target.BootstrapEmptyStores);
             if (!WorkbenchProjection.Matches(template, projection, reviewedTarget)) return Missing("refused");
 
             var engine = await LocalMonitoring.TargetAsync(org, ct);
@@ -131,6 +146,12 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             var hostBytes = ReadAccess(hostPath, target.HostSettings.Sha256);
             var storeBytes = stores.Select((store, index) => ReadAccess(storePaths[index], store.AccessSha256)).ToArray();
             var review = new ProjectionReview("resolved", projection, reviewedTarget);
+            if (!materialize && !target.BootstrapEmptyStores) return new(review, target.NetworkId, []);
+            var logins = storeBytes.Select(Decode<PgLogin>).ToArray();
+            if (logins.Any(login => !SafeValue(login.Username) || !SafeValue(login.Password)))
+                return Missing("refused");
+            if (target.BootstrapEmptyStores && (members.Length != 3 || !await IndependentlyEmptyAsync(target, stores, logins, ct)))
+                return Missing("bootstrap-refused");
             if (!materialize) return new(review, target.NetworkId, []);
 
             var settings = Decode<Dictionary<string, string>>(hostBytes);
@@ -142,8 +163,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             for (var index = 0; index < stores.Count; index++)
             {
                 var store = stores[index];
-                var login = Decode<PgLogin>(storeBytes[index]);
-                if (!SafeValue(login.Username) || !SafeValue(login.Password)) return Missing("refused");
+                var login = logins[index];
                 var connection = new DbConnectionStringBuilder
                 {
                     ["Host"] = store.Host, ["Port"] = store.Port, ["Database"] = store.Database,
@@ -159,6 +179,30 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             // Access files and deserializer diagnostics may contain provider values.
             return Missing("unavailable");
         }
+    }
+
+    private static async Task<bool> IndependentlyEmptyAsync(EngineGrant target, List<Store> stores, PgLogin[] logins, CancellationToken ct)
+    {
+        // Only the independently tagged, placement-local Docker fixture supports application bootstrap.
+        var marker = $"{target.Scope.Organization:D}/{target.Placement:D}";
+        var bridge = await LocalBerths.DockerAsync(["network", "inspect", "--format", "{{index .Labels \"" + QualificationLabel + "\"}}", target.NetworkId], ct);
+        if (!bridge.Success || bridge.Out.Trim() != marker) return false;
+        var postgres = await LocalBerths.DockerAsync(["container", "inspect", "--format",
+            "{{index .Config.Labels \"" + QualificationLabel + "\"}} {{len .HostConfig.PortBindings}} {{len .NetworkSettings.Networks}}",
+            stores[0].ContainerId], ct);
+        if (!postgres.Success || postgres.Out.Trim() != marker + " 0 1") return false;
+
+        for (var index = 0; index < stores.Count; index++)
+        {
+            // Run against the exact local PostgreSQL container and database. Do not mount credentials,
+            // use environment fallback, or pass the connection string to the observer.
+            var result = await LocalBerths.DockerAsync(["exec", stores[index].ContainerId, "psql",
+                "--host=/var/run/postgresql", "--port=" + stores[index].Port.ToString(CultureInfo.InvariantCulture),
+                "--username=" + logins[index].Username, "--dbname=" + stores[index].Database, "--no-password", "--no-psqlrc", "--quiet", "--no-align", "--tuples-only", "--set=ON_ERROR_STOP=1",
+                "--command=" + EmptyStoreSql], ct);
+            if (!result.Success || result.Out.Trim() != "empty") return false;
+        }
+        return true;
     }
 
     private static Inputs Missing(string reason) => new(new(reason), "", []);

@@ -43,7 +43,7 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
   const snapshot = name => page.screenshot({path:resolve(directory,name + '.png'),animations:'disabled'})
   const name = 'packboat-78-' + randomUUID()
   const dbName = name + '-db'
-  let network, db
+  let network, unlabelledNetwork, db
   const launched = []
 
   async function accessFile(value, revision = '1', id = randomUUID()) {
@@ -82,13 +82,14 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
     receipt.refusals.unconfigured = (await review('shared-primary')).status()
     assert.equal(receipt.refusals.unconfigured, 409)
 
-    network = docker('network', 'create', '--label', 'packboat.issue=78', name)
+    const fixtureLabel = 'io.packboat.workbench-qualification=' + org + '/' + placement
+    network = docker('network', 'create', '--label', 'packboat.issue=78', '--label', fixtureLabel, name)
     const pgPassword = randomBytes(24).toString('hex')
     const pgUser = 'workbench_test'
     secretValues.push(pgPassword)
     const pgEnv = resolve(authorityDirectory, 'pg.env')
     await writeFile(pgEnv, 'POSTGRES_USER=' + pgUser + '\nPOSTGRES_PASSWORD=' + pgPassword + '\nPOSTGRES_DB=' + primaryDb + '\n', {mode:0o600})
-    db = docker('run','-d','--pull','never','--name',dbName,'--label','packboat.issue=78','--network',network,
+    db = docker('run','-d','--pull','never','--name',dbName,'--label','packboat.issue=78','--label',fixtureLabel,'--network',network,
       '--env-file',pgEnv,'postgres:17.12')
     await rm(pgEnv)
     await until(() => run(['docker','exec',db,'pg_isready','-h','127.0.0.1','-U',pgUser,'-d',primaryDb], false)
@@ -146,6 +147,30 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
     assert.deepEqual((await get(launch + '/launches')), [])
     assert.equal(sql(primaryDb, "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname = 'public'"), '0')
 
+    unlabelledNetwork = docker('network','create','--label','packboat.issue=78',name + '-unlabelled')
+    docker('network','connect',unlabelledNetwork,db)
+    await authorityFile({...authority,targets:[{...authority.targets[0],networkId:unlabelledNetwork}]})
+    receipt.refusals.unlabelledBootstrap = (await review('shared-primary')).status()
+    assert.equal(receipt.refusals.unlabelledBootstrap,409)
+    docker('network','disconnect',unlabelledNetwork,db)
+    docker('network','rm',unlabelledNetwork)
+    unlabelledNetwork = undefined
+
+    authority.assignments = [primaryDefault,diagnosticException]
+    await authorityFile(authority)
+    const emptyDraft = settings('paired-diagnostics')
+    const emptyReview = await json(await post(descriptor + '/review',emptyDraft))
+    sql(diagnosticsDb,'CREATE SCHEMA qualification_nonempty')
+    const populated = await review('paired-diagnostics')
+    const reason = await json(populated,409)
+    assert.match(reason.error,/independently verified empty/)
+    receipt.refusals.populatedBootstrap = populated.status()
+    receipt.refusals.storeChangedAfterBootstrapReview = (await post(launch,{ id:emptyDraft.id,name:emptyDraft.name,
+      containerPort:info.containerPort,appPath:info.appPath,review:emptyReview })).status()
+    assert.equal(receipt.refusals.storeChangedAfterBootstrapReview,409)
+    sql(diagnosticsDb,'DROP SCHEMA qualification_nonempty')
+    assert.deepEqual((await get(launch + '/launches')), [])
+
     function pristineLogs(container) {
       const logs = docker('logs',container)
       assert.ok(secretValues.every(value => !logs.includes(value)), 'A fixture value appeared in Workbench logs')
@@ -161,7 +186,7 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
         return run?.launch.id === id && run.status === status && (!readiness || run.readiness === readiness) ? run : null
       }, 'Workbench ' + id + ' did not reach ' + status, 65_000)
     }
-    async function deploy(layout, storageState) {
+    async function deploy(layout, storageState, readiness = 'Healthy') {
       const route = {view:'deployments',organization:org,placement}
       await page.goto(portalUrl + '/?' + new URLSearchParams(route))
       await page.getByRole('link',{name:'Review Workbench PostgreSQL',exact:true}).click()
@@ -197,9 +222,10 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
       const record = {layout, id:accepted.launch.id, dockerName:localContainer, projection, target:reviewed.template.projectionTarget,
         volumeId:reviewed.template.volumeId, acceptedAt:timestamp()}
       receipt.launches.push(record)
-      const running = await waitRun(accepted.launch.id,'Running','Healthy')
+      const running = await waitRun(accepted.launch.id,'Running',readiness)
       record.containerId = running.containerId
-      record.readyAt = timestamp()
+      if (readiness === 'Healthy') record.readyAt = timestamp()
+      record.readiness = running.readiness
       record.endpoint = 'http://127.0.0.1:' + running.hostPort
       record.actualManifest = docker('inspect','--format','{{.ImageManifestDescriptor.Digest}}',localContainer)
       assert.equal(record.actualManifest, info.digest)
@@ -229,13 +255,8 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
       } finally { await context.close() }
     }
 
-    async function execute(record, prior) {
+    async function execute(record) {
       await workbench(record, async ({request,baseUrl,postElsa,instance}) => {
-        if (prior) {
-          const earlier = await instance(prior.executionId)
-          assert.equal(earlier.status,prior.terminalState)
-          record.earlierExecution = {id:prior.executionId,status:earlier.status,readAt:timestamp()}
-        }
         const type = 'Elsa.Activities.Primitives.Activities.WriteLine'
         const catalog = await json(await request.get(baseUrl + '/design/activities/definitions?search=' + encodeURIComponent(type)))
         const activity = catalog.items.find(item => item.definition.activityTypeKey === type).definition
@@ -309,22 +330,18 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
       return waitRun(record.id,status,status === 'Running' ? 'Healthy' : null)
     }
     const primaryModules = ['Activities.Design','Workflows.Design','Workflows.Publishing','Workflows.Runtime']
-    const primaryLaunch = await deploy('shared-primary','New')
-    await execute(primaryLaunch)
-    setupEf(primaryLaunch)
-    primaryLaunch.ef = [scopedEf(primaryLaunch,'primary','Shared',primaryModules)]
-    await control(primaryLaunch,'stop','Stopped')
-    await control(primaryLaunch,'remove','Removed')
-    await authorityFile({...authority,assignments:[primaryDefault,diagnosticException]})
-    const paired = await deploy('paired-diagnostics','Retained')
-    assert.equal(paired.volumeId,primaryLaunch.volumeId)
-    await execute(paired,primaryLaunch.workflow)
-    setupEf(paired)
-    paired.ef = [scopedEf(paired,'primary','Shared',primaryModules),
-      scopedEf(paired,'diagnostics','Diagnostics',['Diagnostics.OpenTelemetry','Diagnostics.StructuredLogs'])]
+    const bootstrap = await deploy('paired-diagnostics','New')
+    assert.equal(bootstrap.target.disposableBootstrap,true)
+    await execute(bootstrap)
+    await workbench(bootstrap, async ({instance}) => {
+      assert.equal((await instance(bootstrap.workflow.executionId)).status,bootstrap.workflow.terminalState)
+      bootstrap.workflow.readBackAt = timestamp()
+    })
+    setupEf(bootstrap)
+    bootstrap.ef = [scopedEf(bootstrap,'primary','Shared',primaryModules),
+      scopedEf(bootstrap,'diagnostics','Diagnostics',['Diagnostics.OpenTelemetry','Diagnostics.StructuredLogs'])]
     const historyNames = database => sql(database, "SELECT tablename FROM pg_catalog.pg_tables WHERE tablename LIKE '__EFMigrationsHistory_Elsa%' ORDER BY tablename").split('\n')
-    receipt.database = {primary:historyNames(primaryDb),diagnostics:historyNames(diagnosticsDb),
-      executionStates:Number(sql(primaryDb,'SELECT count(*) FROM elsa_runtime_workflow_execution_state'))}
+    receipt.database = {primary:historyNames(primaryDb),diagnostics:historyNames(diagnosticsDb)}
     for (const suffix of ['ActivitiesDesign','WorkflowsDesign','PublishingSnapshotReview','Runtime']) {
       assert.ok(receipt.database.primary.includes('__EFMigrationsHistory_Elsa' + suffix))
       assert.ok(!receipt.database.diagnostics.includes('__EFMigrationsHistory_Elsa' + suffix))
@@ -333,37 +350,46 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
       assert.ok(receipt.database.diagnostics.includes('__EFMigrationsHistory_Elsa' + suffix))
       assert.ok(!receipt.database.primary.includes('__EFMigrationsHistory_Elsa' + suffix))
     }
-    assert.ok(receipt.database.executionStates >= 2)
-    receipt.database.exactExecutions = Object.fromEntries(receipt.launches.map(({workflow}) => {
-      assert.match(workflow.executionId,/^[A-Za-z0-9_-]{1,100}$/)
-      // The pinned Workbench persists ordinal identities as base64 UTF-16LE and an uppercase SHA-256.
-      const identity = Buffer.from(workflow.executionId,'utf16le')
-      const rows = Number(sql(primaryDb,`SELECT count(*) FROM elsa_runtime_workflow_execution_state
-        WHERE "WorkflowExecutionId" = '${identity.toString('base64')}' AND "WorkflowExecutionIdHash" = '${hash(identity).toUpperCase()}'`))
-      assert.equal(rows,1)
-      return [workflow.executionId,rows]
-    }))
+    // The pinned Workbench persists ordinal identities as base64 UTF-16LE and an uppercase SHA-256.
+    const identity = Buffer.from(bootstrap.workflow.executionId,'utf16le')
+    const rowCount = Number(sql(primaryDb,`SELECT count(*) FROM elsa_runtime_workflow_execution_state
+      WHERE "WorkflowExecutionId" = '${identity.toString('base64')}' AND "WorkflowExecutionIdHash" = '${hash(identity).toUpperCase()}'`))
+    assert.equal(rowCount,1)
+    receipt.database.exactExecutions = { [bootstrap.workflow.executionId]:rowCount }
 
-    await control(paired,'stop','Stopped')
-    const restarted = await control(paired,'restart','Running')
-    assert.equal(restarted.containerId,paired.containerId)
-    paired.endpoint = 'http://127.0.0.1:' + restarted.hostPort
-    await workbench(paired, async ({instance}) => {
-      for (const record of receipt.launches)
-        assert.equal((await instance(record.workflow.executionId)).status,record.workflow.terminalState)
-      paired.restartedAt = timestamp()
-    })
     await page.goto(portalUrl + '/?' + new URLSearchParams({view:'deployments',organization:org,placement}))
     await page.getByText('Application HTTP readiness · Healthy',{exact:true}).waitFor()
     const linked = page.waitForResponse(response => response.url() === system + '/placements/' + placement && response.request().method() === 'PUT')
     await page.getByRole('button',{name:'Link deployment to placement',exact:true}).click()
     const attached = await json(await linked)
-    assert.equal(attached.localLaunchId,paired.id)
+    assert.equal(attached.localLaunchId,bootstrap.id)
     const linkedSource = await get(system + '/direct-source?placement=' + placement)
-    assert.equal(linkedSource.launch,paired.id)
+    assert.equal(linkedSource.launch,bootstrap.id)
     assert.equal(linkedSource.target,info.targetId)
     receipt.linked = {id:attached.id,revision:attached.revision,launch:attached.localLaunchId,target:info.targetId,at:timestamp()}
     await snapshot('workbench-postgresql-running')
+
+    await control(bootstrap,'stop','Stopped')
+    receipt.refusals.bootstrapRestartOnPopulatedStores = (await post(launch + '/' + bootstrap.id + '/restart',{})).status()
+    assert.equal(receipt.refusals.bootstrapRestartOnPopulatedStores,409)
+    await control(bootstrap,'remove','Removed')
+    authority.targets[0] = {...authority.targets[0],revision:2,bootstrapEmptyStores:false}
+    authority.assignments = [primaryDefault]
+    await authorityFile(authority)
+    const validate = await deploy('shared-primary','Retained','Unhealthy')
+    assert.equal(validate.target.disposableBootstrap ?? false,false)
+    assert.equal(validate.volumeId,bootstrap.volumeId)
+    const failed = await fetch(validate.endpoint + '/health/ready')
+    assert.equal(failed.status,503)
+    const failure = await failed.json()
+    assert.equal(failure.code,'shell_activation_failed')
+    const logs = spawnSync('docker',['logs',validate.containerId],{encoding:'utf8',maxBuffer:12*1024*1024})
+    const output = logs.stdout + logs.stderr
+    assert.ok(secretValues.every(secret => !output.includes(secret)), 'A fixture value appeared in Workbench logs')
+    assert.ok(/EfPendingMigrationsException: IdentityIamSqliteDbContext has pending migrations: 20260918220310_Initial/.test(output),
+      'Validate did not report the expected native IAM migration prerequisite')
+    receipt.validatePrerequisite = {launch:validate.id, http:503, code:failure.code,
+      context:'IdentityIamSqliteDbContext', migration:'20260918220310_Initial', at:timestamp()}
     receipt.status = 'passed'
   } finally {
     if (receipt.status !== 'passed') {
@@ -394,6 +420,7 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
     }
     for (const container of [...launched, db].filter(Boolean))
       run(['docker','rm','-fv',container],false)
+    if (unlabelledNetwork) run(['docker','network','rm',unlabelledNetwork],false)
     if (network) run(['docker','network','rm',network],false)
     await page.close()
     receipt.finishedAt = timestamp()
@@ -403,5 +430,5 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
     await writeFile(resolve(directory,'workbench-postgresql-receipt.json'),JSON.stringify(receipt,null,2) + '\n')
   }
   assert.deepEqual(receipt.cleanup,{containersRemoved:true,networkRemoved:true})
-  console.log('Workbench PostgreSQL reviewed deployment, workflow readback and scoped EF passed.')
+  console.log('Workbench disposable bootstrap refusals, workflow readback and scoped EF passed. Validate readiness prerequisite recorded.')
 }

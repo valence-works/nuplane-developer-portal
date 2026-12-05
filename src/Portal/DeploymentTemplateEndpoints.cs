@@ -122,6 +122,7 @@ internal static partial class OciRuntimeEndpoints
         "conflicting" => "The placement has conflicting PostgreSQL assignments or targets.",
         "refused" => "The PostgreSQL assignment is incompatible with the reviewed placement.",
         "unsupported" => "This PostgreSQL layout is unsupported on the target.",
+        "bootstrap-refused" => "Bootstrap requires a disposable qualification target and independently verified empty PostgreSQL stores.",
         _ => "The reviewed PostgreSQL target or access reference is unavailable."
     } });
 }

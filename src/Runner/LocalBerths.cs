@@ -175,6 +175,12 @@ internal sealed class LocalBerths(ArtifactPaths paths, string registry, IConfigu
                 _ => null
             };
             if (args is null) return null;
+            if (command == "restart" && run.Launch.Source?.Template is { EnvironmentProjection: { } projection } projected)
+            {
+                if (projected.ProjectionTarget is { DisposableBootstrap: true }) return null;
+                var current = await workbench.ReviewAsync(org, project, new(projection.Layout, projected.Placement!), ct);
+                if (current.Projection != projection || current.Target != projected.ProjectionTarget) return null;
+            }
             var next = run with { Status = phase, Error = null, Readiness = null };
             StartOperation(berth, next, async deadline =>
             {

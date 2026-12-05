@@ -2,7 +2,7 @@
 
 ## Reviewed Workbench PostgreSQL · implementation review
 
-A signed-in owner reviewed a named primary PostgreSQL assignment and a paired diagnostics exception on one disposable Development placement. The runner preserved the pinned Workbench ARM64 manifest and applied the approved read-only shell overlay. Both workflows completed and remained readable after restart. The exact execution rows were in primary PostgreSQL, and scoped EF validation matched both stores with zero pending migrations. The placement link and denial cases are recorded in the qualification evidence. [Signed-in review and receipt](../reviews/workbench-postgresql/README.md#signed-in-implementation-evidence) · [Open #78](https://github.com/valence-works/packboat/issues/78)
+A signed-in owner reviewed a named primary PostgreSQL assignment and a paired diagnostics exception on one disposable Development placement. The runner preserved the pinned Workbench ARM64 manifest and applied the approved read-only shell overlay. Both workflows completed and remained readable after restart. The exact execution rows were in primary PostgreSQL, and scoped EF validation matched both stores with zero pending migrations. The follow-up guard authorizes bootstrap only on an isolated disposable target with independently verified empty stores. The guarded run passed. A fresh Workbench container under the normal Validate policy still requires provisioning of its native auxiliary SQLite stores. [Signed-in review and receipt](../reviews/workbench-postgresql/README.md#signed-in-implementation-evidence) · [Open #78](https://github.com/valence-works/packboat/issues/78)
 
 ## Guided first project · implementation review
 

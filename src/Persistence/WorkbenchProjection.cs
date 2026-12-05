@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
+using System.Text.Json.Serialization;
 
 namespace Nuplane.Portal.Persistence;
 
@@ -19,7 +20,8 @@ public sealed record EnvironmentProjection(string Kind, int SchemaVersion, strin
     public override int GetHashCode() => HashCode.Combine(Kind, SchemaVersion, Layout, IntentSha256, OverlaySha256);
 }
 
-public sealed record ProjectionTarget(int Revision, string AuthoritySha256);
+public sealed record ProjectionTarget(int Revision, string AuthoritySha256,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DisposableBootstrap = false);
 public sealed record ProjectionReviewRequest(string Layout, TemplatePlacement Placement);
 public sealed record ProjectionReview(string State, EnvironmentProjection? Projection = null, ProjectionTarget? Target = null);
 
