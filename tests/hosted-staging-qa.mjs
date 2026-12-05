@@ -3,11 +3,12 @@ import { appendFile, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { connect } from 'node:net'
-import { loginAction, origin, realmLogout, requestAllowed, validateActivation, validateFixture } from './hosted-staging-qa-policy.mjs'
+import { loginAction, origin, realmLogout, requestAllowed, reviewPath, validateActivation, validateFixture } from './hosted-staging-qa-policy.mjs'
 
 const desktop = { width: 1440, height: 980 }
 const narrow = { width: 320, height: 780 }
 const steps = []
+const limits = []
 let step = 'Read activation and protected fixture configuration'
 let release
 let browser
@@ -26,8 +27,9 @@ function requireCheck(ok) {
 
 async function checkpoint(label, verify) {
   step = label
-  await verify()
-  steps.push(label)
+  const limit = await verify()
+  if (limit) limits.push(label + ' — ' + limit)
+  else steps.push(label)
 }
 
 async function getReleaseAsset(asset) {
@@ -99,7 +101,7 @@ async function inspectRequests(page, fixture) {
   await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] })
 }
 
-async function readSessionScope(page, { organizationId, projectId, projectName }) {
+async function readFixtureRole(page, { organizationId, projectId, projectName }) {
   // Extract only the facts needed for isolation. The browser keeps cookies and the CSRF token.
   return page.evaluate(async ({ organizationId, projectId, projectName }) => {
     async function read(path) {
@@ -110,10 +112,12 @@ async function readSessionScope(page, { organizationId, projectId, projectName }
     const [session, organizations, projects] = await Promise.all([
       read('/api/session'), read('/api/organizations'), read('/api/projects'),
     ])
-    return session?.canProvisionOrganizations === false &&
-      organizations?.length === 1 && organizations[0].id === organizationId && organizations[0].role === 'Owner' &&
+    const role = organizations?.[0]?.role
+    const scoped = session?.canProvisionOrganizations === false &&
+      organizations?.length === 1 && organizations[0].id === organizationId && ['Owner', 'Developer'].includes(role) &&
       projects?.length === 1 && projects[0].id === projectId && projects[0].organizationId === organizationId &&
       projects[0].name === projectName
+    return scoped ? role : null
   }, { organizationId, projectId, projectName })
 }
 
@@ -127,7 +131,31 @@ async function verifySizes(page, ...locators) {
   await page.setViewportSize(desktop)
 }
 
-async function inspectWorkspace(page, fixture) {
+async function pressAtNarrow(page, control) {
+  await page.setViewportSize(narrow)
+  await control.waitFor({ state: 'visible' })
+  requireCheck(await control.isEnabled())
+  await control.focus()
+  requireCheck(await control.evaluate(element => document.activeElement === element))
+  await control.press('Enter')
+}
+
+function expectResponse(page, path, method = 'GET') {
+  return page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.origin === origin && url.pathname === path && response.request().method() === method
+  })
+}
+
+async function checkFacts(panel, facts) {
+  for (const [label, expected] of Object.entries(facts)) {
+    const term = panel.locator('dt').and(panel.getByText(label, { exact: true }))
+    const value = await term.locator('xpath=following-sibling::*[1][self::dd]').innerText()
+    requireCheck(value.trim().replace(/\s+/g, ' ') === expected.replace(/\s+/g, ' '))
+  }
+}
+
+async function inspectWorkspace(page, fixture, role) {
   const main = page.getByRole('main')
   const workspace = page.getByRole('navigation', { name: 'Workspace', exact: true })
   const tabs = page.getByRole('navigation', { name: 'Project workspace', exact: true })
@@ -135,9 +163,18 @@ async function inspectWorkspace(page, fixture) {
   const heading = (parent, name) => parent.getByRole('heading', { name, exact: true })
   const projects = link(workspace, 'Projects')
 
-  await checkpoint('Organization Access and the approved project', async () => {
-    await link(workspace, 'Organization access').click()
-    await verifySizes(page, heading(main, 'Organization access'))
+  await checkpoint('Organization Access', async () => {
+    if (role !== 'Owner') return 'The fixture role lacks Organization Access'
+    const [access] = await Promise.all([
+      expectResponse(page, '/api/orgs/' + fixture.organizationId + '/access'),
+      link(workspace, 'Organization access').click(),
+    ])
+    if (access.status() === 403) return 'The fixture role was denied membership details'
+    requireCheck(access.ok())
+    await verifySizes(page, heading(main, 'Organization access'), heading(main, 'Members'))
+  })
+
+  await checkpoint('The approved project', async () => {
     await projects.click()
     const project = link(main, fixture.projectName)
     await verifySizes(page, heading(main, 'Projects'), project)
@@ -156,8 +193,14 @@ async function inspectWorkspace(page, fixture) {
       ['Candidates', main.getByText('No candidates yet. Publish a verified image build to create one.', { exact: true })],
     ]) {
       const tab = link(tabs, label)
-      await tab.click()
-      await verifySizes(page, heading(main, fixture.projectName), tab.and(page.locator('[aria-current="page"]')), rendered)
+      const current = tab.and(page.locator('[aria-current="page"]'))
+      if (label === 'Builds') {
+        await pressAtNarrow(page, tab)
+        await current.and(page.locator(':focus')).waitFor()
+      } else {
+        await tab.click()
+      }
+      await verifySizes(page, heading(main, fixture.projectName), current, rendered)
     }
   })
 
@@ -178,40 +221,105 @@ async function inspectWorkspace(page, fixture) {
   }
 
   await checkpoint('Workbench placement review with destination, artifact, storage, and readiness', async () => {
-    await openPlacement(fixture.reviewEnvironment, fixture.reviewPlacement, fixture.reviewPlacementId, 'Review Essentials deployment')
+    const path = reviewPath(fixture)
+    const [descriptor] = await Promise.all([
+      expectResponse(page, path.slice(0, -'/review'.length)),
+      openPlacement(fixture.reviewEnvironment, fixture.reviewPlacement, fixture.reviewPlacementId, 'Review Essentials deployment'),
+    ])
+    if (descriptor.status() === 403) return 'The fixture role was denied the placement template'
+    requireCheck(descriptor.ok())
     const panel = main.getByRole('region', { name: 'Placement deployment review', exact: true })
     const title = 'Review deployment to ' + fixture.reviewEnvironment
+    const review = panel.getByRole('button', { name: title, exact: true })
+    await review.waitFor()
+    if (await review.isDisabled() &&
+      await panel.getByText('Your access permits inspection of this template.', { exact: true }).isVisible()) {
+      return 'The fixture role can inspect the template but cannot generate the review'
+    }
     phase = 'review'
     try {
-      await panel.getByRole('button', { name: title, exact: true }).click()
-      await verifySizes(page, heading(panel, title), heading(panel, 'Destination'), heading(panel, 'Artifact'),
+      const [reviewed] = await Promise.all([expectResponse(page, path, 'POST'), pressAtNarrow(page, review)])
+      if (reviewed.status() === 403) return 'The fixture role was denied the placement review'
+      requireCheck(reviewed.ok())
+      const reviewHeading = heading(panel, title)
+      await reviewHeading.and(page.locator(':focus')).waitFor()
+      const confirm = panel.getByRole('button', { name: 'Confirm deployment to ' + fixture.reviewEnvironment, exact: true })
+      await verifySizes(page, reviewHeading, confirm, heading(panel, 'Destination'), heading(panel, 'Artifact'),
         heading(panel, 'Storage and bindings'), heading(panel, 'Readiness'))
+      requireCheck(await confirm.isEnabled())
+      const expected = fixture.expectedReview
+      await checkFacts(panel, {
+        Application: expected.application,
+        Environment: fixture.reviewEnvironment,
+        'Physical target': 'Local Docker · ' + expected.engineId,
+        'Placement target': expected.targetId,
+        'Deployment digest': expected.digest,
+        'Docker volume': expected.volumeName,
+        'Storage status': expected.storageStatus,
+        'Mounted at': expected.mountPath,
+      })
     } finally {
       phase = 'walkthrough'
     }
   })
 
   await checkpoint('Existing placement receipt with separate application HTTP and container health', async () => {
-    await openPlacement(fixture.receiptEnvironment, fixture.receiptPlacement, fixture.receiptPlacementId, 'Open placement deployment')
+    const [berth] = await Promise.all([
+      expectResponse(page, '/api/orgs/' + fixture.organizationId + '/runtime/placements/' + fixture.receiptPlacementId + '/berth'),
+      openPlacement(fixture.receiptEnvironment, fixture.receiptPlacement, fixture.receiptPlacementId, 'Open placement deployment'),
+    ])
+    if (berth.status() === 403) return 'The fixture role was denied the placement receipt'
+    requireCheck(berth.ok())
     const receipt = main.getByRole('region', { name: 'Placement deployment receipt', exact: true })
+    const expected = fixture.expectedReceipt
     await verifySizes(page, heading(receipt, fixture.receiptEnvironment + ' placement'),
-      receipt.getByText(/^Application HTTP readiness · /),
-      receipt.getByText(/^Container health: /),
+      receipt.getByText('Application HTTP readiness · ' + expected.httpReadiness, { exact: true }),
+      receipt.getByText('Container health: ' + expected.containerHealth, { exact: true }),
       receipt.getByText('Launch ID', { exact: true }))
+    await checkFacts(receipt, { 'Launch ID': expected.launchId })
   })
 
   await checkpoint('Guided onboarding choices and unsaved custom project form', async () => {
+    if (role !== 'Owner') return 'The fixture role lacks the New project controls'
     await projects.click()
-    await main.getByRole('button', { name: 'New project', exact: true }).click()
+    await pressAtNarrow(page, main.getByRole('button', { name: 'New project', exact: true }))
     const choices = main.getByRole('region', { name: 'Project starting point', exact: true })
+    const choose = heading(choices, 'What do you want to run?')
+    await choose.and(page.locator(':focus')).waitFor()
     const custom = choices.getByRole('button', { name: 'Build a custom image', exact: true })
-    await verifySizes(page, heading(choices, 'What do you want to run?'), heading(choices, 'Start from a template'),
-      heading(choices, 'Use an existing image'), custom)
-    await custom.click()
-    await verifySizes(page, main.getByLabel('Project name', { exact: true }),
-      main.getByRole('button', { name: 'Create project', exact: true }))
-    await main.getByRole('button', { name: 'Cancel', exact: true }).click()
-    requireCheck(await readSessionScope(page, fixture))
+    const stock = link(choices, 'Review Elsa Essentials')
+    const existing = link(choices, 'Open image deployments')
+    await verifySizes(page, choose, heading(choices, 'Start from a template'), stock,
+      link(choices, 'Browse application templates'), heading(choices, 'Use an existing image'), existing, custom)
+    for (const [choice, template] of [[stock, 'elsa-essentials-development'], [existing, null]]) {
+      const destination = new URL(await choice.getAttribute('href'), origin)
+      requireCheck(destination.origin === origin && destination.searchParams.get('organization') === fixture.organizationId &&
+        destination.searchParams.get('view') === 'deployments' && destination.searchParams.get('template') === template)
+    }
+    await pressAtNarrow(page, custom)
+    const draft = heading(main, 'New custom project')
+    await draft.and(page.locator(':focus')).waitFor()
+    const form = main.locator('form').filter({ has: heading(page, 'New custom project') })
+    const projectName = form.getByLabel('Project name', { exact: true })
+    const base = form.getByLabel('Base image', { exact: true })
+    const feed = form.getByLabel('Package feed', { exact: true })
+    const publication = form.locator('summary').and(form.getByText('Publication destination', { exact: true }))
+    const registry = form.getByLabel('Destination registry', { exact: true })
+    const repository = form.getByLabel('Destination repository', { exact: true })
+    const save = form.getByRole('button', { name: 'Create project', exact: true })
+    await verifySizes(page, draft, projectName, base, feed, publication, save)
+    requireCheck(await projectName.evaluate(field => field.required && !field.value))
+    requireCheck(await base.evaluate(field => !field.required && !field.value && field.selectedOptions[0]?.text === 'Choose later'))
+    requireCheck(await feed.evaluate(field => !field.required && !field.value && field.selectedOptions[0]?.text === 'Use uploaded packages'))
+    requireCheck(!await registry.isVisible())
+    await pressAtNarrow(page, publication)
+    await publication.and(page.locator(':focus')).waitFor()
+    await verifySizes(page, registry, repository)
+    requireCheck(await registry.evaluate(field => !field.required && !field.value && field.selectedOptions[0]?.text === 'Choose at publication'))
+    requireCheck(await repository.evaluate(field => field.disabled && !field.required && !field.value))
+    await pressAtNarrow(page, form.getByRole('button', { name: 'Cancel', exact: true }))
+    await draft.waitFor({ state: 'detached' })
+    requireCheck(await readFixtureRole(page, fixture) === role)
   })
 }
 
@@ -268,10 +376,12 @@ try {
       requireCheck(submittedLogin && new URL(page.url()).origin === origin)
       phase = 'walkthrough'
     })
+    let role
     await checkpoint('Identity is scoped to the synthetic organization and project', async () => {
-      requireCheck(await readSessionScope(page, fixture))
+      role = await readFixtureRole(page, fixture)
+      requireCheck(role)
     })
-    await inspectWorkspace(page, fixture)
+    await inspectWorkspace(page, fixture, role)
   } catch {
     failedAt = step
   } finally {
@@ -304,12 +414,13 @@ const lines = [
   '## Packboat hosted staging QA',
   '',
   'Release asset expectation: ' + (release ?? 'unavailable'),
-  'Result: ' + (failedAt ? 'Failed at ' + failedAt : 'Passed'),
+  'Result: ' + (failedAt ? 'Failed at ' + failedAt : limits.length ? 'Incomplete (fixture access limits)' : 'Passed'),
   'Sign-out: ' + signOut,
   '',
   ...steps.map(label => '- Passed: ' + label),
+  ...limits.map(limit => '- Limited: ' + limit),
 ]
 const summary = lines.join('\n') + '\n'
 if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, summary)
 process.stdout.write(summary)
-process.exitCode = failedAt ? 1 : 0
+process.exitCode = failedAt || limits.length ? 1 : 0

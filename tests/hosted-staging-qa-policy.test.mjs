@@ -12,6 +12,20 @@ const fixture = {
   reviewPlacement: 'Essentials review',
   receiptEnvironment: 'QA receipt',
   receiptPlacement: 'Essentials receipt',
+  expectedReview: {
+    application: 'Synthetic Essentials',
+    engineId: '00000000-0000-0000-0000-000000000005',
+    targetId: '00000000-0000-0000-0000-000000000006',
+    digest: 'sha256:' + 'd'.repeat(64),
+    storageStatus: 'Retained',
+    volumeName: 'qa-volume',
+    mountPath: '/app/data',
+  },
+  expectedReceipt: {
+    launchId: '00000000-0000-0000-0000-000000000007',
+    httpReadiness: 'Healthy',
+    containerHealth: 'starting',
+  },
 }
 const allowed = (path, method, phase) => requestAllowed(origin + path, method, phase, fixture)
 
@@ -19,6 +33,12 @@ test('fixture and release inputs fail closed', () => {
   assert.ok(validateFixture(fixture))
   assert.ok(!validateFixture({ ...fixture, projectId: '../other' }))
   assert.ok(!validateFixture({ ...fixture, receiptPlacementId: fixture.reviewPlacementId }))
+  assert.ok(!validateFixture({ ...fixture, expectedReview: undefined }))
+  assert.ok(!validateFixture({ ...fixture, expectedReview: { ...fixture.expectedReview, digest: 'latest' } }))
+  assert.ok(!validateFixture({ ...fixture, expectedReview: { ...fixture.expectedReview, mountPath: 'relative' } }))
+  assert.ok(!validateFixture({ ...fixture, expectedReceipt: undefined }))
+  assert.ok(!validateFixture({ ...fixture, expectedReceipt: { ...fixture.expectedReceipt, launchId: 'latest' } }))
+  assert.ok(!validateFixture({ ...fixture, expectedReceipt: { ...fixture.expectedReceipt, containerHealth: 'Healthy' } }))
   const activation = {
     releaseCommit: 'a'.repeat(40),
     javascript: { path: '/assets/index-aBc123.js', sha256: 'b'.repeat(64) },

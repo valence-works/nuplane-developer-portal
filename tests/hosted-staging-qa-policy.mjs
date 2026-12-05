@@ -3,13 +3,22 @@ export const loginAction = '/realms/nuplane/login-actions/authenticate'
 export const realmLogout = '/realms/nuplane/protocol/openid-connect/logout'
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+const guid = value => typeof value === 'string' && uuid.test(value)
 const name = value => typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= 120
 
 export function validateFixture(fixture) {
   const ids = ['organizationId', 'projectId', 'reviewPlacementId', 'receiptPlacementId']
   const names = ['projectName', 'reviewEnvironment', 'reviewPlacement', 'receiptEnvironment', 'receiptPlacement']
-  return fixture && ids.every(key => typeof fixture[key] === 'string' && uuid.test(fixture[key])) &&
-    names.every(key => name(fixture[key])) && new Set(ids.map(key => fixture[key])).size === ids.length
+  const review = fixture?.expectedReview
+  const receipt = fixture?.expectedReceipt
+  return Boolean(fixture && ids.every(key => guid(fixture[key])) &&
+    names.every(key => name(fixture[key])) && new Set(ids.map(key => fixture[key])).size === ids.length &&
+    review && name(review.application) && guid(review.engineId) && guid(review.targetId) &&
+    typeof review.digest === 'string' && /^sha256:[0-9a-f]{64}$/.test(review.digest) &&
+    ['New', 'Retained'].includes(review.storageStatus) && name(review.volumeName) &&
+    name(review.mountPath) && review.mountPath.startsWith('/') &&
+    receipt && guid(receipt.launchId) && ['Healthy', 'Unhealthy', 'Unknown'].includes(receipt.httpReadiness) &&
+    ['healthy', 'unhealthy', 'starting', 'Unknown'].includes(receipt.containerHealth))
 }
 
 export function validateActivation(activation) {
