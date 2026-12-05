@@ -67,7 +67,8 @@ internal static partial class OnboardingEndpoints
 
         var org = new Organization { Id = Guid.NewGuid(), Name = name, Slug = slug };
         var (invitation, token) = Issue(org.Id, email, MembershipRole.Owner, user, clock, isFirstOwner: true);
-        db.AddRange(org, Seed.CreateSampleProject(org.Id), invitation);
+        db.AddRange(org, invitation);
+        if (request.IncludeSampleProject is not false) db.Projects.Add(Seed.CreateSampleProject(org.Id));
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException)
         {
@@ -254,7 +255,7 @@ internal static partial class OnboardingEndpoints
     [GeneratedRegex(@"\A[A-Za-z0-9_-]{43}\z")]
     private static partial Regex TokenPattern();
 
-    internal sealed record ProvisionRequest(string? Name, string? Slug, string? OwnerEmail);
+    internal sealed record ProvisionRequest(string? Name, string? Slug, string? OwnerEmail, bool? IncludeSampleProject);
     internal sealed record InviteRequest(string? Email, string? Role);
     internal sealed record InviteToken(string? Token);
 }

@@ -36,6 +36,7 @@ const { chromium } = require('playwright')
 const provider = process.argv[2] ?? 'Sqlite'
 assert.ok(['Sqlite', 'SqlServer'].includes(provider))
 const profileSettings = process.argv.includes('--profile-settings')
+const projectOnboarding = process.argv.includes('--project-onboarding')
 const acmeOrganization = '11111111-1111-4111-8111-111111111111'
 const cloud = process.env.NUPLANE_AZURE_PROOF ? JSON.parse(await readFile(process.env.NUPLANE_AZURE_PROOF, 'utf8')) : null
 let cloudEnv = {}
@@ -300,7 +301,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await checkHttp(issuer + '/.well-known/openid-configuration')
   const releaseVerification = resolve(directory, 'release-verification.txt')
   const runnerEnv = { ...common, Runner__Registry: repositoryHost,
-    ...(cloud || profileSettings ? {} : { Testing__ReleaseVerificationFile: releaseVerification }) }
+    ...(cloud || profileSettings || projectOnboarding ? {} : { Testing__ReleaseVerificationFile: releaseVerification }) }
   let runner = start('Runner', runnerPort, runnerEnv)
   await checkHttp(runnerUrl + '/health')
   const workspaceKey = randomBytes(32).toString('base64')
@@ -333,7 +334,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   dispatchGate = await monitoringDispatchGate(runnerUrl)
   const monitoringEnv = { ...workerEnv, Runner__Endpoint:dispatchGate.url }
   const worker = start('Worker', workerPort, process.argv.includes('--monitoring-authority')
-    ? monitoringEnv : cloud || profileSettings ? workerEnv : { ...workerEnv, Testing__PauseDispatchFile: marker })
+    ? monitoringEnv : cloud || profileSettings || projectOnboarding ? workerEnv : { ...workerEnv, Testing__PauseDispatchFile: marker })
   await checkHttp(`http://127.0.0.1:${workerPort}/health`)
 
   browser = await chromium.launch({ executablePath: process.env.PORTAL_BROWSER_EXECUTABLE || undefined })
@@ -436,6 +437,7 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await operator.page.getByLabel('Organization name').fill(orgBody.name)
   await operator.page.getByLabel('Organization slug', { exact: true }).fill(orgBody.slug)
   await operator.page.getByLabel('Owner email', { exact: true }).fill(orgBody.ownerEmail)
+  if (!projectOnboarding) await operator.page.getByLabel('Include the sample project').check()
   const provisioned = operator.page.waitForResponse(response => new URL(response.url()).pathname === provisionPath)
   await operator.page.getByRole('button', { name: 'Create and invite owner' }).click()
   const provisionResponse = await provisioned
@@ -469,6 +471,19 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   await ownerPage.getByRole('heading', { name: 'Organization invitation' }).waitFor()
   await ownerPage.getByRole('button', { name: 'Accept invitation' }).click()
   const ownerSession = await (await acme.context.request.get(portalUrl + '/api/session')).json()
+  if (projectOnboarding) {
+    await ownerPage.getByRole('region',{name:'Workspace world'}).waitFor()
+    const {proveProjectOnboarding} = await import('./project-onboarding.mjs')
+    try {
+      await proveProjectOnboarding({
+        owner: {context:acme.context,page:ownerPage,csrfToken:ownerSession.csrfToken}, org:ownerInvite.organizationId,
+        outsider:contoso, login, signIn, portalUrl, repositoryHost, feedOrigin, workspaceToken, archive, directory, until, docker, localImages,
+      })
+    } catch (error) {
+      throw new Error('Project onboarding screen: ' + (await ownerPage.locator('main').innerText()).slice(0,1200), {cause:error})
+    }
+    break qualification
+  }
   const owner = await workspace({ context: acme.context, page: ownerPage, csrfToken: ownerSession.csrfToken }, orgBody.name)
   if (process.argv.includes('--essentials-placement-promotion')) {
     assert.equal(provider, 'Sqlite')
@@ -1095,11 +1110,14 @@ for version, dependency in [('0.1.2', False), ('0.1.3', True)]:
   assert.deepEqual(await (await developer.context.request.get(legacyVersions)).json(), ['4.0.39-preview', '4.0.38-preview'])
   assert.deepEqual(await (await developer.context.request.get(developer.api + '/feed')).json(), { enabled: true, name: 'Private workspace feed' })
   await admin.getByRole('button', { name: 'New project' }).click()
+  await admin.getByRole('button', { name: 'Build a custom image' }).click()
   await admin.getByLabel('Project name').fill('managed-host')
   await admin.getByLabel('Base image', { exact: true }).selectOption(baseImage.id)
   await admin.getByLabel('Package feed', { exact: true }).selectOption(configuredFeed.id)
+  await admin.getByText('Publication destination', {exact:true}).click()
   await admin.getByLabel('Destination registry').selectOption(configuredRegistry.id)
   await admin.getByLabel('Destination repository').fill('workspace/initial')
+  await admin.getByText('Advanced configuration', {exact:true}).click()
   await admin.getByRole('button', { name: 'Use hello-host sample settings' }).click()
   const growthPage = await developer.context.newPage()
   await growthPage.setViewportSize({ width: 1440, height: 1000 })

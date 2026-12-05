@@ -133,11 +133,12 @@ export function OrganizationSetup({ session, organization, onMembershipChanged }
   return <>
     {session.canProvisionOrganizations && <InviteForm title="Create an organization" button="Create and invite owner"
       submit={form => post<Invite>('/api/operator/organizations', session.csrfToken, {
-        name: form.get('name'), slug: form.get('slug'), ownerEmail: form.get('ownerEmail'),
+        name: form.get('name'), slug: form.get('slug'), ownerEmail: form.get('ownerEmail'), includeSampleProject: form.has('sampleProject'),
       })}>
       <label className="grid gap-1">Organization name<input className="field" name="name" maxLength={160} required /></label>
       <label className="grid gap-1">Organization slug<input className="field" name="slug" minLength={3} maxLength={80} required /></label>
       <label className="grid gap-1">Owner email<input className="field" type="email" name="ownerEmail" maxLength={254} required /></label>
+      <label className="flex items-center gap-2"><input type="checkbox" name="sampleProject" /> Include the sample project</label>
     </InviteForm>}
     {session.canProvisionOrganizations && <details>
       <summary>Replace a first-owner invitation</summary>

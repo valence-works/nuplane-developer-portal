@@ -60,6 +60,7 @@ public sealed class ImageProject
     public Guid? RegistryId { get; set; }
     public string? Repository { get; set; }
     public int Revision { get; set; }
+    public bool UsesLegacyBaseImage => BaseImageId is null && BaseImage.Length > 0;
 }
 
 public sealed class ProjectMaintainer

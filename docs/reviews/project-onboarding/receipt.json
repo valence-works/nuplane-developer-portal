@@ -1,0 +1,17 @@
+{
+  "stock": {
+    "template": "elsa-essentials-development",
+    "digest": "sha256:0d956dacb587801f42293eb9274ddc377e3cbf47d58a8035ad48b31b39054b40",
+    "confirmed": false
+  },
+  "project": "812ebdc4-f17e-4318-94ec-92175cf7a0cf",
+  "plan": "6907cd3d-bb7b-42fb-bea7-e82b4f90ecf3",
+  "build": "83568a5a-4e15-4a58-915a-1e1f75f87c19",
+  "verifiedImage": "sha256:48656cd6de333856c457f1a47ce2d858ebeba43b7251065628bac4269b625341",
+  "publication": "46b7e086-4345-4495-8648-d98ee20c3d26",
+  "publishedDigest": "sha256:48656cd6de333856c457f1a47ce2d858ebeba43b7251065628bac4269b625341",
+  "publishedConfig": "sha256:1bba371083992422ec4fe81916b00b0c899235304e6615c71dbe1f42f11a04b2",
+  "registry": "326a1d2e-04d5-46e3-8833-f02a3ab3daa6",
+  "feed": "41b98e5d-7fde-4a44-9b2a-7d5e54f6f70d",
+  "secondProject": "b8bf48d3-f393-4af4-a285-92b9d949f4c7"
+}

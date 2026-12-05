@@ -37,6 +37,7 @@ public sealed partial class ContainerRegistryReleases(HttpClient http, PortalDb 
             return host is null ? null : new(registry, host, repository);
         }
 
+        if (!project.UsesLegacyBaseImage) return null;
         if (config["Azure:RegistryHost"] is { } azure && WorkspaceAddresses.IsRegistry(azure))
             return new(null, azure, $"nuplane/builds/{project.OrganizationId:N}/{project.Id:N}");
         return DevelopmentHost() is { } local

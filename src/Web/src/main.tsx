@@ -123,6 +123,8 @@ function App() {
       (projectContext && !project) ? 'projects' : locationState.view
   const route: WorkspaceLocation = {
     view, organization: organization?.id, project: project?.id, planSection: view === 'profile' ? locationState.planSection : undefined, packageQuery: view === 'profile' ? locationState.packageQuery : undefined,
+    configureProject: view === 'projects' ? locationState.configureProject : undefined,
+    publicationReview: (view === 'builds' || view === 'workshop') && locationState.publicationReview,
     operation: project && project.id === requestedProject?.id ? locationState.operation : undefined,
     ...(isConnectedView(view) && { observation: locationState.observation, service: locationState.service, heartbeat: locationState.heartbeat }),
     preview: isPreviewView(view) ? locationState.preview : undefined,
@@ -192,7 +194,9 @@ function App() {
     : project && (isProjectView(view) || view === 'workshop' || view === 'packages') ? <BuildProject key={project.id} subject={session.subject} project={project} token={session.csrfToken}
       canBuild={organization.canBuild} canPublish={organization.canPublish}
       view={view} operationId={route.operation ?? null}
-      onSelect={(kind, operation, replace) => navigate({ ...route, view: view === 'workshop' ? view : viewForOperation(kind), operation }, view === 'workshop' || replace)}
+      publicationReview={route.publicationReview}
+      onPublicationReview={(open, operation) => navigate({ ...route, operation, publicationReview:open }, true)}
+      onSelect={(kind, operation, replace) => navigate({ ...route, view: view === 'workshop' ? view : viewForOperation(kind), operation, publicationReview:false }, view === 'workshop' || replace)}
       harborLink={operation => <WorkspaceLink route={{ ...route, view: 'harbor-review',
         operation: operation?.kind === 'Publish' && operation.result?.image ? undefined : operation?.id,
         harbor: operation?.kind === 'Publish' && operation.result?.image
@@ -206,10 +210,15 @@ function App() {
       operationLink={(kind, operation, label) => <WorkspaceLink route={{ ...route, view: viewForOperation(kind), operation }}
         navigate={navigate} className="project-text-link">{label}</WorkspaceLink>}
       projectPicker={<ProjectPicker projects={organizationProjects} project={project}
-        choose={id => navigate({ ...route, project: id, operation: undefined })} />} />
+        choose={id => navigate({ ...route, project: id, operation: undefined, publicationReview:false })} />}
+      configureProject={owner ? build => <WorkspaceLink route={{view:'projects',organization:organization.id,
+        project:project.id,configureProject:project.id,operation:build}} navigate={navigate} className="secondary">
+        {build ? 'Configure publication destination' : 'Configure project'}
+      </WorkspaceLink> : undefined} />
     : owner && (view === 'projects' || resourceView) ? <OrganizationWorkspace key={organization.id} organization={organization}
       section={resourceView ? resourceSections[resourceView] : 'Projects'} token={session.csrfToken}
-      projects={organizationProjects} navigate={navigate} onProjectsChanged={() => setMembershipRevision(value => value + 1)} />
+      projects={organizationProjects} navigate={navigate} configureProject={route.configureProject} returnBuild={route.operation}
+      onProjectsChanged={() => setMembershipRevision(value => value + 1)} />
     : resourceView && resourceLabel ? <MemberResources key={organization.id} organization={organization}
       kind={resourceSections[resourceView]} label={resourceLabel} />
     : view === 'packages' ? <><h1>Packages</h1><EmptyState title="No project selected" icon="package">Create an image project to upload or import packages.</EmptyState></>
