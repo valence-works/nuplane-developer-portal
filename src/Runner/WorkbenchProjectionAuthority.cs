@@ -143,6 +143,9 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             if (!network.Success || members is not [var id, "bridge", ..] || id != target.NetworkId ||
                 stores.Any(store => !members.Contains(store.ContainerId + "/" + store.Host, StringComparer.Ordinal)))
                 return Missing("unavailable");
+            if (members.Length != 3) return Missing("network-occupied");
+
+            if (!target.BootstrapEmptyStores && target.AuxiliarySqlite is null) return Missing("auxiliary-required");
 
             var directory = Path.GetDirectoryName(path)!;
             byte[]? auxiliary = null;
@@ -150,7 +153,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             {
                 if (preparation.ImageManifest != template.Definition.Artifact.Digest ||
                     preparation.ToolSha256 != WorkbenchSqlitePreparation.ToolSha256 ||
-                    members.Length != 3 || !await IsDisposableTargetAsync(target, stores[0], ct))
+                    !await IsDisposableTargetAsync(target, stores[0], ct))
                     return Missing("auxiliary-refused");
                 try { auxiliary = WorkbenchSqlitePreparation.Read(directory, preparation.File); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -167,7 +170,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
             var logins = storeBytes.Select(Decode<PgLogin>).ToArray();
             if (logins.Any(login => !SafeValue(login.Username) || !SafeValue(login.Password)))
                 return Missing("refused");
-            if (target.BootstrapEmptyStores && (members.Length != 3 || !await IndependentlyEmptyAsync(target, stores, logins, ct)))
+            if (target.BootstrapEmptyStores && !await IndependentlyEmptyAsync(target, stores, logins, ct))
                 return Missing("bootstrap-refused");
             if (!materialize) return new(review, target.NetworkId, []);
 
@@ -191,7 +194,7 @@ internal sealed class WorkbenchProjectionAuthority(IConfiguration configuration)
 
             return new(review, target.NetworkId, environment.ToArray(), auxiliary);
         }
-        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
         {
             // Access files and deserializer diagnostics may contain provider values.
             return Missing("unavailable");

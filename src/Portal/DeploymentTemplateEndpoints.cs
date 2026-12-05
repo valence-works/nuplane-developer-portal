@@ -122,8 +122,10 @@ internal static partial class OciRuntimeEndpoints
         "conflicting" => "The placement has conflicting PostgreSQL assignments or targets.",
         "refused" => "The PostgreSQL assignment is incompatible with the reviewed placement.",
         "unsupported" => "This PostgreSQL layout is unsupported on the target.",
+        "network-occupied" => "The reviewed Docker bridge must contain only the assigned PostgreSQL server before launch.",
         "bootstrap-refused" => "Bootstrap requires a disposable qualification target and independently verified empty PostgreSQL stores.",
-        "auxiliary-refused" => "Prepared auxiliary SQLite is supported only on the approved disposable target.",
+        "auxiliary-required" => "Validate requires a reviewed auxiliary SQLite preparation on this placement.",
+        "auxiliary-refused" => "The reviewed auxiliary SQLite file or its disposable target could not be verified.",
         _ => "The reviewed PostgreSQL target or access reference is unavailable."
     } });
 }

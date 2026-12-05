@@ -24,8 +24,21 @@ export function OrchardFacts({ binding, recorded = false }: { binding: OrchardBi
 function ProjectionFacts({ binding }: {binding: OrchardBinding | Description}) {
   const projection = binding.environmentProjection
   if (!projection) return null
+  const target = binding.projectionTarget
+  const preparation = target?.auxiliarySqlite
   return <>
     <dt>PostgreSQL layout</dt><dd>{projection.layout === 'shared-primary' ? 'Shared primary' : 'Paired diagnostics'}</dd>
+    {target && <><dt>Migration policy</dt><dd>{target.disposableBootstrap
+      ? <><code>AutoMigrate</code> · Applies schema migrations to verified empty disposable stores</>
+      : <><code>Validate</code> · Checks the schema at startup</>}</dd></>}
+    {preparation && <><dt>Auxiliary SQLite preparation</dt><dd>Revision {preparation.revision}
+      <details><summary>Preparation identity</summary>
+        <dl className="harbor-facts">
+          <dt>Preparation</dt><dd><code>{preparation.id}</code></dd>
+          <dt>SHA-256</dt><dd><code>{preparation.sha256}</code></dd>
+        </dl>
+      </details>
+    </dd></>}
     {projection.assignments.map(({ slot, selection, connection }) => {
       const name = slot === 'primary-persistence' ? 'Shared' : 'Diagnostics'
       return <Fragment key={slot}>

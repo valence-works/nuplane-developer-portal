@@ -21,7 +21,10 @@ export type OrchardBinding = {
   storageState: 'New' | 'Retained' | 'Missing' | 'Conflict' | 'Unavailable'
   database: string; databasePath: string; recipe: string; readinessPath: string
   environmentProjection?: PostgresProjection
-  projectionTarget?: {revision: number; authoritySha256: string}
+  projectionTarget?: {
+    revision: number; authoritySha256: string; disposableBootstrap?: boolean
+    auxiliarySqlite?: {id: string; revision: number; sha256: string}
+  }
   placement?: { environmentName: string; serviceName: string; targetId: string; engine: string }
 }
 

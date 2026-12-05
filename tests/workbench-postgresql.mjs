@@ -45,7 +45,7 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
   const snapshot = name => page.screenshot({path:resolve(directory,name + '.png'),animations:'disabled'})
   const name = 'packboat-78-' + randomUUID()
   const dbName = name + '-db'
-  let network, unlabelledNetwork, db
+  let network, unlabelledNetwork, db, extraMember
   const launched = []
 
   async function accessFile(value, revision = '1', id = randomUUID()) {
@@ -144,6 +144,14 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
     primary.identity.revision = 2
     primary.accessSha256 = revised.sha256
     await authorityFile(authority)
+    const revisedPath = resolve(authorityDirectory, 'access', revised.reference.id.replaceAll('-', ''), hash('2') + '.json')
+    const reviewedAccessBytes = await readFile(revisedPath)
+    await writeFile(revisedPath,Buffer.concat([reviewedAccessBytes,Buffer.from(' ')]))
+    const changedAccess = await review('shared-primary')
+    const accessError = await json(changedAccess,409)
+    assert.match(accessError.error,/target or access reference is unavailable/)
+    receipt.refusals.changedAccessFile = changedAccess.status()
+    await writeFile(revisedPath,reviewedAccessBytes)
     receipt.refusals.staleAccessRevision = (await post(launch,oldConfirmation)).status()
     assert.equal(receipt.refusals.staleAccessRevision,409)
     assert.deepEqual((await get(launch + '/launches')), [])
@@ -203,7 +211,15 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
       assert.equal(reviewed.digest, info.digest)
       await page.getByText('Shared connection', {exact:true}).waitFor()
       if (layout === 'paired-diagnostics') await page.getByText('Diagnostics connection', {exact:true}).waitFor()
-      await snapshot(layout + '-review')
+      const approved = reviewed.template.projectionTarget
+      const policy = approved.disposableBootstrap ? 'AutoMigrate' : 'Validate'
+      await page.getByText(policy,{exact:true}).waitFor()
+      if (approved.auxiliarySqlite) {
+        await page.getByText('Auxiliary SQLite preparation',{exact:true}).waitFor()
+        await page.getByText('Preparation identity',{exact:true}).click()
+        await page.getByText(approved.auxiliarySqlite.sha256,{exact:true}).waitFor()
+      }
+      await snapshot(policy.toLowerCase() + '-review')
       if (layout === 'paired-diagnostics') {
         await page.setViewportSize({width:320,height:900})
         await page.getByText('Diagnostics connection',{exact:true}).evaluate(element => element.scrollIntoView())
@@ -378,29 +394,20 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
     receipt.linked = await link(bootstrap,'workbench-postgresql-running')
 
     await control(bootstrap,'stop','Stopped')
+    await page.getByText('Remove the bootstrap container and review a new deployment to continue.',{exact:true}).waitFor()
+    assert.equal(await page.getByRole('button',{name:'Restart container',exact:true}).count(),0)
     receipt.refusals.bootstrapRestartOnPopulatedStores = (await post(launch + '/' + bootstrap.id + '/restart',{})).status()
     assert.equal(receipt.refusals.bootstrapRestartOnPopulatedStores,409)
     await control(bootstrap,'remove','Removed')
     authority.targets[0] = {...authority.targets[0],revision:2,bootstrapEmptyStores:false}
     authority.assignments = [primaryDefault]
     await authorityFile(authority)
-    const validate = await deploy('shared-primary','Retained','Unhealthy')
-    assert.equal(validate.target.disposableBootstrap ?? false,false)
-    assert.equal(validate.volumeId,bootstrap.volumeId)
-    const failed = await fetch(validate.endpoint + '/health/ready')
-    assert.equal(failed.status,503)
-    const failure = await failed.json()
-    assert.equal(failure.code,'shell_activation_failed')
-    const logs = spawnSync('docker',['logs',validate.containerId],{encoding:'utf8',maxBuffer:12*1024*1024})
-    const output = logs.stdout + logs.stderr
-    assert.ok(secretValues.every(secret => !output.includes(secret)), 'A fixture value appeared in Workbench logs')
-    assert.ok(/EfPendingMigrationsException: IdentityIamSqliteDbContext has pending migrations: 20260918220310_Initial/.test(output),
-      'Validate did not report the expected native IAM migration prerequisite')
-    receipt.validatePrerequisite = {launch:validate.id, http:503, code:failure.code,
-      context:'IdentityIamSqliteDbContext', migration:'20260918220310_Initial', at:timestamp()}
+    const unprepared = await review('shared-primary')
+    const preparationError = await json(unprepared,409)
+    assert.match(preparationError.error,/Validate requires a reviewed auxiliary SQLite preparation/)
+    receipt.refusals.unpreparedValidate = unprepared.status()
+    assert.deepEqual((await get(launch + '/launches')).map(item => item.run.launch.id),[bootstrap.id])
 
-    await control(validate,'stop','Stopped')
-    await control(validate,'remove','Removed')
     const prepared = await prepareWorkbenchSqlite({docker,run,authorityDirectory,manifest:info.digest,cli,cliSha256,name})
     receipt.preparation = prepared.evidence
     authority.targets[0] = {...authority.targets[0],revision:3,auxiliarySqlite:prepared.grant}
@@ -410,11 +417,22 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
     const candidateDraft = settings('paired-diagnostics')
     const candidateReview = await json(await post(descriptor + '/review',candidateDraft))
     assert.deepEqual(candidateReview.template.projectionTarget.auxiliarySqlite,prepared.grant.file)
+    const candidateConfirmation = {id:candidateDraft.id,name:candidateDraft.name,containerPort:info.containerPort,
+      appPath:info.appPath,review:candidateReview}
+    extraMember = docker('run','-d','--pull','never','--network',network,'--label','packboat.issue=78',
+      '--entrypoint','sleep','postgres:17.12','60')
+    const occupied = await review('paired-diagnostics')
+    const networkError = await json(occupied,409)
+    assert.match(networkError.error,/bridge must contain only the assigned PostgreSQL server/)
+    receipt.refusals.occupiedBridge = occupied.status()
+    receipt.refusals.bridgeChangedAfterReview = (await post(launch,candidateConfirmation)).status()
+    assert.equal(receipt.refusals.bridgeChangedAfterReview,409)
+    docker('rm','-f',extraMember)
+    extraMember = undefined
     const tampered = Buffer.from(prepared.seed)
     tampered[tampered.length - 1] ^= 1
     await writeFile(prepared.path,tampered)
-    const stalePreparation = await post(launch,{id:candidateDraft.id,name:candidateDraft.name,containerPort:info.containerPort,
-      appPath:info.appPath,review:candidateReview})
+    const stalePreparation = await post(launch,candidateConfirmation)
     assert.equal(stalePreparation.status(),409)
     receipt.refusals.changedPreparedSqlite = stalePreparation.status()
     await writeFile(prepared.path,prepared.seed)
@@ -476,14 +494,14 @@ export async function proveWorkbenchPostgres({ owner, other, portalUrl, docker, 
         }
       }
     }
-    for (const container of [...launched, db].filter(Boolean))
+    for (const container of [...launched, db, extraMember].filter(Boolean))
       run(['docker','rm','-fv',container],false)
     if (unlabelledNetwork) run(['docker','network','rm',unlabelledNetwork],false)
     if (network) run(['docker','network','rm',network],false)
     await page.close()
     receipt.finishedAt = timestamp()
     receipt.status ??= 'failed'
-    receipt.cleanup = { containersRemoved:[...launched, db].filter(Boolean).every(container => !run(['docker','inspect','--format','{{.Id}}',container],false)),
+    receipt.cleanup = { containersRemoved:[...launched, db, extraMember].filter(Boolean).every(container => !run(['docker','inspect','--format','{{.Id}}',container],false)),
       networkRemoved:!network || !run(['docker','network','inspect','--format','{{.Id}}',network],false) }
     await writeFile(resolve(directory,'workbench-postgresql-receipt.json'),JSON.stringify(receipt,null,2) + '\n')
   }
